@@ -129,6 +129,16 @@ def test_the_token_is_never_an_argument(fake_keychain: FakeKeychain) -> None:
     assert _ENTERED not in fake_keychain.calls[0]["stdin"]
 
 
+def test_every_call_names_the_login_keychain(fake_keychain: FakeKeychain) -> None:
+    """Not the default keychain, which a user may have changed."""
+    keychain.write(_ENTERED)
+    keychain.read()
+    keychain.delete()
+    write, read, delete = fake_keychain.calls
+    assert write["stdin"].split()[-1] == "login.keychain"
+    assert read["argv"][-1] == delete["argv"][-1] == "login.keychain"
+
+
 def test_a_failed_write_hides_the_token(fake_keychain: FakeKeychain) -> None:
     payload = _ENTERED.encode().hex()
     fake_keychain.fail(f"security: could not add -X {payload}")

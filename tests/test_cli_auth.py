@@ -74,14 +74,26 @@ class TestLogin:
         assert result.stdout == ""
         assert self.keychain.stored is None
 
-    def test_a_failed_request_stores_nothing(self) -> None:
+    def test_a_failed_request_stores_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The hint describes the entered token, not the environment or the
+        Keychain, which login never reads, even when it is locked."""
+        monkeypatch.delenv("DISCOGS_TOKEN")
+        self.keychain.fail("security: User interaction is not allowed.")
         self.sdk.respond = lambda _request: httpx2.Response(
             429, json={}, headers={"Retry-After": "30"}
         )
         result = self._login()
         assert result.exit_code == 1
-        assert result.stderr.startswith("✗ Rate limit exceeded.\n")
-        assert self.keychain.stored is None
+        assert result.stderr.splitlines()[:2] == [
+            "✗ Rate limit exceeded.",
+            (
+                "  Retry in 30s. Discogs allows 60 req/min for the credentials "
+                "in use (token)."
+            ),
+        ]
+        assert self.keychain.calls == []
 
     def test_a_keychain_that_refuses_the_token(self) -> None:
         self.keychain.fail("security: The user name or passphrase is not correct.")

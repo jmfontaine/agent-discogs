@@ -1,10 +1,12 @@
 """The Discogs token `auth login` stores in the macOS login Keychain.
 
-One generic password item (service `SERVICE`, account `ACCOUNT`), read and
-written through `/usr/bin/security`, so the CLI needs no new dependency and
-macOS shows no dialog when the Python binary changes. Every other system has
-no store: `available()` is false there, `read()` returns `None` and only
-`DISCOGS_TOKEN` authenticates.
+One generic password item (service `SERVICE`, account `ACCOUNT`) in the login
+keychain, read and written through `/usr/bin/security`, so the CLI needs no
+new dependency and macOS shows no dialog when the Python binary changes.
+Every call names the login keychain (`_KEYCHAIN`): without one, `security`
+adds to the default keychain, which a user may have changed. Every other
+system has no store: `available()` is false there, `read()` returns `None`
+and only `DISCOGS_TOKEN` authenticates.
 
 The token never enters a process argument list: `write()` sends its command
 to `security -i` on stdin, with the token hex-encoded (`-X`), so no quoting
@@ -24,6 +26,9 @@ READ = "read the stored token"
 STORE = "store the token"
 REMOVE = "remove the stored token"
 _SECURITY = "/usr/bin/security"  # tests point this at a fake program
+# The login keychain, by the name `security` resolves in ~/Library/Keychains
+# (login.keychain-db), so no call needs `security login-keychain` first.
+_KEYCHAIN = "login.keychain"
 _NOT_FOUND = 44  # errSecItemNotFound (-25300) as an exit status
 # A locked keychain can open a password dialog that an unattended agent never
 # answers; only read() runs unattended, so only it gives up.
@@ -87,6 +92,7 @@ def read() -> str | None:
         "-a",
         ACCOUNT,
         "-w",
+        _KEYCHAIN,
         timeout=_READ_TIMEOUT,
     )
     if result.returncode == 0:
@@ -104,7 +110,10 @@ def write(token: str) -> None:
     result = _security(
         STORE,
         "-i",
-        stdin=f"add-generic-password -U -s {SERVICE} -a {ACCOUNT} -X {payload}\n",
+        stdin=(
+            f"add-generic-password -U -s {SERVICE} -a {ACCOUNT} -X {payload} "
+            f"{_KEYCHAIN}\n"
+        ),
     )
     if result.returncode != 0:
         error = _failure(STORE, result)
@@ -113,7 +122,9 @@ def write(token: str) -> None:
 
 def delete() -> bool:
     """Remove the stored token: `True` if one was stored, `False` if not."""
-    result = _security(REMOVE, "delete-generic-password", "-s", SERVICE, "-a", ACCOUNT)
+    result = _security(
+        REMOVE, "delete-generic-password", "-s", SERVICE, "-a", ACCOUNT, _KEYCHAIN
+    )
     if result.returncode == 0:
         return True
     if result.returncode == _NOT_FOUND:

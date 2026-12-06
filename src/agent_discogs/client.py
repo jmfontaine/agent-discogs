@@ -87,7 +87,13 @@ def auth_mode() -> AuthMode:
 
 def token_client(token: str) -> Discogs:
     """A client for one token, without a cache, for `auth login` to check the
-    token before it stores it. It never retries, like `get_client()`'s."""
+    token before it stores it. It never retries, like `get_client()`'s.
+
+    That token becomes the invocation's credentials, so an error about its
+    request (a 429's hint) describes it, and never reads the Keychain."""
+    ctx = click.get_current_context(silent=True)
+    if ctx is not None:
+        ctx.meta[_CREDENTIALS] = Credentials("token")
     return Discogs(token=token, max_retries=0, on_request=trace.record)
 
 
