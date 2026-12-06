@@ -6,7 +6,6 @@
   "excludeFolders": ["./reference", "./tests", "./scripts", "./src", "./skills"],
   "excludeFiles": [
     "AGENTS.md",
-    "CLAUDE.md",
     "CONTRIBUTING.md",
     "CHANGELOG.md",
     "changelog.md",
