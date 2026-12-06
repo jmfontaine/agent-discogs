@@ -48,7 +48,7 @@ Entry point: `src/agent_discogs/__init__.py`. Defines a `click.Group` with `Alia
 
 ### Command Modules
 
-- `commands/search.py` — `search` (positional `[type] query`). `--added-since` wraps the SDK's experimental `releases_added_since()` (`_search_added_since()`). `--owned` and `--wanted` mark release rows after the page is read, through `collection.ownership_of()` and `inventory.wants_of()`, and are also accepted with `--max-requests`, which then caps that read. Every conflict is rejected before any request (`_added_since_error()`, `_typed_filter_error()` and the `--owned`/`--wanted`/`--max-requests` checks inline in `search()`).
+- `commands/search.py` — `search` (positional `[type] query`). `--added-since` wraps the SDK's `releases_added_since()` helper (`_search_added_since()`). `--owned` and `--wanted` mark release rows after the page is read, through `collection.ownership_of()` and `inventory.wants_of()`, and are also accepted with `--max-requests`, which then caps that read. Every conflict is rejected before any request (`_added_since_error()`, `_typed_filter_error()` and the `--owned`/`--wanted`/`--max-requests` checks inline in `search()`).
 - `commands/get.py` — `get NOUN REF...` (at most `MAX_REFS`) and the `tracks` and `price` shortcuts, which dispatch `GetOptions()`. `_dispatch()` prints one block per ref in order and exits 1 if any failed; one ref keeps the single-document shape and the `fail()` path. The options travel as one frozen `GetOptions`, built once in `get` from `**options` (its `explicit` field is `_explicit_options()`), to `_flag_error(noun, refs, options, mode)`, `_dispatch(noun, refs, options, mode)` and `_run_one(client, noun, ref, options, mode)`; the handlers and validators keep narrow keyword signatures. A new flag is its click declaration, a `GetOptions` field (`tests/test_cli_get.py` checks the two match), a `NOUN_OPTIONS` entry, and the validator and handler calls that use it. Validators (`_flag_error()`, the per-noun `_collection_error()`, `_wantlist_error()` and `_inventory_error()`, and `_price_error()` for `--max-price`/`--currency`) run before any request.
   Noun kinds: `REFLESS_NOUNS` (`collection`, `lists`, `wantlist`) take no ref, `ID_NOUNS` (`list`) a bare id, `USERNAME_NOUNS` (`inventory`) a seller's username and no user, and `NOUN_ALSO_ACCEPTS` lets `owned` take master refs (`_get_owned_master()`). A noun or flag that reads the user's own data (`get collection`, `get lists`, `get owned`, `get wantlist`, `--owned`, `--wanted`, `--in-wantlist`) calls `account.require_user()` before any request. On `releases` and `versions`, `--owned` and `--wanted` read each row's own stats (`collection.stat_copies()`, `collection.stat_wanted()`) and send nothing more.
   `get collection`: `_get_collection()` is the listing; `_get_collection_counts()` (`--count-by`), `_get_collection_duplicates()` (`--duplicates`), `_get_collection_random()` (`--random`) and `_get_collection_value()` (`--value`) are the views. The four handlers that read records start with `_prepare_collection()`, the one owner of the steps before a read, which returns a `_CollectionStart`; the three views read through `_read_collection()` into a `CollectionRead`, and only `collection._read_ownership()` builds an `Ownership`. `_collection_error()` holds what each `get collection` mode rejects, besides the checks `_flag_error()` shares with every listing (`--after` without a filter, `--page` with one); `--random`'s negative count is `_negative_counts()`.
@@ -104,6 +104,10 @@ Refs are stateless: `@r847868` is just the Discogs ID with a type prefix, so not
 ## Dependencies
 
 - Runtime: `click`, `discogs-sdk`, `pydantic`
+- `discogs-sdk` is capped below its next minor (`>=0.9.0,<0.10`). It is
+  pre-1.0, and a minor may rename or remove what the CLI imports: 0.9.0 did,
+  and every fresh install of 0.5.0, which had no cap, stopped starting. Raise
+  the cap in the change that adopts the next minor.
 - Dev: deptry, pre-commit, pyproject-fmt, pyright, ruff, ty, plus the `test`
   group. The `pre-commit` recipes run it through `uv run`, so no global
   install is needed.
@@ -116,25 +120,19 @@ Refs are stateless: `@r847868` is just the Discogs ID with a type prefix, so not
   The justfile recipe, the CI step, and the pre-commit hook each carry
   `KLUDGE` comments with the details — grep for `KLUDGE` before changing the
   dead-code check, and do not "simplify" its exit-code handling.
-- Python 3.15 is supported. discogs-sdk (0.7.0 and later) declares
-  `pydantic>=2.14; python_full_version == '3.15.*'`, because pydantic 2.13
-  pins a pydantic-core with no cp315 wheels and 2.14 is the first series with
-  them. Every resolved pydantic is a stable release, and
-  `scripts/check_installed_package.py` asserts the 2.14 minimum on 3.15 with
-  no upper bound. Consequences to keep in mind:
-  - The committed lockfile may carry a 3.15-only pydantic branch (2.14.x on
-    3.15, an older locked pydantic elsewhere). It exists only while the other
-    Pythons' resolution lags 2.14, and collapses on the next full upgrade
-    (`just deps-update`). Either shape is correct.
+- Python 3.15 is supported. discogs-sdk (0.9.0 and later) requires
+  `pydantic>=2.14` on every Python, because pydantic 2.13 pins a pydantic-core
+  with no cp315 wheels and 2.14 is the first series with them. Our own floor
+  is the same, every resolved pydantic is a stable release, and
+  `scripts/check_installed_package.py` asserts the 2.14 minimum with no upper
+  bound. Consequences to keep in mind:
   - Do not exclude 3.15 with `[tool.uv] environments`: that makes the `3.15`
     CI leg unresolvable.
-  - Our own `pydantic>=2.12.5` floor stays as is; the SDK's marker-scoped
-    clause raises it on 3.15.
   - Exercise 3.15 locally with
     `UV_PROJECT_ENVIRONMENT=.venv315 uv sync --all-extras --all-groups \
     --python 3.15 --locked`, then `UV_PROJECT_ENVIRONMENT=.venv315 uv run \
     --python 3.15 --locked pytest`.
-  - If a 3.15 marker of our own ever becomes necessary, copy the SDK's
+  - If a 3.15 marker of our own ever becomes necessary, use the
     equality-star form (`python_version == '3.15'`, published as
     `python_full_version == '3.15.*'`), which matches release candidates.
     `python_version >= '3.15'` does not: uv-build rewrites it — and every

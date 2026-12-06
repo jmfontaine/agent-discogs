@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 import click
 from click.core import ParameterSource
 from discogs_sdk import Release, SearchResult
-from discogs_sdk.experimental import releases_added_since
+from discogs_sdk.helpers import releases_added_since
 
 from agent_discogs.account import require_user
 from agent_discogs.client import get_client
@@ -213,8 +213,8 @@ def _search_added_since(
     query: str,
     filters: dict[str, str],
 ) -> None:
-    """`search release ... --added-since`: the SDK's experimental
-    `releases_added_since()` walks the date-sorted search and looks up each
+    """`search release ... --added-since`: the SDK's
+    `releases_added_since()` helper walks the date-sorted search and looks up each
     release, so every row has its `date_added`. `keep` ("official" or
     "unofficial") filters on the looked-up formats, at no extra request;
     `limit` (an explicit `--limit`) cuts the rows shown, not the requests."""

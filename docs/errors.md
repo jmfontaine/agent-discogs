@@ -63,9 +63,9 @@ With no credentials set, the message reads `Authentication failed: no credential
 
 Under `--json` this is the usual envelope, without `status`, since no HTTP response exists. A 401 on a request that was sent is the [Authentication failed](#authentication-failed-401) case above; a 403 on the collection keeps the generic `forbidden` error.
 
-`get list` needs no user: a public list reads without credentials. Someone else's private list fails with the error Discogs' status maps to (`not_found`, `auth_required` or `forbidden`); a `not_found` list's hint reads `get lists shows your own list ids; another user's private list cannot be read.` instead of suggesting a search, which finds no lists.
+`get list` needs no user: any credentials read a public list, a consumer key/secret included. Someone else's private list fails with the error Discogs' status maps to (`not_found`, `auth_required` or `forbidden`); a `not_found` list's hint reads `get lists shows your own list ids; another user's private list cannot be read.` instead of suggesting a search, which finds no lists.
 
-`get inventory` needs no user: Discogs shows anyone a seller's For Sale listings, so it reads without credentials. Only `--in-wantlist` and `--owned` need one.
+`get inventory` needs no user: Discogs shows anyone a seller's For Sale listings, so it reads with any credentials, a consumer key/secret included. Only `--in-wantlist` and `--owned` need one.
 
 ## get owned argument errors
 
@@ -130,7 +130,7 @@ Error: No such option '--fresh'. It is a global option: put it before the comman
 
 When Discogs answers 429, the error says how much of the minute is left (`Rate limited: 0/60 requests left this minute.`), and under `--json` the envelope carries `retry_after`, `limit`, and `remaining`.
 
-Without credentials, the hint adds `60 req/min with DISCOGS_TOKEN, 25 without.`; with any credentials it states the limit Discogs reported for them instead (`Discogs reported 60 req/min for the credentials in use (oauth).`), or the authenticated 60 req/min when the 429 carried no rate-limit headers.
+Without credentials, the hint adds `No credentials are set, and Discogs rejects every request without them: export DISCOGS_TOKEN=<token>.`; with any credentials it states the limit Discogs reported for them instead (`Discogs reported 60 req/min for the credentials in use (oauth).`), or the 60 req/min Discogs allows when the 429 carried no rate-limit headers.
 
 See also [No retries](caching-and-budget.md#no-retries).
 

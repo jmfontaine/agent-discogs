@@ -9,10 +9,8 @@ without touching the network: ``--version`` and the bundled skill, which the
 CLI serves from package data and which a checkout-based test run cannot prove
 made it into the wheel.
 
-The pydantic check mirrors AGENTS.md: on Python 3.15 the discogs-sdk marker
-must resolve pydantic 2.14 or later (the first series with cp315 pydantic-core
-wheels), with no upper bound; everywhere else this project's own ``>=2.12.5``
-floor applies.
+The pydantic check mirrors AGENTS.md: pydantic 2.14 or later on every Python
+(the first series with cp315 pydantic-core wheels), with no upper bound.
 """
 
 from __future__ import annotations
@@ -27,10 +25,7 @@ import pydantic
 
 import agent_discogs
 
-MINIMUM_PYDANTIC = (2, 12)
-# Mirrors discogs-sdk's Python 3.15 clause (`pydantic>=2.14;
-# python_full_version == '3.15.*'`).
-MINIMUM_PYDANTIC_315 = (2, 14)
+MINIMUM_PYDANTIC = (2, 14)
 
 SKILLS = ("collection", "core", "marketplace", "pressings")
 # The references `skills get core --full` appends.
@@ -60,13 +55,10 @@ def check_pydantic() -> None:
     major, minor = pydantic.VERSION.split(".")[:2]
     installed = int(major), int(minor)
     python = sys.version.split()[0]
-    floor = (
-        MINIMUM_PYDANTIC_315 if sys.version_info[:2] == (3, 15) else MINIMUM_PYDANTIC
-    )
-    if installed < floor:
+    if installed < MINIMUM_PYDANTIC:
         fail(
             f"pydantic {pydantic.VERSION} is below the "
-            f"{'.'.join(map(str, floor))} floor required on Python {python}"
+            f"{'.'.join(map(str, MINIMUM_PYDANTIC))} floor required on Python {python}"
         )
     print(f"pydantic ok: {pydantic.VERSION} on Python {python}")
 

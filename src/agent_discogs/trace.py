@@ -28,8 +28,8 @@ if TYPE_CHECKING:
 # minute, enough notice to pause before the next uncached command meets a 429.
 # Scans have no fixed cost to size it by: they run until the page fills.
 LOW_BUDGET = 10
-# Discogs' per-minute limit for requests carrying any credentials (25 without).
-# An observed limit below it means Discogs counted the request as anonymous.
+# Discogs' per-minute limit for requests carrying credentials. It reports 25 on
+# a request it treats as anonymous, which it also rejects (401).
 _AUTHENTICATED_LIMIT = 60
 
 _SDK_LOGGER = "discogs_sdk"

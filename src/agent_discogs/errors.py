@@ -195,12 +195,15 @@ def _auth_failed() -> ErrorInfo:
 
 
 def _rate_budget(rl: RateLimit | None) -> str:
-    """The per-minute limit that applies. Unauthenticated, setting a token is
-    the fix; with credentials, it would change nothing, so the hint states
-    the limit Discogs reported (or the authenticated 60 when it sent none)."""
+    """The per-minute limit that applies. Without credentials the retry would
+    be rejected (401), so the hint says to set a token; with credentials it
+    states the limit Discogs reported (or the 60 it allows when it sent none)."""
     mode = auth_mode()
     if mode == "none":
-        return "60 req/min with DISCOGS_TOKEN, 25 without."
+        return (
+            "No credentials are set, and Discogs rejects every request without "
+            "them: export DISCOGS_TOKEN=<token>."
+        )
     if rl is None:
         return f"Discogs allows 60 req/min for the credentials in use ({mode})."
     return f"Discogs reported {rl.limit} req/min for the credentials in use ({mode})."
@@ -347,9 +350,9 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
 
     if _is_bad_response(exc):
         # Never the caller's input. The SDK stores no response that fails to
-        # parse, so a retry normally asks Discogs again. A price guide is the
-        # exception: its conditions are validated only when read, after the
-        # body is cached, so only --fresh gets past a bad one.
+        # parse, so a retry asks Discogs again. `--fresh` is for
+        # `search --added-since`, whose responses parse and are cached before
+        # its order check rejects them.
         detail = sanitize.summary(_bad_response_detail(exc))
         return ErrorInfo(
             "bad_response",

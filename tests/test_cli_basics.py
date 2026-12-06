@@ -188,7 +188,7 @@ class TestStatusCommand:
                 },
                 "oauth (authenticated)",
             ),
-            ({}, "none (unauthenticated, 25 req/min)"),
+            ({}, "none (no credentials: Discogs rejects every request)"),
         ],
         ids=["token", "consumer", "oauth", "none"],
     )

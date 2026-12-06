@@ -125,7 +125,8 @@ class TestJsonSearch:
         assert json_error(result) == {
             "code": "rate_limited",
             "message": "Rate limit exceeded.",
-            "hint": "Retry in 12s. 60 req/min with DISCOGS_TOKEN, 25 without.",
+            "hint": "Retry in 12s. No credentials are set, and Discogs rejects "
+            "every request without them: export DISCOGS_TOKEN=<token>.",
             "retry_after": 12,
             "status": 429,
         }
@@ -133,7 +134,8 @@ class TestJsonSearch:
         text = CliRunner().invoke(cli, ["search", "test"])
         assert text_error(text) == (
             "✗ Rate limit exceeded.\n"
-            "  Retry in 12s. 60 req/min with DISCOGS_TOKEN, 25 without.\n"
+            "  Retry in 12s. No credentials are set, and Discogs rejects every "
+            "request without them: export DISCOGS_TOKEN=<token>.\n"
         )
 
     def test_search_json_filtered_cursor(self) -> None:
