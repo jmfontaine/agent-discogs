@@ -28,8 +28,10 @@ mixes the two; leave stderr alone on a `--json` failure, where the budget
 footer or `--debug` panel may print (`text_error()`, `json_error()`).
 
 `_isolate_env` is autouse (the `pytester` plugin lets
-`tests/test_env_isolation.py` check it), and `DOC_FILES` is the one list of
-docs the doc tests read."""
+`tests/test_env_isolation.py` check it): besides the environment, it makes
+`keychain.available()` false, so no test reads the developer's Keychain.
+`fake_keychain` makes it true again over a fake `security` program.
+`DOC_FILES` is the one list of docs the doc tests read."""
 
 from __future__ import annotations
 
@@ -38,6 +40,7 @@ import functools
 import json
 import re
 import shlex
+import sys
 from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -50,7 +53,7 @@ from click.testing import CliRunner, Result
 from discogs_sdk import Discogs
 
 import agent_discogs.client as client_module
-from agent_discogs import cli, trace
+from agent_discogs import cli, keychain, trace
 from agent_discogs.pagination import PageResult
 
 pytest_plugins = ["pytester"]
@@ -85,11 +88,96 @@ DOC_FILES = (
 def _isolate_env(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Run offline tests without ISOLATED_ENV; live tests keep the real values."""
+    """Run offline tests without ISOLATED_ENV and without the macOS Keychain,
+    so no test reads the developer's stored token; live tests keep both."""
     if request.node.get_closest_marker("live"):
         return
     for name in ISOLATED_ENV:
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("agent_discogs.keychain.available", lambda: False)
+
+
+# A stand-in for /usr/bin/security: one item, kept in a file. It logs each
+# call, then fails or hangs when the test asked it to.
+_SECURITY_SCRIPT = """\
+#!{python}
+import json
+import sys
+import time
+from pathlib import Path
+
+root = Path({root!r})
+item, log = root / "item", root / "calls.jsonl"
+args = sys.argv[1:]
+stdin = sys.stdin.read() if args == ["-i"] else None
+with log.open("a", encoding="utf-8") as f:
+    f.write(json.dumps({{"argv": args, "stdin": stdin}}) + "\\n")
+if (root / "hang").exists():
+    time.sleep(5)
+if (root / "fail").exists():
+    sys.stderr.write((root / "fail").read_text(encoding="utf-8"))
+    sys.exit(36)
+if args[0] in ("find-generic-password", "delete-generic-password"):
+    if not item.exists():
+        sys.exit(44)
+    if args[0] == "find-generic-password":
+        print(item.read_text(encoding="utf-8"))
+    else:
+        item.unlink()
+    sys.exit(0)
+words = stdin.split()
+token = bytes.fromhex(words[words.index("-X") + 1]).decode()
+item.write_text(token, encoding="utf-8")
+"""
+
+
+class FakeKeychain:
+    """What `fake_keychain` sets up: the `stored` token (read and set it),
+    `calls` (each call's `argv` and `stdin`), `fail()` and `hang()`."""
+
+    def __init__(self, root: Path) -> None:
+        self._root = root
+
+    @property
+    def stored(self) -> str | None:
+        item = self._root / "item"
+        return item.read_text(encoding="utf-8") if item.exists() else None
+
+    @stored.setter
+    def stored(self, value: str) -> None:
+        (self._root / "item").write_text(value, encoding="utf-8")
+
+    @property
+    def calls(self) -> list[dict[str, Any]]:
+        log = self._root / "calls.jsonl"
+        if not log.exists():
+            return []
+        return [json.loads(line) for line in log.read_text().splitlines()]
+
+    def fail(self, message: str) -> None:
+        """Every later call prints `message` on stderr and exits 36."""
+        (self._root / "fail").write_text(message, encoding="utf-8")
+
+    def hang(self) -> None:
+        """Every later call sleeps 5 s before it answers."""
+        (self._root / "hang").touch()
+
+
+@pytest.fixture
+def fake_keychain(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeKeychain:
+    """The Keychain is available and `security` is a fake program over one
+    item under `tmp_path`, empty at first."""
+    root = tmp_path / "keychain"
+    root.mkdir()
+    program = root / "security"
+    program.write_text(
+        _SECURITY_SCRIPT.format(python=sys.executable, root=str(root)),
+        encoding="utf-8",
+    )
+    program.chmod(0o755)
+    monkeypatch.setattr(keychain, "_SECURITY", str(program))
+    monkeypatch.setattr(keychain, "available", lambda: True)
+    return FakeKeychain(root)
 
 
 def fake(**attrs: object) -> SimpleNamespace:

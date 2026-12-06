@@ -12,7 +12,7 @@ from datetime import UTC
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from agent_discogs import markup, sanitize, style
+from agent_discogs import keychain, markup, sanitize, style
 from agent_discogs.collection import (
     CustomField,
     field_values,
@@ -1750,9 +1750,15 @@ _AUTH_LABELS: dict[AuthMode, str] = {
 }
 
 
-def format_status(version: str, auth_mode: AuthMode, cache_dir: Path) -> str:
-    """Format status output."""
-    auth_str = _AUTH_LABELS[auth_mode]
+def format_status(
+    version: str, auth_mode: AuthMode, cache_dir: Path, *, stored: bool
+) -> str:
+    """Format status output. `stored`: the token came from the Keychain."""
+    auth_str = (
+        f"token (authenticated, stored in the {keychain.NAME})"
+        if stored
+        else _AUTH_LABELS[auth_mode]
+    )
     return _text(
         [
             f"agent-discogs v{version}",

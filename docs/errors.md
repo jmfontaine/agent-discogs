@@ -42,6 +42,7 @@ Codes:
 - `rate_limited`: with `retry_after` in whole seconds, rounded up, when Discogs sends a usable `Retry-After`, as seconds or an HTTP date; `0` means retry now; and `limit`/`remaining` for the current minute when Discogs reports them
 - `cache_miss`: only under `--cached`; a `get wantlist --for-sale` want whose stats are not cached carries one in its own row, with exit 1, and a `get release --master-year` whose master is not cached carries one in `master_year_error`, with the release printed and exit 0 (see [--cached](caching-and-budget.md#--cached-and---fresh))
 - `cache_error`: with `path`, the cache database; see [Cache errors](caching-and-budget.md#cache-errors)
+- `keychain_error`: the macOS Keychain could not read, store or remove the token of `auth login`; see [Keychain errors](#keychain-errors)
 - `api_error`
 - `connection_error`
 - `bad_response`: Discogs answered with something the CLI cannot read: a non-JSON page, data that does not fit the expected shape, or a malformed results page; never your arguments, so retry later, with `--fresh` if the same error repeats. One kind is not worth retrying: a value written in a format the CLI does not know (an amount of `get collection --value`, or a profile with no currency code). Its message names the field, never the value, and its hint says the format is unknown and asks for a report at https://github.com/jmfontaine/agent-discogs/issues
@@ -50,22 +51,35 @@ Codes:
 
 ## Authentication failed (401)
 
-A 401 names the credentials that were sent, as `status` reports them: `DISCOGS_TOKEN`, the consumer key/secret, or OAuth (with the variables behind each), and says what to check. A consumer key and secret identify an app, not a user, so that hint also points at `DISCOGS_TOKEN` or OAuth for price suggestions.
+A 401 names the credentials that were sent, as `status` reports them: `DISCOGS_TOKEN`, the consumer key/secret, OAuth (with the variables behind each), or the token `auth login` stored, and says what to check. A consumer key and secret identify an app, not a user, so that hint also points at `DISCOGS_TOKEN` or OAuth for price suggestions.
 
-With no credentials set, the message reads `Authentication failed: no credentials are set.` and the hint says to export `DISCOGS_TOKEN`.
+With the stored token, the message reads `Authentication failed with the token stored in the macOS Keychain.` and the hint `Store a new one with agent-discogs auth login (generate it at discogs.com/settings/developers). agent-discogs status shows the credentials in use.`
+
+With no credentials set, the message reads `Authentication failed: no credentials are set.` and the hint says to export `DISCOGS_TOKEN`. On macOS, where [`auth login`](commands.md#auth) can store a token, the hint starts `Store a token: agent-discogs auth login, in your own terminal, or export DISCOGS_TOKEN=<token> (discogs.com/settings/developers)` instead.
 
 ## --owned, --in-wantlist, get owned, get collection, get lists and get wantlist need a user
 
 `--owned`, `--wanted`, `--in-wantlist` (on `get inventory`), `get owned`, `get collection`, `get lists` and `get wantlist` read the authenticated user's own data (the collection, the wantlist, the lists), so they need credentials that name a user: a token or OAuth. When `agent-discogs status` shows `consumer` or `none`, they fail with `auth_required` before any request is sent (the budget footer is absent):
 
 - `--owned reads your own Discogs account, but no credentials are set.` (no credentials), or `--owned reads your own Discogs account, but a consumer key/secret identifies an app, not a user.` (`--wanted reads ...`, `--in-wantlist reads ...`, `get owned reads ...`, `get collection reads ...`, `get lists reads ...` and `get wantlist reads ...` for the others);
-- the hint: `Set a token: export DISCOGS_TOKEN=<token> (discogs.com/settings/developers), or use OAuth (DISCOGS_CONSUMER_KEY, DISCOGS_CONSUMER_SECRET, DISCOGS_ACCESS_TOKEN, DISCOGS_ACCESS_TOKEN_SECRET). agent-discogs status shows the credentials in use.`
+- the hint: `Set a token: export DISCOGS_TOKEN=<token> (discogs.com/settings/developers), or use OAuth (DISCOGS_CONSUMER_KEY, DISCOGS_CONSUMER_SECRET, DISCOGS_ACCESS_TOKEN, DISCOGS_ACCESS_TOKEN_SECRET). agent-discogs status shows the credentials in use.` On macOS it starts `Store a token: agent-discogs auth login, in your own terminal, or export DISCOGS_TOKEN=<token> (discogs.com/settings/developers), or use OAuth ...` instead.
 
 Under `--json` this is the usual envelope, without `status`, since no HTTP response exists. A 401 on a request that was sent is the [Authentication failed](#authentication-failed-401) case above; a 403 on the collection keeps the generic `forbidden` error.
 
 `get list` needs no user: any credentials read a public list, a consumer key/secret included. Someone else's private list fails with the error Discogs' status maps to (`not_found`, `auth_required` or `forbidden`); a `not_found` list's hint reads `get lists shows your own list ids; another user's private list cannot be read.` instead of suggesting a search, which finds no lists.
 
 `get inventory` needs no user: Discogs shows anyone a seller's For Sale listings, so it reads with any credentials, a consumer key/secret included. Only `--in-wantlist` and `--owned` need one.
+
+## Keychain errors
+
+A token stored by [`auth login`](commands.md#auth) lives in the macOS login Keychain. When the Keychain cannot read, store or remove it (a locked keychain, a refused write), the command exits 1 with `keychain_error`, as text or the `--json` envelope:
+
+```
+✗ macOS Keychain error: could not read the stored token: no answer after 30s (the keychain may be waiting for its password)
+  Unlock the login keychain and retry, or set DISCOGS_TOKEN, which is used instead of the stored token.
+```
+
+The message is `macOS Keychain error: could not <action>: <detail>`, where the action is `read the stored token`, `store the token` (`auth login`) or `remove the stored token` (`auth logout`), and the detail is what `security` said, or the timeout above: a read gives up after 30 seconds without an answer, since the keychain may be waiting for its password in a dialog nobody answers. A failed read is the only one an ordinary command meets, since the Keychain is read only when no `DISCOGS_*` variable selects credentials; its hint offers `DISCOGS_TOKEN` as a way around it. The hint of a failed store or remove is `Unlock the login keychain and retry.` With nothing stored, a locked keychain is no error: commands run as `none`.
 
 ## get owned argument errors
 

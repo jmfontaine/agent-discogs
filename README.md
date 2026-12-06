@@ -67,7 +67,15 @@ The installed skill is a thin pointer; the usage guides themselves ship inside t
 
 ## Authentication
 
-Set your personal access token from [your Discogs developer settings](https://www.discogs.com/settings/developers):
+Get a personal access token from [your Discogs developer settings](https://www.discogs.com/settings/developers). On macOS, store it in the login Keychain, in your own terminal:
+
+```bash
+agent-discogs auth login
+```
+
+It asks for the token with hidden input (or reads one line piped in, such as `op read ... | agent-discogs auth login`), checks it with one request to Discogs and stores it only if Discogs accepts it, so the token stays out of shell profiles and out of the environment every agent sees. `agent-discogs auth logout` removes it (see [auth](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md#auth)).
+
+Everywhere else, export it:
 
 ```bash
 export DISCOGS_TOKEN="your-token-here"
@@ -77,12 +85,13 @@ Credentials are required for every request: Discogs rejects a request without th
 
 `price` needs one thing more than a token or OAuth credentials: Discogs only returns price suggestions to accounts that have filled out their [seller settings](https://www.discogs.com/settings/seller). Until you do, the endpoint answers 404 and `price` tells you so; every other command is unaffected.
 
-The CLI sends whichever credentials discogs-sdk finds in the environment, in this order:
+The CLI sends the first credentials it finds, in this order (discogs-sdk reads the first three from the environment):
 
 1. `DISCOGS_TOKEN`;
 2. OAuth 1.0a (`DISCOGS_CONSUMER_KEY`, `DISCOGS_CONSUMER_SECRET`, `DISCOGS_ACCESS_TOKEN` and `DISCOGS_ACCESS_TOKEN_SECRET`, all four);
 3. a consumer key and secret alone (`DISCOGS_CONSUMER_KEY` and `DISCOGS_CONSUMER_SECRET`);
-4. otherwise none.
+4. the token stored in the macOS Keychain by `agent-discogs auth login`;
+5. otherwise none.
 
 A consumer key and secret get 60 requests/minute but identify an app, not a user, so `price` needs a token or OAuth, and so do `--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists` and `get wantlist`, which read your own collection, lists and wantlist. `get inventory` alone needs no user: Discogs shows anyone a seller's For Sale listings, so any credentials do, a consumer key/secret included. `agent-discogs status` reports the mode in use.
 

@@ -19,6 +19,7 @@ from click.testing import CliRunner
 import agent_discogs.client as client_module
 from agent_discogs import cli
 from tests.conftest import (
+    FakeKeychain,
     RealSdk,
     invocation,
 )
@@ -842,3 +843,76 @@ class TestRealSdk:
         assert result.exit_code == 1
         assert json.loads(result.stdout)["error"]["code"] == "cache_error"
         assert os.path.lexists(database) == (kind != "uncreatable dir")
+
+
+class TestStoredToken:
+    """Errors when the Keychain exists: its token in use, none stored, or a
+    Keychain that cannot be read. The environment holds no credentials."""
+
+    @pytest.fixture(autouse=True)
+    def _real_client(
+        self,
+        real_sdk: RealSdk,
+        fake_keychain: FakeKeychain,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        self.sdk = real_sdk
+        self.keychain = fake_keychain
+        monkeypatch.delenv("DISCOGS_TOKEN")
+        real_sdk.respond = lambda _request: httpx2.Response(
+            401, json={"message": "You must authenticate to access this resource."}
+        )
+
+    def test_401_names_the_stored_token(self) -> None:
+        self.keychain.stored = "stored-token"
+        result = CliRunner().invoke(cli, ["tracks", "--json", "@r1"])
+        assert json.loads(result.stdout) == {
+            "error": {
+                "code": "auth_required",
+                "message": "Authentication failed with the token stored in the "
+                "macOS Keychain.",
+                "hint": "Store a new one with agent-discogs auth login (generate it "
+                f"at discogs.com/settings/developers). {_SEE_STATUS}",
+                "status": 401,
+            }
+        }
+        assert self.sdk.sends == ["/releases/1"]
+        assert len(self.keychain.calls) == 1  # the error reuses the client's read
+
+    def test_401_without_credentials_offers_auth_login(self) -> None:
+        result = CliRunner().invoke(cli, ["tracks", "@r1"])
+        assert result.exit_code == 1
+        assert result.stderr.splitlines()[:2] == [
+            "✗ Authentication failed: no credentials are set.",
+            (
+                "  Store a token: agent-discogs auth login, in your own terminal, or "
+                "export DISCOGS_TOKEN=<token> (discogs.com/settings/developers). "
+                f"{_SEE_STATUS}"
+            ),
+        ]
+
+    def test_user_required_offers_auth_login(self) -> None:
+        result = CliRunner().invoke(cli, ["get", "wantlist"])
+        assert result.exit_code == 1
+        assert result.stderr.splitlines()[1] == (
+            "  Store a token: agent-discogs auth login, in your own terminal, or "
+            "export DISCOGS_TOKEN=<token> (discogs.com/settings/developers), or "
+            "use OAuth (DISCOGS_CONSUMER_KEY, DISCOGS_CONSUMER_SECRET, "
+            f"DISCOGS_ACCESS_TOKEN, DISCOGS_ACCESS_TOKEN_SECRET). {_SEE_STATUS}"
+        )
+        assert self.sdk.sends == []
+
+    def test_a_keychain_that_cannot_be_read_is_a_json_error(self) -> None:
+        self.keychain.fail("security: User interaction is not allowed.")
+        result = CliRunner().invoke(cli, ["get", "release", "@r1", "--json"])
+        assert result.exit_code == 1
+        assert json.loads(result.stdout) == {
+            "error": {
+                "code": "keychain_error",
+                "message": "macOS Keychain error: could not read the stored token: "
+                "security: User interaction is not allowed.",
+                "hint": "Unlock the login keychain and retry, or set DISCOGS_TOKEN, "
+                "which is used instead of the stored token.",
+            }
+        }
+        assert self.sdk.sends == []

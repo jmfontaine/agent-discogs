@@ -257,9 +257,18 @@ agent-discogs get versions @m3719 --release-type unofficial   # filtered by Disc
 agent-discogs get release @r847868 --verbose
 ```
 
+## auth
+
+For the user, in their own terminal, on macOS only: never run it yourself. `auth login` asks for a personal access token (hidden input; with stdin not a terminal it reads one line from it), checks it with 1 request (`GET /oauth/identity`, not cached) and stores it in the macOS login Keychain only if Discogs accepts it. `auth logout` removes it (it does not revoke the token at Discogs). Later commands use the stored token only when no `DISCOGS_*` variable selects credentials: the environment wins. Elsewhere, both commands fail with `invalid_argument` and `DISCOGS_TOKEN` is the only way.
+
+```bash
+agent-discogs auth login
+agent-discogs auth logout
+```
+
 ## status
 
-Show version, auth mode, and cache location. No API call, and the cache is never opened. `Auth:` reads `token (authenticated)`, `oauth (authenticated)`, `consumer (authenticated app, not a user: no price suggestions)`, or `none (no credentials: Discogs rejects every request)`: the credentials discogs-sdk picked from `DISCOGS_TOKEN`, then all four OAuth variables (`DISCOGS_CONSUMER_KEY`, `DISCOGS_CONSUMER_SECRET`, `DISCOGS_ACCESS_TOKEN`, `DISCOGS_ACCESS_TOKEN_SECRET`), then the consumer key and secret alone.
+Show version, auth mode, and cache location. No API call, and the cache is never opened. `Auth:` reads `token (authenticated)`, `oauth (authenticated)`, `consumer (authenticated app, not a user: no price suggestions)`, or `none (no credentials: Discogs rejects every request)`: the credentials discogs-sdk picked from `DISCOGS_TOKEN`, then all four OAuth variables (`DISCOGS_CONSUMER_KEY`, `DISCOGS_CONSUMER_SECRET`, `DISCOGS_ACCESS_TOKEN`, `DISCOGS_ACCESS_TOKEN_SECRET`), then the consumer key and secret alone. When none of them is set, a token stored by `auth login` is used and `Auth:` reads `token (authenticated, stored in the macOS Keychain)`; a Keychain that cannot be read fails with `keychain_error` (exit 1).
 
 ```bash
 agent-discogs status
