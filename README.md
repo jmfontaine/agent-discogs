@@ -73,7 +73,7 @@ Set your personal access token from [your Discogs developer settings](https://ww
 export DISCOGS_TOKEN="your-token-here"
 ```
 
-Credentials are required for price lookups, and Discogs' API documentation requires them for search too: unauthenticated searches currently get answers, but Discogs may refuse one with `auth_required`. Without any credentials the limit is 25 requests/minute; with a token, every command works at 60 requests/minute.
+Credentials are required for every request: Discogs rejects a request without them, and the command fails with `auth_required`. With a token, every command works at 60 requests/minute.
 
 `price` needs one thing more than a token or OAuth credentials: Discogs only returns price suggestions to accounts that have filled out their [seller settings](https://www.discogs.com/settings/seller). Until you do, the endpoint answers 404 and `price` tells you so; every other command is unaffected.
 
@@ -84,7 +84,7 @@ The CLI sends whichever credentials discogs-sdk finds in the environment, in thi
 3. a consumer key and secret alone (`DISCOGS_CONSUMER_KEY` and `DISCOGS_CONSUMER_SECRET`);
 4. otherwise none.
 
-A consumer key and secret get 60 requests/minute but identify an app, not a user, so `price` needs a token or OAuth, and so do `--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists` and `get wantlist`, which read your own collection, lists and wantlist. `get inventory` alone works without credentials: Discogs shows anyone a seller's For Sale listings. `agent-discogs status` reports the mode in use.
+A consumer key and secret get 60 requests/minute but identify an app, not a user, so `price` needs a token or OAuth, and so do `--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists` and `get wantlist`, which read your own collection, lists and wantlist. `get inventory` alone needs no user: Discogs shows anyone a seller's For Sale listings, so any credentials do, a consumer key/secret included. `agent-discogs status` reports the mode in use.
 
 > [!TIP]
 > Use a `.env` file with [direnv](https://direnv.net/) to avoid exporting tokens manually in every shell.

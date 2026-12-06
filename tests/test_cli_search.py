@@ -773,8 +773,8 @@ _ADDED = ["search", "release", "--artist", "Band", "--added-since", "2026-09-25"
 
 
 class TestAddedSince:
-    """`search release ... --added-since` wraps the SDK's experimental
-    `releases_added_since()`: uncapped by default, `--max-requests` opt-in."""
+    """`search release ... --added-since` wraps the SDK's
+    `releases_added_since()` helper: uncapped by default, `--max-requests` opt-in."""
 
     def _api(self, monkeypatch: pytest.MonkeyPatch, **kwargs: Any) -> _FakeAPI:
         self.api = _FakeAPI(monkeypatch, _AddedCatalogue(**kwargs))

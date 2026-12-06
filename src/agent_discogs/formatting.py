@@ -1739,14 +1739,14 @@ def format_added_releases(
     return _text(lines)
 
 
-# Discogs serves 60 req/min to any credentials and 25 without. Consumer
-# key/secret identify an app, not a user, so user-only endpoints such as price
-# suggestions refuse them.
+# Discogs serves 60 req/min to any credentials and rejects a request without
+# them (401). Consumer key/secret identify an app, not a user, so user-only
+# endpoints such as price suggestions refuse them.
 _AUTH_LABELS: dict[AuthMode, str] = {
     "token": "token (authenticated)",
     "oauth": "oauth (authenticated)",
     "consumer": "consumer (authenticated app, not a user: no price suggestions)",
-    "none": "none (unauthenticated, 25 req/min)",
+    "none": "none (no credentials: Discogs rejects every request)",
 }
 
 

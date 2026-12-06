@@ -36,7 +36,10 @@ from agent_discogs.errors import (
     format_error_json,
 )
 
-_BUDGET = "60 req/min with DISCOGS_TOKEN, 25 without."
+_BUDGET = (
+    "No credentials are set, and Discogs rejects every request without them: "
+    "export DISCOGS_TOKEN=<token>."
+)
 
 
 _E = TypeVar("_E", bound=Exception)
@@ -234,12 +237,14 @@ class TestFormatError:
         )
         assert format_error(exc) == (
             "✗ Rate limited: 0/60 requests left this minute.\n"
-            "  Retry in 30s. 60 req/min with DISCOGS_TOKEN, 25 without."
+            "  Retry in 30s. No credentials are set, and Discogs rejects every "
+            "request without them: export DISCOGS_TOKEN=<token>."
         )
         assert json.loads(format_error_json(exc))["error"] == {
             "code": "rate_limited",
             "message": "Rate limited: 0/60 requests left this minute.",
-            "hint": "Retry in 30s. 60 req/min with DISCOGS_TOKEN, 25 without.",
+            "hint": "Retry in 30s. No credentials are set, and Discogs rejects "
+            "every request without them: export DISCOGS_TOKEN=<token>.",
             "retry_after": 30,
             "status": 429,
             "limit": 60,
@@ -463,7 +468,8 @@ class TestFormatErrorJson:
             "error": {
                 "code": "rate_limited",
                 "message": "Rate limit exceeded.",
-                "hint": "Retry in 5s. 60 req/min with DISCOGS_TOKEN, 25 without.",
+                "hint": "Retry in 5s. No credentials are set, and Discogs rejects "
+                "every request without them: export DISCOGS_TOKEN=<token>.",
                 "retry_after": 5,
                 "status": 429,
             }

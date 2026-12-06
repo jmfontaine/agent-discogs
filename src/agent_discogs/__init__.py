@@ -53,9 +53,6 @@ Search --barcode:
                matches identifier text, not only a UPC/EAN: it finds pressings
                by matrix/runout etching; type a barcode without spaces; try
                'TOWNHOUSE' and 'TOWN HOUSE'
-Search Auth:   Discogs documents search as needing credentials (see
-               Environment); unauthenticated searches currently get answers,
-               but Discogs may refuse one with auth_required
 Get Nouns:     artist, credits, identifiers (ids), label, list, master, owned,
                price, release, releases, stats, tracklist, versions; inventory
                (a seller's username); collection, lists and wantlist (no ref)
@@ -71,11 +68,11 @@ Get Stats:     get stats <release ref>...: each release's community and
                the release is blocked from sale; 'for sale: 3' when Discogs
                gives no price). 2 requests per ref, the release then its
                Marketplace stats, which name their currency: the account's
-               buyer currency (USD without credentials), or --currency CODE.
-               No seller settings or user needed. --json: ref, title,
-               artists, year, community (have, want, rating, votes), market
-               (for_sale, lowest, currency; blocked true when blocked from
-               sale); --json --full: release, marketplace_stats
+               buyer currency (USD when the credentials name no account), or
+               --currency CODE. No seller settings or user needed. --json:
+               ref, title, artists, year, community (have, want, rating,
+               votes), market (for_sale, lowest, currency; blocked true when
+               blocked from sale); --json --full: release, marketplace_stats
 Get Owned:     get owned <release or master ref>...: your own copies of each
                release, as '@r352665 owned \u00d72: Vinyl, Uncategorized'
                ('owned: Vinyl' for one copy) or '@r847868 not owned'
@@ -195,7 +192,7 @@ Get Inventory: get inventory <username>: one seller's Marketplace listings, 5
                Downward Spiral" · CD, Album · NM/VG+ · USD 12.50 · ships from
                Germany · listed 2024-09-18'. Takes one Discogs username in
                place of a ref (after -- if it starts with -). A seller's For
-               Sale listings need no credentials. --sort listed|price|item|
+               Sale listings need no user. --sort listed|price|item|
                artist|label|catno and --desc are sent to Discogs.
                --condition and --sleeve (minimum grade), --ships-from,
                --max-price with --currency and --in-wantlist keep the
@@ -221,7 +218,7 @@ Get List:      get list <id>...: a list by its id, a plain number (a typed ref
                description, then one row per item, its ref and title, with
                '· comment: ...' when set; an item of a type with no ref shows
                'id N [type]'. 1 request per list, whatever its length; a
-               public list needs no credentials. --json: id, name,
+               public list needs no user. --json: id, name,
                description, public, url, items (ref, title, comment);
                --json --full: the list records
 
@@ -531,7 +528,8 @@ Get flags by noun (any other get flag fails with invalid_argument):
 
 Environment:
   DISCOGS_TOKEN        Personal access token (60 req/min; price data needs it
-                       or OAuth)
+                       or OAuth). Discogs rejects every request without
+                       credentials
   DISCOGS_CONSUMER_KEY, DISCOGS_CONSUMER_SECRET
                        Used when DISCOGS_TOKEN is unset: an app key/secret (60
                        req/min, not a user, no price data), or OAuth 1.0a with
@@ -596,11 +594,11 @@ Errors:
   get wantlist raise it before any request when 'status' shows consumer or none:
   they read your own account, which an app key does not identify; the hint
   says to set a token or use OAuth. A 403 stays forbidden. get list needs no
-  user: a public list reads without credentials, and someone else's private
-  list fails with the error its status maps to (not_found, auth_required or
+  user: any credentials read a public list, and someone else's private list
+  fails with the error its status maps to (not_found, auth_required or
   forbidden).
-  get inventory needs none either: a seller's For Sale listings read without
-  credentials (only --in-wantlist and --owned need a user).
+  get inventory needs none either: any credentials read a seller's For Sale
+  listings (only --in-wantlist and --owned need a user).
 
 Price data also needs seller settings filled out on the Discogs account the
 token or OAuth credentials belong to (discogs.com/settings/seller). Without
@@ -612,8 +610,8 @@ status stays under Members.
 
 Prices carry the ISO code Discogs returns ('EUR 20.00'), never a symbol. The
 'Market: 9 for sale from 9.36' line of get release/master is a bare amount in
-the account's buyer currency (USD without a token); 'price' and 'get stats'
-name the currency.
+the account's buyer currency (USD when the credentials name no account);
+'price' and 'get stats' name the currency.
 
 get release prints 'Added: YYYY-MM-DD', the day the release was added to
 Discogs (--json: 'added', an RFC 3339 timestamp), at no extra request.

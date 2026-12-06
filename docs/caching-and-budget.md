@@ -51,7 +51,7 @@ Nothing deletes the database for you; fix its permissions or ownership, or delet
 
 ## Budget
 
-Discogs throttles by source IP: 60 requests per minute with any credentials, 25 without, as a moving 60-second window. After any command that talks to the API, stderr ends with one budget line:
+Discogs throttles by source IP: 60 requests per minute, as a moving 60-second window; a request without credentials is rejected (401, `auth_required`). After any command that talks to the API, stderr ends with one budget line:
 
 ```
 api: 3 requests · 43/60 left this minute
@@ -96,7 +96,7 @@ What commands cost (network requests; listing rows are per ref):
 | `get collection --random [N]` with a filter | the whole read of `--duplicates`: `2 + max(1, ceil(N/100))` for N records, whatever the number drawn |
 | `get wantlist` | 1 for the username (shared with `--owned`), plus 1 per page of up to 100 wants (`--limit`) |
 | `get wantlist --for-sale` (on top of the above) | 1 per want checked (its Marketplace stats, `GET /marketplace/stats/{id}`, cached for an hour), with wants read 100 a request and no default cap: a sparse match costs about one request per want on the list, so 500 wants is about 500 requests, roughly nine minutes of the 60 a minute budget. Pass `--max-requests` |
-| `get inventory <username>` | 1 per page of up to 100 listings (`--limit`); no username request, no credentials needed |
+| `get inventory <username>` | 1 per page of up to 100 listings (`--limit`); no username request, no user needed (any credentials do) |
 | `get inventory` with `--condition`, `--sleeve`, `--ships-from` or `--max-price` (a client-side scan) | 1 per 100 listings scanned: a seller with 50,000 listings is 500 requests, over eight minutes of the 60 a minute budget (20 minutes at 25). Pass `--max-requests` |
 | `get inventory --in-wantlist` (on top of the above) | 1 for the username (shared with `--owned`), plus 1 per 100 wants, all before the first listing is read; when `--max-requests` or a 429 stops that read, no listing is scanned. An empty wantlist read whole replaces the scan with 1 inventory page, for the totals: at most 3 requests in all, whatever the seller's size |
 | `get lists` | 1 for the username (shared with `--owned` and `get wantlist`), plus 1 per page of up to 100 lists (`--limit`) |

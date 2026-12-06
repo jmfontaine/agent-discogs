@@ -246,7 +246,8 @@ class TestRealSdk:
             pytest.param(
                 "none",
                 25,
-                "Retry in 30s. 60 req/min with DISCOGS_TOKEN, 25 without.",
+                "Retry in 30s. No credentials are set, and Discogs rejects every "
+                "request without them: export DISCOGS_TOKEN=<token>.",
                 id="none",
             ),
         ],
@@ -289,7 +290,8 @@ class TestRealSdk:
             ),
             pytest.param(
                 "none",
-                "Retry in 30s. 60 req/min with DISCOGS_TOKEN, 25 without.",
+                "Retry in 30s. No credentials are set, and Discogs rejects every "
+                "request without them: export DISCOGS_TOKEN=<token>.",
                 id="none",
             ),
         ],
@@ -608,9 +610,9 @@ class TestRealSdk:
         listing = [path for path in self.sends if path != "/labels/1"]
         assert listing == [self.sends[0]] * 2
 
-    def test_bad_price_guide_recovers_with_fresh(self) -> None:
-        """A price guide's conditions are validated only when read, after the
-        SDK has cached the body, so the hint's `--fresh` is what gets past it."""
+    def test_bad_price_guide_is_not_cached(self) -> None:
+        """A price guide with a condition that is not a price is rejected before
+        the SDK caches it, so a plain retry asks Discogs again."""
         conditions: dict[str, object] = {"currency": "USD", "value": "n/a"}
 
         def _respond(request: httpx2.Request) -> httpx2.Response:
@@ -630,12 +632,9 @@ class TestRealSdk:
 
         conditions["value"] = 9.5
         retry = CliRunner().invoke(cli, ["price", "--json", "@r1"])
-        assert json.loads(retry.stdout)["error"]["code"] == "bad_response"
-        assert self.sends.count("/marketplace/price_suggestions/1") == 1  # cached
-
-        fresh = CliRunner().invoke(cli, ["--fresh", "price", "--json", "@r1"])
-        assert fresh.exit_code == 0, fresh.output
-        assert "9.5" in fresh.stdout
+        assert retry.exit_code == 0, retry.output
+        assert "9.5" in retry.stdout
+        assert self.sends.count("/marketplace/price_suggestions/1") == 2
 
     def test_page_without_pagination_is_one_page(self) -> None:
         """An absent `pagination` key is intentional: one page of what was sent."""

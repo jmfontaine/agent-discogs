@@ -37,7 +37,7 @@ Full access (60 req/min, search, price data) needs credentials; a personal acces
 export DISCOGS_TOKEN=<your-token>  # discogs.com/settings/developers
 ```
 
-Without any credentials: 25 req/min and no price suggestions. Discogs documents search as needing credentials too: unauthenticated searches currently get answers, but Discogs may refuse one with `auth_required`.
+Without credentials every command that sends a request fails with `auth_required`: Discogs rejects it (401).
 
 `price` additionally requires that the account behind the token (or OAuth
 credentials) has filled out its seller settings (discogs.com/settings/seller) —
@@ -46,7 +46,7 @@ other command.
 
 `--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists` and `get wantlist` read your own Discogs collection, lists and wantlist, so they need a user: `token` or `oauth` in `status`. With `consumer` (an app key names no user) or `none` they fail with `auth_required` before any request. `get list <id>` needs no user for a public list, and `get inventory <seller>` alone needs none either (Discogs shows anyone a seller's For Sale listings).
 
-Check status: `agent-discogs status`. Its `Auth:` line names the credentials requests carry: `token` or `oauth` (authenticated), `consumer` (a `DISCOGS_CONSUMER_KEY`/`DISCOGS_CONSUMER_SECRET` app key: 60 req/min, but not a user, so no price suggestions), or `none` (25 req/min). `DISCOGS_TOKEN` wins when several are set. It sends no request.
+Check status: `agent-discogs status`. Its `Auth:` line names the credentials requests carry: `token` or `oauth` (authenticated), `consumer` (a `DISCOGS_CONSUMER_KEY`/`DISCOGS_CONSUMER_SECRET` app key: 60 req/min, but not a user, so no price suggestions), or `none` (no credentials: Discogs rejects every request). `DISCOGS_TOKEN` wins when several are set. It sends no request.
 
 ## Core Workflow
 
@@ -175,7 +175,7 @@ Prefer the most specific command: `tracks @r...` over `get release @r...` when y
 
 ## Budget
 
-Discogs allows 60 requests per minute with any credentials (25 without), as a moving 60s window shared by every process on this machine. After any command that talks to the API, stderr ends with one line:
+Discogs allows 60 requests per minute, as a moving 60s window shared by every process on this machine. After any command that talks to the API, stderr ends with one line:
 
 ```
 api: 3 requests · 43/60 left this minute
