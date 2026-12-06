@@ -31,11 +31,14 @@ Each skill holds recipes for recurring requests, by stable ID: the commands, wha
 
 ## Setup
 
-Full access (60 req/min, search, price data) needs credentials; a personal access token is the simplest (OAuth also works, see `status` below):
+Full access (60 req/min, search, price data) needs credentials; a personal access token (discogs.com/settings/developers) is the simplest (OAuth also works, see `status` below). The user sets it, in their own terminal:
 
 ```bash
-export DISCOGS_TOKEN=<your-token>  # discogs.com/settings/developers
+agent-discogs auth login           # macOS: asks for the token, input hidden, and stores it in the Keychain
+export DISCOGS_TOKEN=<your-token>  # anywhere; the environment wins over the stored token
 ```
+
+Never ask for the token in the conversation and never run `auth login` yourself: it waits for a person.
 
 Without credentials every command that sends a request fails with `auth_required`: Discogs rejects it (401).
 
@@ -46,7 +49,7 @@ other command.
 
 `--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists` and `get wantlist` read your own Discogs collection, lists and wantlist, so they need a user: `token` or `oauth` in `status`. With `consumer` (an app key names no user) or `none` they fail with `auth_required` before any request. `get list <id>` needs no user for a public list, and `get inventory <seller>` alone needs none either (Discogs shows anyone a seller's For Sale listings).
 
-Check status: `agent-discogs status`. Its `Auth:` line names the credentials requests carry: `token` or `oauth` (authenticated), `consumer` (a `DISCOGS_CONSUMER_KEY`/`DISCOGS_CONSUMER_SECRET` app key: 60 req/min, but not a user, so no price suggestions), or `none` (no credentials: Discogs rejects every request). `DISCOGS_TOKEN` wins when several are set. It sends no request.
+Check status: `agent-discogs status`. Its `Auth:` line names the credentials requests carry: `token` or `oauth` (authenticated; `token (authenticated, stored in the macOS Keychain)` when it came from `auth login`), `consumer` (a `DISCOGS_CONSUMER_KEY`/`DISCOGS_CONSUMER_SECRET` app key: 60 req/min, but not a user, so no price suggestions), or `none` (no credentials: Discogs rejects every request). `DISCOGS_TOKEN` wins when several are set. It sends no request.
 
 ## Core Workflow
 
@@ -153,6 +156,7 @@ Each error's message and hint say what happened and what to do; details per erro
 - **Connection error** — `Check your network and retry.` in the hint means one retry may succeed; `Retrying will not help: ...` means a configuration to fix.
 - **`bad_response`** — Discogs sent something unreadable; not your input. Retry later without changing the command, with `--fresh` if the same error repeats. When the hint says the format is unknown, retrying will not help: tell the user to report it.
 - **`cache_error`** — the local response cache cannot be used. Do not delete anything yourself: relay the message and hint to the user. Meanwhile `--fresh` still works for lookups, but every request then spends budget.
+- **`keychain_error`** — the token stored by `auth login` cannot be read (a locked keychain, say). Relay the message and hint to the user; `DISCOGS_TOKEN` in the environment bypasses it.
 - **Unexpected cost?** Re-run once with `--debug` to see each request and cache hit on stderr. Do not leave it on.
 - **`No such option '--fresh'`** (`--cached`, `--debug`, `--color`): put it before the command.
 - **"Continue scan:" instead of "Next page:"** — the scan stopped before filling the page, and the header says why: `scan stopped at --max-requests N` (your cap ran out) or `scan stopped: rate limited` (wait as the footer says before pasting the command). Keep pasting the printed command until it disappears (no footer = nothing left to scan). [Client-side scans](references/commands.md#client-side-scans) has the details.

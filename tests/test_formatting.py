@@ -703,7 +703,7 @@ class TestWantedMarks:
 
 class TestFormatStatus:
     def test_layout(self) -> None:
-        output = format_status("0.1.0", "token", Path("/tmp/test-cache"))
+        output = format_status("0.1.0", "token", Path("/tmp/test-cache"), stored=False)
         assert output.splitlines() == [
             "agent-discogs v0.1.0",
             "Auth: token (authenticated)",

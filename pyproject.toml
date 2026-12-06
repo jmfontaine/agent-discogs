@@ -143,6 +143,8 @@ ignore-names = [
   "_scoped_client",
   "format_help",
   "get_skill",        # click subcommands are registered by decorator, invisible to deadcode
+  "login",
+  "logout",
   "pytest_plugins",   # pytest reads it from conftest.py, invisible to deadcode
   "skill_path",
 ]

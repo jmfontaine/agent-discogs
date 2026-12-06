@@ -651,9 +651,33 @@ The `Market: 9 for sale from 9.36` line of `get release` and `get master` is a b
 
 `get`, `tracks`, and `price` accept up to 10 refs and run them in sequence, so comparing pressings is one command: `agent-discogs get release @r352665 @r847868 -c`. Text blocks are separated by a blank line; a ref that fails reports inline and the rest still run (exit code 1 if any failed). With `--json` and several refs the output is a list, with `{"ref": ..., "error": {...}}` items for failures. `get list` takes list ids the same way; `get collection`, `get lists` and `get wantlist` take no ref, and `get inventory` takes exactly one username.
 
+## auth
+
+Store a Discogs personal access token in the macOS login Keychain, so it stays out of shell profiles and out of the environment every agent sees. Both commands are for a person at a terminal, and work on macOS only; elsewhere they fail with `invalid_argument` and `DISCOGS_TOKEN` is the only way.
+
+```bash
+agent-discogs auth login    # Discogs token (input hidden):
+op read "op://<vault>/<item>/<field>" | agent-discogs auth login
+agent-discogs auth logout   # Token removed from the macOS Keychain.
+```
+
+`auth login` asks for the token with hidden input (generate one at discogs.com/settings/developers). When stdin is not a terminal it reads one line from it instead, as in the password manager example above; the token is never a command-line argument and never printed. It checks the token with one request to Discogs (`GET /oauth/identity`, not cached; see [What commands cost](caching-and-budget.md#what-commands-cost)) and stores it only if Discogs accepts it, replacing any stored token:
+
+```
+Logged in as vinyl_fan: token stored in the macOS Keychain.
+```
+
+A token Discogs rejects, a failed request (a 429, a connection error) or a refused Keychain write stores nothing and exits 1. When the shell exports `DISCOGS_*` credentials, a last line says so: `Note: this shell's DISCOGS_* variables (token) are used instead of the stored token; unset them to use it.`
+
+Every later command uses the stored token only when no `DISCOGS_*` variable selects credentials: the environment always wins.
+
+`auth logout` removes the stored token and prints `Token removed from the macOS Keychain.`, or `No token is stored in the macOS Keychain.` (exit 0 both). It does not revoke the token at Discogs: do that at discogs.com/settings/developers.
+
+What the Keychain protects: the token is encrypted at rest and is in no shell profile and no environment variable. It does not hide the token from programs running as you: any of them can ask `security` for it, as agent-discogs does.
+
 ## status
 
-Show version, authentication mode, and cache location. The `Auth:` line names the credentials requests will carry: `token (authenticated)`, `oauth (authenticated)`, `consumer (authenticated app, not a user: no price suggestions)`, or `none (no credentials: Discogs rejects every request)`. It makes no API call and never opens or creates the cache.
+Show version, authentication mode, and cache location. The `Auth:` line names the credentials requests will carry: `token (authenticated)`, `oauth (authenticated)`, `consumer (authenticated app, not a user: no price suggestions)`, or `none (no credentials: Discogs rejects every request)`. With no `DISCOGS_*` credentials and a token stored by [`auth login`](#auth), it reads `token (authenticated, stored in the macOS Keychain)`; if the Keychain cannot be read (a locked keychain), `status` exits 1 with `keychain_error`. It makes no API call and never opens or creates the cache.
 
 ```bash
 agent-discogs status

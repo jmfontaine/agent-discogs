@@ -13,7 +13,7 @@ from discogs_sdk import Discogs, DiscogsAPIError
 import agent_discogs.client as client_module
 from agent_discogs import cli, trace
 from agent_discogs.client import get_client
-from tests.conftest import RealSdk, _tracks_fake, invocation
+from tests.conftest import FakeKeychain, RealSdk, _tracks_fake, invocation
 
 _ALBUM = {"id": 1, "title": "Album"}
 
@@ -122,6 +122,21 @@ class TestInvocationLifetime:
         assert self.tokens == ["Discogs token=token-A", "Discogs token=token-B"]
         assert dir_b.exists() is not fresh  # --fresh opens no cache
         assert (dir_b / "agent-discogs" / "cache.db").is_file() is not fresh
+
+    def test_a_stored_token_when_the_environment_has_none(
+        self, fake_keychain: FakeKeychain
+    ) -> None:
+        self.monkeypatch.delenv("DISCOGS_TOKEN")
+        fake_keychain.stored = "stored-token"
+        for _ in range(2):
+            result = CliRunner().invoke(
+                cli, ["--fresh", "get", "release", "@r1", "@r2"]
+            )
+            assert result.exit_code == 0, result.output
+        assert self.tokens == ["Discogs token=stored-token"] * 4
+        # Read once per invocation, never per request.
+        reads = [c for c in fake_keychain.calls if "find-generic-password" in c["argv"]]
+        assert len(reads) == 2
 
     @pytest.mark.parametrize(("status", "exit_code"), [(200, 0), (404, 1)])
     def test_closed_when_the_invocation_ends(self, status: int, exit_code: int) -> None:

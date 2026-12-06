@@ -22,13 +22,13 @@ from discogs_sdk import (
     RateLimitError,
 )
 
-from agent_discogs import sanitize, style
+from agent_discogs import keychain, sanitize, style
 from agent_discogs.account import (
     CURRENCY_FIELD,
     UnknownFormatError,
     UserRequiredError,
 )
-from agent_discogs.client import auth_mode
+from agent_discogs.client import auth_mode, credentials
 from agent_discogs.json_output import dumps
 
 if TYPE_CHECKING:
@@ -147,6 +147,19 @@ def _cache_error(exc: CacheError) -> ErrorInfo:
 
 
 _SEE_STATUS = "agent-discogs status shows the credentials in use."
+_EXPORT = "export DISCOGS_TOKEN=<token> (discogs.com/settings/developers)"
+
+
+def _token_advice(phrase: str) -> str:
+    """How to give the CLI a token: `auth login` where the Keychain exists,
+    else `phrase` and the export."""
+    if keychain.available():
+        return (
+            "Store a token: agent-discogs auth login, in your own terminal, "
+            f"or {_EXPORT}"
+        )
+    return f"{phrase}: {_EXPORT}"
+
 
 # What a 401 says about each mode the SDK can authenticate with: the
 # credentials it sent, and what to check about them.
@@ -173,19 +186,25 @@ _REJECTED: dict[AuthMode, tuple[str, str]] = {
 
 
 def _auth_failed() -> ErrorInfo:
-    """A 401, explained in terms of the credentials the client sent. The mode
-    comes from the same environment the client resolved, so it is the one
-    `status` reports."""
-    mode = auth_mode()
-    if mode == "none":
+    """A 401, explained in terms of the credentials the client sent. They are
+    the invocation's `credentials()`, the ones `status` reports."""
+    found = credentials()
+    if found.stored_token is not None:
+        return ErrorInfo(
+            "auth_required",
+            f"Authentication failed with the token stored in the {keychain.NAME}.",
+            "Store a new one with agent-discogs auth login (generate it at "
+            f"discogs.com/settings/developers). {_SEE_STATUS}",
+            status=401,
+        )
+    if found.mode == "none":
         return ErrorInfo(
             "auth_required",
             "Authentication failed: no credentials are set.",
-            "Set token: export DISCOGS_TOKEN=<token> "
-            f"(discogs.com/settings/developers). {_SEE_STATUS}",
+            f"{_token_advice('Set token')}. {_SEE_STATUS}",
             status=401,
         )
-    sent, check = _REJECTED[mode]
+    sent, check = _REJECTED[found.mode]
     return ErrorInfo(
         "auth_required",
         f"Authentication failed with {sent}.",
@@ -220,8 +239,7 @@ def _user_required(exc: UserRequiredError) -> ErrorInfo:
     return ErrorInfo(
         "auth_required",
         f"{exc.feature} reads your own Discogs account, but {sent}.",
-        "Set a token: export DISCOGS_TOKEN=<token> "
-        "(discogs.com/settings/developers), or use OAuth (DISCOGS_CONSUMER_KEY, "
+        f"{_token_advice('Set a token')}, or use OAuth (DISCOGS_CONSUMER_KEY, "
         "DISCOGS_CONSUMER_SECRET, DISCOGS_ACCESS_TOKEN, "
         f"DISCOGS_ACCESS_TOKEN_SECRET). {_SEE_STATUS}",
     )
@@ -347,6 +365,20 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
 
     if isinstance(exc, CacheError):
         return _cache_error(exc)
+
+    if isinstance(exc, keychain.KeychainError):
+        retry = "Unlock the login keychain and retry"
+        hint = (
+            f"{retry}, or set DISCOGS_TOKEN, which is used instead of the stored token."
+            if exc.action == keychain.READ
+            else f"{retry}."
+        )
+        return ErrorInfo(
+            "keychain_error",
+            f"{keychain.NAME} error: could not {exc.action}: "
+            f"{sanitize.summary(exc.detail)}",
+            hint,
+        )
 
     if _is_bad_response(exc):
         # Never the caller's input. The SDK stores no response that fails to

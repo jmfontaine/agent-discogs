@@ -9,6 +9,7 @@ from typing import Any
 import click
 
 from agent_discogs import client, style, trace
+from agent_discogs.commands.auth import auth
 from agent_discogs.commands.cache import cache
 from agent_discogs.commands.completion import completion
 from agent_discogs.commands.get import get, price, tracks
@@ -40,6 +41,10 @@ Commands:
                               start: skills get core, then collection,
                               marketplace or pressings)
   status                      Show version, auth mode, and cache location
+  auth login|logout           For a person at a terminal, macOS only: login asks
+                              for a Discogs token (hidden; or reads one line of
+                              stdin), checks it (1 request) and stores it in the
+                              Keychain; logout removes it
   completion bash|zsh|fish    Print the Tab-completion script for an interactive
                               shell, e.g. eval "$(agent-discogs completion zsh)"
 
@@ -535,6 +540,9 @@ Environment:
                        req/min, not a user, no price data), or OAuth 1.0a with
                        DISCOGS_ACCESS_TOKEN and DISCOGS_ACCESS_TOKEN_SECRET.
                        'status' shows the mode in use
+  (macOS Keychain)     A token stored by 'auth login' is used when no DISCOGS_*
+                       variable selects credentials; 'status' then shows
+                       'stored in the macOS Keychain'
   AGENT_DISCOGS_DEBUG  Same as --debug
   NO_COLOR             Non-empty: no color under --color auto (no-color.org)
   XDG_CACHE_HOME       Cache under $XDG_CACHE_HOME/agent-discogs when set to an
@@ -589,7 +597,8 @@ Errors:
   When its hint says the format is unknown (a collection value amount or the
   profile's currency code), retrying will not help: report it.
   auth_required names the credentials that were sent (DISCOGS_TOKEN, the
-  consumer key/secret, or OAuth), or says none are set, as 'status' reports.
+  consumer key/secret, OAuth, or the stored token), or says none are set, as
+  'status' reports.
   --owned, --wanted, --in-wantlist, get owned, get collection, get lists and
   get wantlist raise it before any request when 'status' shows consumer or none:
   they read your own account, which an app key does not identify; the hint
@@ -599,6 +608,8 @@ Errors:
   forbidden).
   get inventory needs none either: any credentials read a seller's For Sale
   listings (only --in-wantlist and --owned need a user).
+  keychain_error means the token stored by 'auth login' could not be read (a
+  locked keychain, say): unlock it, or set DISCOGS_TOKEN, which wins over it.
 
 Price data also needs seller settings filled out on the Discogs account the
 token or OAuth credentials belong to (discogs.com/settings/seller). Without
@@ -777,6 +788,7 @@ def cli(
         click.echo(ctx.get_help())
 
 
+cli.add_command(auth)
 cli.add_command(cache)
 cli.add_command(completion)
 cli.add_command(get)

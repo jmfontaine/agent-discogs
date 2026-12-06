@@ -1,23 +1,25 @@
-"""The SDK client of one invocation and the invocation's cache scope."""
+"""The SDK client of one invocation, its credentials and its cache scope."""
 
 from __future__ import annotations
 
 import contextlib
+from dataclasses import dataclass, field
 from typing import Literal
 
 import click
 from discogs_sdk import AuthMode, Discogs
 
-from agent_discogs import trace
+from agent_discogs import keychain, trace
 from agent_discogs.config import CACHE_TTL, cache_dir
 
 CacheScope = Literal["cache_only", "no_cache"]
 
 # ctx.meta keys (shared by every context of one invocation): the scope that
-# --cached / --fresh asked for and the first get_client() call enters, and the
-# client that call builds.
+# --cached / --fresh asked for and the first get_client() call enters, the
+# client that call builds, and the credentials credentials() found.
 _PENDING_SCOPE = "agent_discogs.pending_cache_scope"
 _CLIENT = "agent_discogs.client"
+_CREDENTIALS = "agent_discogs.credentials"
 
 
 def request_cache_scope(ctx: click.Context, scope: CacheScope) -> None:
@@ -37,9 +39,18 @@ def _enter_pending_scope(ctx: click.Context, discogs: Discogs) -> None:
         ctx.find_root().with_resource(discogs.no_cache())
 
 
-def auth_mode() -> AuthMode:
+@dataclass(frozen=True)
+class Credentials:
+    """The credentials requests carry: the SDK's auth mode, and the token
+    stored in the Keychain when that token is what they carry."""
+
+    mode: AuthMode
+    stored_token: str | None = field(default=None, repr=False)
+
+
+def environment_mode() -> AuthMode:
     """The auth mode the SDK selects from the `DISCOGS_*` environment
-    variables, the same one `get_client()` would use.
+    variables alone.
 
     Read from a throwaway client built without a cache, so it sends nothing
     and never opens or creates the cache dir.
@@ -48,13 +59,54 @@ def auth_mode() -> AuthMode:
         return client.auth_mode
 
 
+def credentials() -> Credentials:
+    """The credentials `get_client()` uses: the environment's, else the token
+    `auth login` stored in the Keychain (read only when the environment
+    selects none, so `DISCOGS_*` variables always win).
+
+    Looked up once per invocation (`ctx.meta`); outside a click context it is
+    looked up on each call. A `KeychainError` is not remembered, so it
+    propagates to every caller.
+    """
+    ctx = click.get_current_context(silent=True)
+    if ctx is not None and _CREDENTIALS in ctx.meta:
+        found: Credentials = ctx.meta[_CREDENTIALS]
+        return found
+    mode = environment_mode()
+    token = keychain.read() if mode == "none" else None
+    found = Credentials("token", token) if token else Credentials(mode)
+    if ctx is not None:
+        ctx.meta[_CREDENTIALS] = found
+    return found
+
+
+def auth_mode() -> AuthMode:
+    """The auth mode `get_client()` would use: `credentials().mode`."""
+    return credentials().mode
+
+
+def token_client(token: str) -> Discogs:
+    """A client for one token, without a cache, for `auth login` to check the
+    token before it stores it. It never retries, like `get_client()`'s.
+
+    That token becomes the invocation's credentials, so an error about its
+    request (a 429's hint) describes it, and never reads the Keychain."""
+    ctx = click.get_current_context(silent=True)
+    if ctx is not None:
+        ctx.meta[_CREDENTIALS] = Credentials("token")
+    return Discogs(token=token, max_retries=0, on_request=trace.record)
+
+
 def _build() -> Discogs:
     # The CLI never retries or sleeps on the caller's behalf: a 429, a 5xx or
     # a transport failure is reported at once, so one request is one send and
     # the footer counts what was spent. Credentials come from the
-    # environment, resolved by the SDK as in auth_mode(): never check one
-    # variable yourself. Tests patch this function to inject a client.
+    # environment, resolved by the SDK, else from the Keychain: an explicit
+    # token beats every variable, so credentials() passes the stored one only
+    # when the environment selects none. Never check one variable yourself.
+    # Tests patch this function to inject a client.
     return Discogs(
+        token=credentials().stored_token,
         cache=True,
         cache_dir=cache_dir(),
         cache_ttl=CACHE_TTL,

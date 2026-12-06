@@ -17,6 +17,7 @@ from click.testing import CliRunner
 
 from agent_discogs import cli, main
 from tests.conftest import (
+    FakeKeychain,
     UseClient,
     fake_client,
     json_error,
@@ -218,6 +219,46 @@ class TestStatusCommand:
         assert result.exit_code == 0, result.output
         assert not absent.exists()
 
+    def test_reports_a_token_stored_in_the_keychain(
+        self, fake_keychain: FakeKeychain
+    ) -> None:
+        fake_keychain.stored = "stored"
+        result = CliRunner().invoke(cli, ["status"])
+        assert result.exit_code == 0, result.output
+        assert (
+            "Auth: token (authenticated, stored in the macOS Keychain)"
+            in result.stdout.splitlines()
+        )
+
+    def test_environment_credentials_win_without_reading_the_keychain(
+        self, fake_keychain: FakeKeychain, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake_keychain.stored = "stored"
+        monkeypatch.setenv("DISCOGS_TOKEN", "t")
+        result = CliRunner().invoke(cli, ["status"])
+        assert result.exit_code == 0, result.output
+        assert "Auth: token (authenticated)" in result.stdout.splitlines()
+        assert fake_keychain.calls == []
+
+    def test_a_keychain_that_cannot_be_read_exits_1(
+        self, fake_keychain: FakeKeychain
+    ) -> None:
+        fake_keychain.fail(
+            "security: SecKeychainSearchCopyNext: User interaction is not allowed."
+        )
+        result = CliRunner().invoke(cli, ["status"])
+        assert result.exit_code == 1
+        assert result.stderr.splitlines() == [
+            (
+                "✗ macOS Keychain error: could not read the stored token: security: "
+                "SecKeychainSearchCopyNext: User interaction is not allowed."
+            ),
+            (
+                "  Unlock the login keychain and retry, or set DISCOGS_TOKEN, which is "
+                "used instead of the stored token."
+            ),
+        ]
+
 
 class TestAliases:
     def test_find_alias(self) -> None:
@@ -296,7 +337,7 @@ class TestExceptionHandling:
         def _raise() -> str:
             raise RuntimeError("kaboom")
 
-        monkeypatch.setattr("agent_discogs.commands.status.auth_mode", _raise)
+        monkeypatch.setattr("agent_discogs.commands.status.credentials", _raise)
         result = CliRunner().invoke(cli, ["status"])
         assert result.exit_code == 1
         first = result.stderr.splitlines()[0]

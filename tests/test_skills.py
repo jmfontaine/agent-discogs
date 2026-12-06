@@ -25,7 +25,7 @@ _BRIEF_LIMIT = {"core": 24_000}
 _BRIEF_LIMIT_DEFAULT = 20_000
 # The collection and marketplace skills hold the most Tasks entries, which
 # --full prints too.
-_FULL_LIMIT = {"core": 85_000, "collection": 50_000, "marketplace": 45_000}
+_FULL_LIMIT = {"core": 87_000, "collection": 50_000, "marketplace": 45_000}
 _FULL_LIMIT_DEFAULT = 40_000
 
 
