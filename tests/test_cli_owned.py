@@ -211,6 +211,46 @@ class TestOwnedRows:
         assert "rate limited" in text.stdout
         assert "retry in 30s" in text.stdout
 
+    def test_a_collection_that_changed_between_pages_is_incomplete(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Page 1 cached at 250 records, page 2 read at 240: the copies found
+        count (release 3's two), the rest stay undecided, and --fresh reads
+        the whole collection."""
+        account = _Account()
+        h = _AccountHarness(monkeypatch, account)
+        h.run(*_SEARCH, "--owned", "--max-requests", "3")  # caches page 1 alone
+        account.size = 240
+        result, _ = h.run(*_SEARCH, "--owned", "--json")
+        assert h.pages()[-1] == 2  # page 3 is never read
+        assert _owned(result) == {
+            "@r1": None,
+            "@r2": 1,
+            "@r3": 2,
+            "@r4": None,
+            "@r5": None,
+        }
+        assert json.loads(result.stdout)["collection"] == {
+            "complete": False,
+            "records_read": 200,
+            "total_records": 250,
+            "stop_reason": "listing_changed",
+            "hint": "The list changed between pages; rerun with --fresh.",
+        }
+
+        text, _ = h.run("--debug", *_SEARCH, "--owned")
+        assert _marks(text)["@r1"] == "owned ?"
+        assert (
+            "Owned: the collection read stopped: the list changed between pages "
+            '(200 of 250 records read): "owned ?" rows are not in the part read, '
+            "and a count may be short. Rerun with --fresh to read every page anew."
+        ) in text.stdout
+        assert "stopped: the list changed between pages" in text.stderr
+
+        fresh, _ = h.run("--fresh", *_SEARCH, "--owned", "--json")
+        assert _owned(fresh)["@r1"] == 0
+        assert json.loads(fresh.stdout)["collection"]["complete"] is True
+
     @pytest.mark.parametrize("throttle", ["identity", "collection:1"])
     def test_rate_limit_before_any_record_leaves_every_row_undecided(
         self, monkeypatch: pytest.MonkeyPatch, throttle: str
@@ -586,6 +626,40 @@ class TestWantedRows:
             "Wantlist: the read was rate limited, retry in 30s (100 of 250 wants "
             'read): "wanted ?" rows are not in the part read.'
         ) in text.stdout
+
+    def test_a_want_read_twice_stops_the_read(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Page 2 repeats the last want of page 1, the totals unchanged: the
+        read stops there, and a release it did not reach is undecided, never
+        "not wanted"."""
+        account = _Account()
+        account.wants[100] = account.wants[99]
+        h = _AccountHarness(monkeypatch, account)
+        result, sent = h.run(*_SEARCH, "--wanted", "--json")
+        assert sent.count(_WANTS) == 2
+        assert _owned(result, "wanted") == {
+            "@r1": True,
+            "@r2": None,
+            "@r3": None,
+            "@r4": True,
+            "@r5": None,
+        }
+        assert json.loads(result.stdout)["wantlist"] == {
+            "complete": False,
+            "wants_read": 199,
+            "total_wants": 250,
+            "stop_reason": "listing_changed",
+            "hint": "The list changed between pages; rerun with --fresh.",
+        }
+        text, _ = h.run("--debug", *_SEARCH, "--wanted")
+        assert _marks(text, _WANTED_MARK)["@r5"] == "wanted ?"
+        assert (
+            "Wantlist: the read stopped: the list changed between pages (199 of "
+            '250 wants read): "wanted ?" rows are not in the part read. Rerun '
+            "with --fresh to read every page anew."
+        ) in text.stdout
+        assert "stopped: the list changed between pages" in text.stderr
 
     @pytest.mark.parametrize("throttle", ["identity", "wants:1"])
     def test_rate_limit_before_any_want_leaves_every_row_undecided(

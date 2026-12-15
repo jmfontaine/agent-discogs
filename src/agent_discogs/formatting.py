@@ -121,7 +121,21 @@ def _scan_note(stop: ScanStop) -> str:
     if stop.reason == "rate_limited":
         wait = "" if stop.retry_after is None else f", retry in {stop.retry_after}s"
         return f"scan stopped: rate limited{wait}"
+    if stop.reason == "listing_changed":
+        return f"scan stopped: {_CHANGED}"
     return f"scan stopped at --max-requests {stop.max_requests}"
+
+
+# What a `listing_changed` stop found, and what reads the list consistently.
+_CHANGED = "the list changed between pages"
+_RERUN_FRESH = " Rerun with --fresh to read every page anew."
+_FRESH = "; rerun with --fresh"  # the same, inside a header's counts
+
+
+def _rerun_fresh(stop: ScanStop) -> str:
+    """The sentence a note about a read that `stop` ended adds: how to read
+    a list that changed between pages, or nothing for another stop."""
+    return _RERUN_FRESH if stop.reason == "listing_changed" else ""
 
 
 def _page_counts(
@@ -149,6 +163,8 @@ def _page_counts(
     wantlist `get inventory --in-wantlist` read before the scan; a run
     without `--fresh` caches them, so the one after it reaches the scan.
     """
+    if total is None and stop is not None and stop.reason == "listing_changed":
+        return f"(a list read before the scan changed between pages{_FRESH})"
     if total is None and stop is not None and stop.reason == "rate_limited":
         wait = "" if stop.retry_after is None else f", retry in {stop.retry_after}s"
         return f"(rate limited before the scan started{wait})"
@@ -434,6 +450,8 @@ def _stopped(stop: ScanStop) -> str:
     if stop.reason == "rate_limited":
         wait = "" if stop.retry_after is None else f", retry in {stop.retry_after}s"
         return f"was rate limited{wait}"
+    if stop.reason == "listing_changed":
+        return f"stopped: {_CHANGED}"
     return f"stopped at --max-requests {stop.max_requests}"
 
 
@@ -451,7 +469,8 @@ def _ownership_note(ownership: Ownership | None) -> list[Line]:
             _label("Owned"),
             (
                 f" the collection read {_stopped(ownership.stop)} ({read}): "
-                '"owned ?" rows are not in the part read, and a count may be short.'
+                '"owned ?" rows are not in the part read, and a count may be '
+                f"short.{_rerun_fresh(ownership.stop)}"
             ),
         ],
     ]
@@ -493,6 +512,7 @@ def _wanted_note(wants: Wants | None) -> list[Line]:
             (
                 f" the read {_stopped(wants.stop)} ({wants.read:,}{total} wants "
                 'read): "wanted ?" rows are not in the part read.'
+                f"{_rerun_fresh(wants.stop)}"
             ),
         ],
     ]
@@ -839,8 +859,9 @@ def _stop_suffix(read: CollectionRead) -> str:
     if read.stop is None:
         return ""
     # `scan stopped: rate limited, retry in 30s, after ...`
-    sep = "," if read.stop.reason == "rate_limited" else ""
-    return f"; {_scan_note(read.stop)}{sep} after {_records(read.records_read)}"
+    sep = "" if read.stop.reason == "max_requests" else ","
+    after = f"; {_scan_note(read.stop)}{sep} after {_records(read.records_read)}"
+    return after + (_FRESH if read.stop.reason == "listing_changed" else "")
 
 
 def format_collection_counts(
@@ -1024,8 +1045,8 @@ def _wants_note(wants: Wants | None, *, resent: bool) -> list[Line]:
     if wants is None or wants.stop is None:
         return []
     stop = wants.stop
-    again = ""
-    if stop.reason != "rate_limited" and resent:
+    again = _rerun_fresh(stop)
+    if stop.reason == "max_requests" and resent:
         again = (
             " --fresh reads it again on every run, so continue with a higher "
             "--max-requests."

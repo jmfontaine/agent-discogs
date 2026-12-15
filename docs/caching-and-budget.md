@@ -43,6 +43,16 @@ The `Next page:` / `Continue scan:` command printed under a list repeats `--cach
 
 A list read by `get list` is cached for an hour like everything else, so an item added to the list or a comment changed within the last hour may not show; `--fresh` re-reads it.
 
+## Lists that change between pages
+
+Each page is cached on its own, so a read of a whole list can join pages cached at different moments, and a list changed between them could lose records or show one twice. The reads of a whole collection (the `--owned` read, `get owned @m...`, `--count-by`, `--duplicates` and a filtered `--random`) and of a whole wantlist (`--wanted` on `search`, `--in-wantlist`) check their pages, and stop as soon as they cannot be one list:
+
+- a page's total differs from the first page's;
+- a copy (a collection record's `instance_id`) or a wanted release appears twice: it is counted once, while two copies of one release still count as two;
+- the read reaches the end with another number of records or wants than the total.
+
+The command then answers from what it read, exit 0, as for a read the cap stopped: rows it did not reach read `owned ?` or `wanted ?`, counts are of the distinct records read (one since removed can still be among them, from a page cached before), and `--in-wantlist` scans no listing and prints no `Continue scan:`, since continuing would replay the same cached pages. The text says `the list changed between pages` and to rerun with `--fresh`; in JSON the read's object has `complete: false`, `stop_reason: "listing_changed"` and `hint: "The list changed between pages; rerun with --fresh."`, and the `--debug` scan row ends `stopped: the list changed between pages`. Nothing is retried on its own: `--fresh` reads every page anew in one run, so the pages agree unless the list changes during it. A change that leaves the pages consistent goes unnoticed, and the other listings, read a page at a time, are not checked.
+
 ## Cache errors
 
 A cache the CLI cannot use (its directory cannot be created, `cache.db` is a symlink, not a regular file, or owned by someone else, or SQLite cannot open it) fails the first request that needs it with a `cache_error` (exit code 1): the message names the database path and what failed, and the hint says what to fix.

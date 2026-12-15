@@ -459,13 +459,25 @@ def _read_ownership(
     return Ownership.of(read)
 
 
+def _copy(record: Any) -> int | None:
+    """The copy a collection record is (`instance_id`): two copies of one
+    release are two records, one copy twice is one."""
+    return rows.field(record, "instance_id")
+
+
 def read_whole(listing: Listing, *, max_requests: int | None) -> CollectionRead:
     """Every record of a folder's `listing`, 100 a request, unsorted, through
     the filtered-scan machinery: `max_requests` and a 429 after the first
     page stop it (the records read so far kept), and a 429 on the first page
-    propagates."""
+    propagates. Pages that cannot be one folder (a changed total, a copy
+    twice, a count short of the total) stop it with `listing_changed`, each
+    copy counted once."""
     result = fetch_filtered_page(
-        listing, limit=None, keep=keep_all, max_requests=max_requests
+        listing,
+        limit=None,
+        keep=keep_all,
+        max_requests=max_requests,
+        identity=_copy,
     )
     return CollectionRead(tuple(result.items), result.total_items, result.stop)
 
