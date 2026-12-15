@@ -136,20 +136,23 @@ class TestCLIBasics:
         )
 
     @pytest.mark.parametrize(
-        ("option", "error"),
+        ("option", "possibilities"),
         [
-            ("--xyzzy", "No such option '--xyzzy'."),
+            ("--xyzzy", []),
             # One close match only: `--ful` would also suggest `--folder`.
-            ("--fulll", "No such option '--fulll'. Did you mean '--full'?"),
+            ("--fulll", ["--full"]),
         ],
     )
     def test_other_unknown_option_keeps_clicks_message(
-        self, option: str, error: str
+        self, option: str, possibilities: list[str]
     ) -> None:
+        # Click's own wording, which changed in 8.4 (quotes, a full stop):
+        # the CLI must pass through whatever the installed click says.
+        error = click.NoSuchOption(option, possibilities=possibilities)
         result = CliRunner().invoke(cli, ["get", "release", "@r847868", option])
         assert result.exit_code == 2
         assert result.stdout == ""
-        assert result.stderr.endswith(f"\n\nError: {error}\n")
+        assert result.stderr.endswith(f"\n\nError: {error.format_message()}\n")
 
     def test_global_flag_hint_drops_the_whole_program_name(self) -> None:
         result = CliRunner().invoke(
