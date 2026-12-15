@@ -667,7 +667,7 @@ agent-discogs auth logout   # Token removed from the macOS Keychain.
 Logged in as vinyl_fan: token stored in the macOS Keychain.
 ```
 
-A token Discogs rejects, a failed request (a 429, a connection error) or a refused Keychain write stores nothing and exits 1. When the shell exports `DISCOGS_*` credentials, a last line says so: `Note: this shell's DISCOGS_* variables (token) are used instead of the stored token; unset them to use it.`
+A token Discogs rejects, a failed request (a 429, a connection error) or a refused Keychain write stores nothing and exits 1. Under `--cached`, `auth login` fails with `invalid_argument` before it asks for anything, since the check must reach Discogs ([auth login under --cached](errors.md#auth-login-under---cached)); `auth logout` accepts it. When the shell exports `DISCOGS_*` credentials, a last line says so: `Note: this shell's DISCOGS_* variables (token) are used instead of the stored token; unset them to use it.`
 
 Every later command uses the stored token only when no `DISCOGS_*` variable selects credentials: the environment always wins.
 

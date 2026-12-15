@@ -18,6 +18,10 @@ _REJECTED = (
     "✗ Discogs rejected this token, so nothing was stored. Check it, or generate "
     "a new one at discogs.com/settings/developers."
 )
+_UNDER_CACHED = (
+    "✗ auth login must check the token with Discogs, so it cannot run under "
+    "--cached. Run it without --cached.\n"
+)
 _ENV_NOTE = (
     "Note: this shell's DISCOGS_* variables (token) are used instead of the "
     "stored token; unset them to use it."
@@ -164,6 +168,21 @@ class TestLogin:
         )
         assert self.keychain.stored == _ENTERED
 
+    def test_refuses_under_cached(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def _no_read() -> bool:
+            pytest.fail("the token was read")
+
+        monkeypatch.setattr(auth, "_interactive", _no_read)
+        result = CliRunner().invoke(
+            cli, ["--cached", "auth", "login"], input=f"{_ENTERED}\n"
+        )
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert result.stderr == _UNDER_CACHED
+        assert self.sdk.sends == []
+        assert self.keychain.calls == []
+        assert self.keychain.stored is None
+
     def test_ctrl_c_at_the_prompt_stores_nothing(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -187,6 +206,24 @@ class TestLogout:
         assert result.stdout == "Token removed from the macOS Keychain.\n"
         assert fake_keychain.stored is None
         _hides_the_token(result)
+
+    def test_works_under_cached(
+        self, fake_keychain: FakeKeychain, real_sdk: RealSdk
+    ) -> None:
+        """It sends no request, so --cached changes nothing."""
+        fake_keychain.stored = _ENTERED
+        result = CliRunner().invoke(cli, ["--cached", "auth", "logout"])
+        assert result.exit_code == 0, result.output
+        assert result.stdout.splitlines() == [
+            "Token removed from the macOS Keychain.",
+            # real_sdk exports DISCOGS_TOKEN.
+            (
+                "Note: this shell's DISCOGS_* variables (token) still authenticate "
+                "requests."
+            ),
+        ]
+        assert fake_keychain.stored is None
+        assert real_sdk.sends == []
 
     def test_nothing_stored(
         self, fake_keychain: FakeKeychain, monkeypatch: pytest.MonkeyPatch
@@ -224,4 +261,16 @@ def test_refuses_without_the_keychain(command: str, real_sdk: RealSdk) -> None:
         "have. Set the token in the environment instead: export "
         "DISCOGS_TOKEN=<token> (discogs.com/settings/developers).\n"
     )
+    assert real_sdk.sends == []
+
+
+def test_refuses_under_cached_before_looking_for_the_keychain(
+    real_sdk: RealSdk,
+) -> None:
+    """The same refusal on a system without the Keychain."""
+    result = CliRunner().invoke(
+        cli, ["--cached", "auth", "login"], input=f"{_ENTERED}\n"
+    )
+    assert result.exit_code == 1
+    assert result.stderr == _UNDER_CACHED
     assert real_sdk.sends == []
