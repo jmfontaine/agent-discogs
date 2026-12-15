@@ -105,7 +105,13 @@ Refs are stateless: `@r847868` is just the Discogs ID with a type prefix, so not
 
 ## Dependencies
 
-- Runtime: `click`, `discogs-sdk`, `pydantic`
+- Runtime: `click`, `discogs-sdk`, `pydantic`, each with a `>=` minimum. CI's
+  `Lowest dependencies` job installs exactly those minimums on the oldest
+  supported Python (`uv pip install --resolution lowest-direct` into a clean
+  environment), checks them with `scripts/check_dependency_floors.py` and runs
+  the whole test suite there. Code or a test that needs a newer version raises
+  the minimum in the same change; a test that pins a dependency's own wording
+  (click's error messages) derives it from the installed dependency instead.
 - `discogs-sdk` is capped below its next minor (`>=0.9.0,<0.10`). It is
   pre-1.0, and a minor may rename or remove what the CLI imports: 0.9.0 did,
   and every fresh install of 0.5.0, which had no cap, stopped starting. Raise
@@ -114,8 +120,9 @@ Refs are stateless: `@r847868` is just the Discogs ID with a type prefix, so not
   group. The `pre-commit` recipes run it through `uv run`, so no global
   install is needed.
 - Test group: pytest, pytest-cov. Kept separate because CI installs it on its
-  own (`uv export --only-group test`) into the clean environment where the
-  built wheel is tested; anything added here lands in that environment too.
+  own (`uv export --only-group test`) into the clean environments where the
+  built wheel and the lowest dependency versions are tested; anything added
+  here lands in those environments too.
 - KLUDGE: `deadcode` is deliberately *not* a dev dependency. It crashes on
   Python 3.14 (it calls `ast.Str`, which 3.14 removed) and upstream is
   dormant, so `just dead-code` runs it through `uvx` pinned to Python 3.13.
@@ -221,7 +228,9 @@ once, checks them with `scripts/check_distributions.py` (archive contents:
 environment on the oldest and newest supported Python, runs
 `scripts/check_installed_package.py` (import path, pydantic branch, console
 script offline) and the whole test suite against it, and installs the sdist on
-the newest. Every push and PR runs the same jobs. The publish job downloads
+the newest. It also runs the suite on the oldest supported Python with the
+lowest dependency versions `pyproject.toml` allows (see Dependencies). Every
+push and PR runs the same jobs. The publish job downloads
 those exact artifacts and never rebuilds, so what PyPI receives is what was
 tested. Publishing uses PyPI Trusted Publishers (OIDC); the `pypi` GitHub
 environment must exist on the repo.
