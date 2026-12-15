@@ -115,6 +115,28 @@ jobs:
       - name: Run the test suite against the lowest versions
         run: /tmp/lowest-env/bin/python -m pytest --no-cov
 
+  keychain:
+    # The Linux test jobs check `keychain` against a fake `security`; this
+    # one checks the fake's assumptions against the real program, in a
+    # keychain each test creates and deletes (never the login keychain).
+    name: Keychain (macOS)
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          cache-suffix: ${{ github.job }}
+      - name: Install dependencies
+        run: uv sync --locked --all-extras --all-groups
+      - name: Run the Keychain tests against the real security program
+        # -v lists each test, so the log shows they ran rather than skipped.
+        run: uv run --locked pytest -m macos_keychain --no-cov -v
+
   build:
     name: Build
     runs-on: ubuntu-26.04
