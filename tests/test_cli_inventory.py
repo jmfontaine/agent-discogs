@@ -32,6 +32,7 @@ _SLEEVES = [*_CONDITIONS, "Generic", "Not Graded", "No Cover"]
 _COUNTRIES = ["Germany", "France", "United States"]
 _GRADES = {"M", "NM", "VG+", "VG", "G+", "G", "F", "P"}
 _VG_PLUS_OR_BETTER = {"M", "NM", "VG+"}
+_ABSENT = object()  # an `overrides` value: Discogs did not send the field
 
 
 def _too_many() -> httpx2.Response:
@@ -56,7 +57,8 @@ class _Seller:
     `seller` lists `size` listings. Listing `i` (0-based) has the listing id
     `5000 + i` and is a copy of release `100 + i`, graded `_CONDITIONS[i % 8]`
     with a `_SLEEVES[i % 11]` sleeve, priced EUR `30 + i % 20`, shipping from
-    `_COUNTRIES[i % 3]`; `overrides` replaces fields of some listings.
+    `_COUNTRIES[i % 3]`; `overrides` replaces fields of some listings
+    (`_ABSENT` drops one).
 
     `me` wants the releases in `wanted`, then more (90000 and up) to make
     `wants` wants, and owns the releases in `owned` (one page). `throttle`
@@ -122,7 +124,7 @@ class _Seller:
             },
         }
         listing.update(self.overrides.get(i, {}))
-        return listing
+        return {key: value for key, value in listing.items() if value is not _ABSENT}
 
     def __call__(self, path: str, params: dict[str, str]) -> object:
         if path == "/oauth/identity":
@@ -226,6 +228,7 @@ class TestInventory:
             "currency": "EUR",
             "ships_from": "United States",
             "listed": "2024-03-01T23:20:17-07:00",
+            "status": "For Sale",
             "url": "https://www.discogs.com/sell/item/5002",
         }
 
@@ -244,7 +247,12 @@ class TestInventory:
     def test_a_row_leaves_out_what_discogs_did_not_send(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        bare = {"release": {"id": 7}, "sleeve_condition": None, "posted": None}
+        bare = {
+            "release": {"id": 7},
+            "sleeve_condition": None,
+            "posted": None,
+            "status": None,
+        }
         nameless = {"release": {"title": "Only Title"}}
         seller = _Seller(5, overrides={0: bare, 1: nameless})
         h = _Harness(monkeypatch, seller)
@@ -305,6 +313,71 @@ class TestInventory:
         assert _continuation(result) == [
             *("get", "inventory", "--page", "2", "--", "-seller")
         ]
+
+
+# Listings 0-4 as their seller may see them; 1 is For Sale.
+_STATUSES: dict[int, dict[str, Any]] = {
+    0: {"status": "Draft"},
+    2: {"status": _ABSENT},
+    3: {"status": ""},
+    4: {"status": "Expired"},
+}
+
+
+class TestStatus:
+    """A listing Discogs shows as not for sale (only the seller sees those)
+    says so; a For Sale one, or one with no status, reads as before."""
+
+    def test_text_marks_a_listing_not_for_sale(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        h = _Harness(monkeypatch, _Seller(5, overrides=_STATUSES))
+        result, sent = h.run("get", "inventory", "seller")
+        assert result.exit_code == 0, result.output
+        assert sent == [(_INVENTORY, {"page": "1", "per_page": "5"})]
+
+        def row(i: int, grades: str, country: str, status: str = "") -> str:
+            return (
+                f'@r10{i} "Artist - Album {i}" · LP, Album · {grades} '
+                f"· EUR 3{i}.00 · ships from {country} · listed 2024-03-01{status}"
+            )
+
+        assert result.stdout.splitlines()[2:7] == [
+            row(0, "M/M", "Germany", " · Draft"),
+            row(1, "NM/NM", "France"),
+            row(2, "VG+/VG+", "United States"),
+            row(3, "VG/VG", "Germany"),
+            row(4, "G+/G+", "France", " · Expired"),
+        ]
+
+    def test_json_rows_carry_the_status_sent(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        h = _Harness(monkeypatch, _Seller(5, overrides=_STATUSES))
+        result, sent = h.run("get", "inventory", "seller", "--json")
+        assert sent == [(_INVENTORY, {"page": "1", "per_page": "5"})]
+        rows = _document(result)["results"]
+        assert [row["listing"] for row in rows] == [5000, 5001, 5002, 5003, 5004]
+        assert [row.get("status") for row in rows] == [
+            "Draft",
+            "For Sale",
+            None,
+            None,
+            "Expired",
+        ]
+        assert "status" not in rows[2]
+        assert "status" not in rows[3]
+
+    def test_a_status_cannot_add_a_line(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        seller = _Seller(1, overrides={0: {"status": "Draft\x1b[2J\nInjected"}})
+        h = _Harness(monkeypatch, seller)
+        result, _ = h.run("get", "inventory", "seller")
+        assert result.exit_code == 0, result.output
+        assert "\x1b" not in result.stdout
+        assert not any(
+            line.startswith("Injected") for line in result.stdout.splitlines()
+        )
+        assert "· Draft" in result.stdout.splitlines()[2]
 
 
 class TestFilters:
