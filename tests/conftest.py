@@ -277,6 +277,55 @@ def serve_page(monkeypatch: pytest.MonkeyPatch) -> ServePage:
     return _serve
 
 
+Run = Callable[[list[str]], tuple[Result, list[Any]]]
+
+
+def _row(argv: list[str]) -> int:
+    """The absolute row a scan command starts at: its `--after` cursor's
+    row, or 0 without one."""
+    if "--after" not in argv:
+        return 0
+    return int(argv[argv.index("--after") + 1].split(":")[1])
+
+
+def follow_continuations(
+    run: Run, argv: list[str], *, listing: str, runs: int = 40
+) -> str:
+    """Run the capped scan `argv`, then each `Continue scan:` or `Next page:`
+    command it prints, as an agent would, with the stable input `run` (which
+    returns the result and the requests sent) answers from; a continuation
+    repeats the global flags, such as `--fresh`. The cursor's absolute row
+    never moves back, and moves on from every run that read a page of the scanned
+    `listing` (a request path). A run that read none and left the cursor
+    where it was must say to continue with a higher --max-requests when
+    repeating it cannot advance: under `--fresh`, which resends every
+    request, or when it sent nothing an earlier run had not. Returns
+    "finished" once a run prints no continuation, or "stuck" for such a run."""
+    sent_before: set[str] = set()
+    for _ in range(runs):
+        result, sent = run(argv)
+        assert result.exit_code == 0, result.output
+        footer = [
+            line
+            for line in result.stdout.splitlines()
+            if line.startswith(("Continue scan:", "Next page:"))
+        ]
+        if not footer:
+            return "finished"
+        following = shlex.split(footer[0].split(":", 1)[1])[1:]
+        sends = {repr(send) for send in sent}
+        moved = _row(following) - _row(argv)
+        assert moved >= 0, (argv, following)
+        if not moved:
+            assert not any(listing in send for send in sends), (argv, sent)
+            if "--fresh" in argv or sends <= sent_before:
+                assert "higher --max-requests" in result.stdout, result.stdout
+                return "stuck"
+        sent_before |= sends
+        argv = following
+    raise AssertionError(f"no end after {runs} runs: {argv}")
+
+
 def text_error(result: Result) -> str:
     """Check a text-mode failure: exit 1 with nothing on stdout. Returns
     stderr, which holds the diagnostic (and the budget footer, if any)."""

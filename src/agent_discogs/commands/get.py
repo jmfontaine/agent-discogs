@@ -1283,7 +1283,8 @@ class _GetCommand(click.Command):
     is_flag=True,
     default=False,
     help="inventory: keep listings of releases on your wantlist, read whole "
-    "first (needs DISCOGS_TOKEN or OAuth)",
+    "first (needs DISCOGS_TOKEN or OAuth; --fresh reads it again every run, "
+    "so it needs a higher --max-requests)",
 )
 @_json_options
 @click.option(

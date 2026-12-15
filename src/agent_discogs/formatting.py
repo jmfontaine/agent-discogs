@@ -133,6 +133,7 @@ def _page_counts(
     filtered: bool,
     stop: ScanStop | None = None,
     header_resent: bool = False,
+    wantlist_resent: bool = False,
     note: str | None = None,
 ) -> str:
     """`(page 2, 5 of ≤23 results; scan stopped at --max-requests 3)`.
@@ -144,18 +145,27 @@ def _page_counts(
     scan needed first was rate limited, so no page, count or bound is known
     yet. `header_resent` (`--fresh`): the header lookup that spent the
     budget will be sent again by the continuation, so it needs a higher cap.
+    `wantlist_resent` (`--fresh`): the same for the username and the whole
+    wantlist `get inventory --in-wantlist` read before the scan; a run
+    without `--fresh` caches them, so the one after it reaches the scan.
     """
     if total is None and stop is not None and stop.reason == "rate_limited":
         wait = "" if stop.retry_after is None else f", retry in {stop.retry_after}s"
         return f"(rate limited before the scan started{wait})"
     if total is None:
         cap = "" if stop is None else f" {stop.max_requests}"
-        again = (
-            "; --fresh sends the header lookup again on every run, so continue "
-            "with a higher --max-requests"
-            if header_resent
-            else ""
-        )
+        again = ""
+        if wantlist_resent:
+            again = (
+                "; --fresh reads the username and the whole wantlist again on "
+                "every run, so continue with a higher --max-requests, or without "
+                "--fresh, which caches them for the runs after"
+            )
+        elif header_resent:
+            again = (
+                "; --fresh sends the header lookup again on every run, so "
+                "continue with a higher --max-requests"
+            )
         return f"(--max-requests{cap} ran out before the scan started{again})"
     bound = "≤" if filtered else ""
     stop_note = None if stop is None else _scan_note(stop)
@@ -1058,6 +1068,7 @@ def format_inventory(
         where = "another currency" if skipped_currency == 1 else "other currencies"
         noun = "listing" if skipped_currency == 1 else "listings"
         skipped = f"{skipped_currency:,} {noun} in {where} skipped"
+    # A wantlist read that stopped short explains itself in `_wants_note()`.
     counts = _page_counts(
         page,
         len(listings),
@@ -1065,6 +1076,7 @@ def format_inventory(
         "listings",
         filtered=filtered,
         stop=stop,
+        wantlist_resent=wants_resent and wants is not None and wants.stop is None,
         note=skipped,
     )
     grades = [
