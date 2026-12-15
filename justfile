@@ -269,6 +269,10 @@ setup:
 test *args:
     uv run pytest --cov --cov-report=term-missing {{ args }}
 
+# Run the Keychain tests against the real macOS `security` program, in a disposable keychain
+test-keychain *args:
+    uv run pytest -m macos_keychain --no-cov {{ args }}
+
 # Run live-API tests (doc examples resolve against Discogs; needs DISCOGS_TOKEN)
 test-live *args:
     uv run pytest -m live --no-cov {{ args }}

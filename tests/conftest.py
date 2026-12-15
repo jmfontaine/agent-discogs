@@ -30,7 +30,9 @@ footer or `--debug` panel may print (`text_error()`, `json_error()`).
 `_isolate_env` is autouse (the `pytester` plugin lets
 `tests/test_env_isolation.py` check it): besides the environment, it makes
 `keychain.available()` false, so no test reads the developer's Keychain.
-`fake_keychain` makes it true again over a fake `security` program.
+`fake_keychain` makes it true again over a fake `security` program;
+`tests/test_keychain_macos.py` makes it true over the real one, in a
+disposable keychain, and runs only on request.
 `DOC_FILES` is the one list of docs the doc tests read."""
 
 from __future__ import annotations
@@ -178,6 +180,12 @@ def fake_keychain(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeKeycha
     monkeypatch.setattr(keychain, "_SECURITY", str(program))
     monkeypatch.setattr(keychain, "available", lambda: True)
     return FakeKeychain(root)
+
+
+def no_home() -> Path:
+    """A `Path.home` stand-in for a machine with no home directory."""
+    msg = "Could not determine home directory."
+    raise RuntimeError(msg)
 
 
 def fake(**attrs: object) -> SimpleNamespace:

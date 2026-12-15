@@ -17,7 +17,7 @@ from collections.abc import Callable
 from typing import Any, NamedTuple
 
 import pytest
-from click.testing import CliRunner
+from click.testing import CliRunner, Result
 
 from agent_discogs import cli
 from tests.conftest import REPO_ROOT, SKILLS, _FakeAPI
@@ -510,6 +510,12 @@ class World:
         result = CliRunner().invoke(cli, argv)
         assert result.exit_code == 0, result.output
         return Run(result.stdout, list(self._api.sends[start:]))
+
+    def cached(self, argv: list[str]) -> tuple[Result, Sent]:
+        """`argv` under `--cached`, which may fail, and what it sent."""
+        start = len(self._api.sends)
+        result = CliRunner().invoke(cli, ["--cached", *argv])
+        return result, list(self._api.sends[start:])
 
 
 @pytest.fixture
@@ -1055,3 +1061,105 @@ def test_i2_no_username_needed(discogs: World) -> None:
     run = discogs.run(wantlist)
     assert paths(run.sent) == ["/oauth/identity", "/users/me/wants"]
     assert run.stdout.startswith("Wantlist: me ")
+
+
+def _error_codes(node: object) -> set[str]:
+    """Every error code in a --json document, at any depth."""
+    if isinstance(node, list):
+        return set().union(*map(_error_codes, node))
+    if not isinstance(node, dict):
+        return set()
+    codes = set().union(*map(_error_codes, node.values()))
+    error = node.get("error")
+    if isinstance(error, dict):
+        codes.add(error["code"])
+    return codes
+
+
+def _misses(argv: list[str], result: Result) -> bool:
+    """Whether `result` reports a cache miss where `argv` puts its errors: the
+    JSON document, the blocks of several refs on stdout, else stderr."""
+    if "--json" in argv:
+        return "cache_miss" in _error_codes(json.loads(result.stdout))
+    several = sum(arg.startswith("@") for arg in argv) > 1
+    stream = result.stdout if several else result.stderr
+    return "✗ Not cached: GET " in stream
+
+
+# Every recipe's commands, each under --cached: sent nothing, whether the cache
+# misses (cache_miss) or holds every response (the same output as before; a
+# scan the cap stopped reads on past the cached pages, cache hits being free,
+# up to its first miss).
+_RECIPE_COMMANDS = {
+    shlex.join(argv): argv
+    for task in TASKS
+    if task.commands
+    for argv in commands(task.id)
+    if "--fresh" not in argv
+}
+
+
+@pytest.mark.parametrize(
+    "argv", list(_RECIPE_COMMANDS.values()), ids=list(_RECIPE_COMMANDS)
+)
+def test_cached_sends_nothing(
+    discogs: World, monkeypatch: pytest.MonkeyPatch, argv: list[str]
+) -> None:
+    # The same draw each run, so a cached --random reads the pages it cached.
+    monkeypatch.setattr(random, "sample", lambda population, k: list(population)[:k])
+    miss, sent = discogs.cached(argv)
+    assert sent == []
+    assert miss.exit_code == 1
+    assert _misses(argv, miss)
+    stored = discogs.run(argv)
+    hit, sent = discogs.cached(argv)
+    assert sent == []
+    capped = "stopped at --max-requests" in stored.stdout
+    if capped or '"stop_reason":"max_requests"' in stored.stdout:
+        assert hit.exit_code == 1
+        assert _misses(argv, hit)
+        return
+    assert hit.exit_code == 0, hit.output
+    # The continuation repeats --cached.
+    assert hit.stdout.replace(" --cached ", " ") == stored.stdout
+
+
+# A cache holding a command's first reads but not its later lookups: under
+# --cached it still sends nothing, and reports each missing lookup.
+@pytest.mark.parametrize(
+    ("stored", "argv", "exit_code"),
+    [
+        # The wants are cached, not their Marketplace stats: rows marked ✗.
+        (["get", "wantlist", "--limit", "100"], ["get", "wantlist", "--for-sale"], 1),
+        # The versions are cached, not their stats: rows marked ✗.
+        (
+            ["get", "versions", "@m3719", "--json"],
+            ["get", "versions", "@m3719", "--json", "--market"],
+            1,
+        ),
+        # The release is cached, not its master: the year is marked ✗.
+        (
+            ["get", "release", "@r847868"],
+            ["get", "release", "@r847868", "--master-year"],
+            0,
+        ),
+        # The search is cached, not the collection --owned reads.
+        (
+            ["search", "release", "--barcode", "INTD-92346", "--json"],
+            ["search", "release", "--barcode", "INTD-92346", "--json", "--owned"],
+            1,
+        ),
+    ],
+    ids=["for-sale", "market", "master-year", "owned"],
+)
+def test_cached_sends_nothing_for_a_lookup_not_cached(
+    discogs: World, stored: list[str], argv: list[str], exit_code: int
+) -> None:
+    discogs.run(stored)
+    result, sent = discogs.cached(argv)
+    assert sent == []
+    assert result.exit_code == exit_code, result.output
+    if "--json" in argv:
+        assert "cache_miss" in _error_codes(json.loads(result.stdout))
+    else:
+        assert "· ✗ Not cached: GET " in result.stdout

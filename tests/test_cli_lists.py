@@ -209,6 +209,34 @@ class TestLists:
         assert sent == []
 
 
+@pytest.mark.parametrize(
+    "argv", [["get", "lists"], ["get", "list", "123"]], ids=["lists", "list"]
+)
+def test_cached_sends_nothing(monkeypatch: pytest.MonkeyPatch, argv: list[str]) -> None:
+    """Under --cached: a cold cache misses, a warm one answers as before."""
+    h = _Harness(monkeypatch)
+    miss, sent = h.run("--cached", *argv)
+    assert sent == []
+    assert miss.exit_code == 1
+    assert text_error(miss).startswith("✗ Not cached: GET ")
+    stored, _ = h.run(*argv)
+    hit, sent = h.run("--cached", *argv)
+    assert sent == []
+    assert hit.exit_code == 0, hit.output
+    # The continuation repeats --cached.
+    assert hit.stdout.replace(" --cached ", " ") == stored.stdout
+
+
+def test_cached_misses_a_page_after_the_username(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    h = _Harness(monkeypatch)
+    h.run("get", "lists", "--page", "2")  # the username and page 2
+    miss, sent = h.run("--cached", "get", "lists")
+    assert sent == []
+    assert text_error(miss).startswith(f"✗ Not cached: GET {_LISTS}?page=1")
+
+
 class TestList:
     def test_one_request_maps_each_item_to_its_ref(
         self, monkeypatch: pytest.MonkeyPatch
