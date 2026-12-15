@@ -89,8 +89,9 @@ release: _require-synced-main
     set -euo pipefail
     fail() { echo "Error: $*" >&2; exit 1; }
     version=$(uv version --short)
-    # publish.yml uploads whatever version the tag names, so a development or
-    # pre-release version must never be tagged.
+    # publish.yml refuses to upload a development or pre-release version
+    # (scripts/check_release.py), but only after the tag is pushed, and a
+    # pushed tag stays on origin; refuse it here first.
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "version $version is not a release version (X.Y.Z); run 'just release-prepare' first"
     tag="v${version}"
     head=$(git rev-parse HEAD)
