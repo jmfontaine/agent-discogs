@@ -67,11 +67,10 @@ class TestGetClient:
     def test_serves_what_a_client_with_another_user_agent_cached(self) -> None:
         # The SDK keys its cache without the User-Agent, so the entries a
         # client with the SDK's default cached stay valid.
-        earlier = client_module.Discogs(
+        with client_module.Discogs(
             cache=True, cache_dir=self.cache_dir, cache_ttl=CACHE_TTL, max_retries=0
-        )
-        assert earlier.releases.get(1).title == "Album"
-        earlier.close()
+        ) as earlier:
+            assert earlier.releases.get(1).title == "Album"
         assert self.sdk.user_agents[0] != USER_AGENT
         assert get_client().releases.get(1).title == "Album"
         assert self.sdk.sends == ["/releases/1"]
