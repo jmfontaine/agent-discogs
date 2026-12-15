@@ -677,7 +677,7 @@ What the Keychain protects: the token is encrypted at rest and is in no shell pr
 
 ## status
 
-Show version, authentication mode, and cache location. The `Auth:` line names the credentials requests will carry: `token (authenticated)`, `oauth (authenticated)`, `consumer (authenticated app, not a user: no price suggestions)`, or `none (no credentials: Discogs rejects every request)`. With no `DISCOGS_*` credentials and a token stored by [`auth login`](#auth), it reads `token (authenticated, stored in the macOS Keychain)`; if the Keychain cannot be read (a locked keychain), `status` exits 1 with `keychain_error`. It makes no API call and never opens or creates the cache.
+Show version, authentication mode, and cache location. The `Auth:` line names the credentials requests will carry: `token (authenticated)`, `oauth (authenticated)`, `consumer (authenticated app, not a user: no price suggestions)`, or `none (no credentials: Discogs rejects every request)`. With no `DISCOGS_*` credentials and a token stored by [`auth login`](#auth), it reads `token (authenticated, stored in the macOS Keychain)`; if the Keychain cannot be read (a locked keychain), `status` exits 1 with `keychain_error`. It makes no API call and never opens or creates the cache. When the cache has no location (no home directory, and `XDG_CACHE_HOME` is not an absolute path), the `Cache:` line reads `unknown (no home directory)` (see [Cache errors](caching-and-budget.md#cache-errors)).
 
 ```bash
 agent-discogs status
@@ -692,9 +692,9 @@ agent-discogs cache clear          # Cache cleared.
 agent-discogs cache clear --json   # {"cleared":true}
 ```
 
-`cache clear` reports success only when the purge succeeded. If the cache cannot be opened, or the purge fails (the database is locked by another process, read-only, or damaged), it exits 1 with a `cache_error` (the JSON envelope on stdout under `--json`) and leaves the database exactly as it was.
+`cache clear` reports success only when the purge succeeded. If the cache cannot be opened or has no location (even under `--fresh`), or the purge fails (the database is locked by another process, read-only, or damaged), it exits 1 with a `cache_error` (the JSON envelope on stdout under `--json`) and leaves the database exactly as it was.
 
-The hint says whether to retry, fix permissions, or delete the file by hand; the CLI never deletes it.
+The hint says whether to retry, fix permissions, delete the file by hand, or set `XDG_CACHE_HOME` to an absolute path; the CLI never deletes the file.
 
 ## skills
 

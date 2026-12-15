@@ -47,7 +47,9 @@ A list read by `get list` is cached for an hour like everything else, so an item
 
 A cache the CLI cannot use (its directory cannot be created, `cache.db` is a symlink, not a regular file, or owned by someone else, or SQLite cannot open it) fails the first request that needs it with a `cache_error` (exit code 1): the message names the database path and what failed, and the hint says what to fix.
 
-Nothing deletes the database for you; fix its permissions or ownership, or delete it by hand. `--fresh` never opens the cache, so it still works meanwhile.
+Nothing deletes the database for you; fix its permissions or ownership, or delete it by hand. An API read under `--fresh` never opens the cache, so it still works meanwhile; `cache clear` never skips the cache, `--fresh` or not.
+
+The cache has no location when there is no home directory and `XDG_CACHE_HOME` is not set to an absolute path. `status` then prints its location as `unknown (no home directory)`, and an API read under `--fresh` still works, with no cache at all. A command that needs the cache fails with `cache_error`, `Cache error: could not locate the cache: there is no home directory and XDG_CACHE_HOME is not an absolute path`, and the hint `Set XDG_CACHE_HOME to an absolute path (export XDG_CACHE_HOME=/path/to/cache).`, followed by `--fresh skips the cache.` for a read without `--cached`. `cache clear` fails so too, `--fresh` included: it must reach the real cache. The JSON envelope then has no `path`.
 
 ## Budget
 

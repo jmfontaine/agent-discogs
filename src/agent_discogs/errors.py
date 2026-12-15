@@ -28,7 +28,7 @@ from agent_discogs.account import (
     UnknownFormatError,
     UserRequiredError,
 )
-from agent_discogs.client import auth_mode, credentials
+from agent_discogs.client import NoCacheLocationError, auth_mode, credentials
 from agent_discogs.json_output import dumps
 
 if TYPE_CHECKING:
@@ -105,6 +105,14 @@ def _cache_error(exc: CacheError) -> ErrorInfo:
     cause = exc.__cause__
     reason = _describe(cause) if cause is not None else str(exc)
     action = f"could not {exc.operation}: " if exc.operation else ""
+    if isinstance(exc, NoCacheLocationError):
+        hint = (
+            "Set XDG_CACHE_HOME to an absolute path "
+            "(export XDG_CACHE_HOME=/path/to/cache)."
+        )
+        if exc.fresh_helps:
+            hint += " --fresh skips the cache."
+        return ErrorInfo("cache_error", f"Cache error: {action}{reason}", hint)
     if exc.path is None:
         return ErrorInfo(
             "cache_error",

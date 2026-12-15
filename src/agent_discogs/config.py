@@ -21,14 +21,24 @@ UNOFFICIAL = "Unofficial Release"
 RELEASE_TYPES = ("official", "unofficial", "all")
 
 
-def cache_dir() -> Path:
+# What `status` and the --debug panel print when cache_dir() finds no location.
+UNKNOWN_CACHE_DIR = "unknown (no home directory)"
+
+
+def cache_dir() -> Path | None:
     """`$XDG_CACHE_HOME/agent-discogs` when that variable is non-empty and
-    absolute, as the XDG spec requires, otherwise `~/.cache/agent-discogs`.
+    absolute, as the XDG spec requires, otherwise `~/.cache/agent-discogs`;
+    None when that fallback finds no home directory.
 
     Resolved on each call rather than at import, and home only on the
     fallback, so commands that never touch the cache work without one.
     """
     # An empty value parses as ".", which is relative, so it falls back too.
     xdg = Path(os.environ.get("XDG_CACHE_HOME", ""))
-    base = xdg if xdg.is_absolute() else Path.home() / ".cache"
-    return base / "agent-discogs"
+    if xdg.is_absolute():
+        return xdg / "agent-discogs"
+    try:
+        home = Path.home()
+    except RuntimeError:  # no HOME, and no user database entry either
+        return None
+    return home / ".cache" / "agent-discogs"
