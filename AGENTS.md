@@ -231,10 +231,12 @@ needs the `release-check` job, which runs `scripts/check_release.py` on the
 downloaded wheel: it uploads nothing unless the wheel's version is a plain
 `X.Y.Z`, the tag is `v` followed by that version, and the tagged commit is on
 `origin/main`, and its log names each check that failed. A tag runs the
-`publish.yml` of the commit it points to, so a tag on a commit older than this
-check publishes unchecked. The same check runs locally without tagging:
-`uv build`, `git fetch origin`, then
-`python scripts/check_release.py dist vX.Y.Z HEAD`.
+`publish.yml` of the commit it points to, so a tag on a commit that lacks this
+check runs the old workflow, which uploads without these checks (the upload
+can still fail, for a version PyPI already has). The same check runs locally
+without tagging: `uv build`, `git fetch origin`, then
+`uv run --no-project python scripts/check_release.py dist vX.Y.Z HEAD`, with
+no wheel in `dist` but the one being checked.
 
 A release cannot be replaced once uploaded. If a broken version reaches PyPI,
 yank it there (project page or the upload API — there is no `pip yank`), then

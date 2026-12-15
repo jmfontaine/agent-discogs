@@ -1,7 +1,9 @@
 #!/usr/bin/env python
 """Refuse to publish a build that its tag does not name.
 
-Usage: ``python scripts/check_release.py <dist-directory> <tag> <commit>``
+Usage::
+
+    uv run --no-project python scripts/check_release.py <dist-directory> <tag> <commit>
 
 The publish workflow starts for every tag that matches ``v*``, however it was
 made: by ``just release``, but also through the GitHub web interface, by a
@@ -14,11 +16,12 @@ uploads nothing unless all three checks pass:
 - the commit is on ``origin/main``.
 
 Each failed check prints its own line to stderr. To run the checks without
-tagging or publishing, build and fetch first::
+tagging or publishing, build and fetch first; the dist directory must hold no
+wheel but the one being checked::
 
     uv build
     git fetch origin
-    python scripts/check_release.py dist v0.7.0 HEAD
+    uv run --no-project python scripts/check_release.py dist vX.Y.Z HEAD
 """
 
 from __future__ import annotations
