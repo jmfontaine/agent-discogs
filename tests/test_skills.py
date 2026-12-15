@@ -27,6 +27,9 @@ _BRIEF_LIMIT_DEFAULT = 20_000
 # --full prints too.
 _FULL_LIMIT = {"core": 87_000, "collection": 50_000, "marketplace": 45_000}
 _FULL_LIMIT_DEFAULT = 40_000
+# The top-level help is the first thing an agent reads: a short index, with
+# the detail in each command's --help, the docs and the skills.
+_HELP_LIMIT = 6_000
 
 
 def _get(*argv: str) -> str:
@@ -128,6 +131,12 @@ class TestSkillsCommand:
     def test_help_mentions_skills(self) -> None:
         result = CliRunner().invoke(cli, ["--help"])
         assert "skills get core" in result.stdout
+
+    @pytest.mark.parametrize("argv", [[], ["--help"]])
+    def test_top_level_help_stays_within_its_size_budget(self, argv: list[str]) -> None:
+        result = CliRunner().invoke(cli, argv)
+        assert result.exit_code == 0
+        assert len(result.stdout.encode()) <= _HELP_LIMIT
 
     def test_render_and_description_for_a_bare_skill(self, tmp_path: Path) -> None:
         (tmp_path / "SKILL.md").write_text("# Solo\n", encoding="utf-8")

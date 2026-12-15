@@ -95,6 +95,37 @@ _NOTE = (
 )
 
 
+def test_cached_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Under --cached: a cold cache misses, a warm one answers as before, the
+    folder names included."""
+    h = _AccountHarness(monkeypatch, _Account())
+    miss, sent = h.run("--cached", "get", "owned", "@r3")
+    assert sent == []
+    assert miss.exit_code == 1
+    assert miss.stderr.startswith("✗ Not cached: GET ")
+    stored, _ = h.run("get", "owned", "@r3")
+    hit, sent = h.run("--cached", "get", "owned", "@r3")
+    assert sent == []
+    assert hit.exit_code == 0, hit.output
+    assert hit.stdout == stored.stdout == "@r3 owned \u00d72: Vinyl, Uncategorized\n"
+
+
+def test_cached_misses_each_lookup_after_the_username(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    h = _AccountHarness(monkeypatch, _Account())
+    h.run("get", "owned", "@r1")  # the username and release 1, owned by no copy
+    miss, sent = h.run("--cached", "get", "owned", "@r3")
+    assert sent == []
+    assert miss.exit_code == 1
+    assert miss.stderr.startswith(f"✗ Not cached: GET {_USER}/collection/releases/3")
+    h.run("get", "owned", "@r3", "--json", "--full")  # the copies, no folder names
+    miss, sent = h.run("--cached", "get", "owned", "@r3")
+    assert sent == []
+    assert miss.exit_code == 1
+    assert miss.stderr.startswith(f"✗ Not cached: GET {_FOLDER_LIST}")
+
+
 class TestGetOwnedMaster:
     """`get owned @m...` answers from one read of the whole collection,
     matching each record's `basic_information.master_id`."""

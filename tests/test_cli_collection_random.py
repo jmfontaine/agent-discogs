@@ -180,21 +180,74 @@ class TestUnfiltered:
         assert _refs(result) == [_ref(5)]
         assert sent == []
 
-    def test_a_page_shorter_than_its_total_drops_the_pick(
+    @pytest.mark.parametrize(("size", "held"), [(150, 0), (230, 30)])
+    @pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
+    def test_a_page_shorter_than_its_total_fails(
+        self, monkeypatch: pytest.MonkeyPatch, size: int, held: int, as_json: bool
+    ) -> None:
+        # Page 1 is cached at 250 records; the collection then shrinks, so
+        # page 3 holds fewer than the 50 page 1 promised. The draw fails,
+        # even when its pick (row 20) is among the records page 3 holds.
+        collection = _Collection()
+        h = _Harness(monkeypatch, collection)
+        _draw(monkeypatch, 5)
+        h.run("get", "collection", "--random", "--json")
+        collection.size = size
+        _draw(monkeypatch, 5, 220)
+        flags = ["--json"] if as_json else []
+        result, sent = h.run("get", "collection", "--random", "2", *flags)
+        assert _pages(sent) == [3]
+        message = (
+            "The collection changed during the draw: page 1 counted 250 records,"
+            f" but page 3 holds {held} of the 50 it should."
+        )
+        hint = "Rerun with --fresh to draw from the collection as it is now."
+        if as_json:
+            assert json_error(result) == {
+                "code": "collection_changed",
+                "message": message,
+                "hint": hint,
+            }
+        else:
+            assert text_error(result).startswith(f"✗ {message}\n  {hint}\n")
+
+    def test_a_short_first_page_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Page 1 counts 250 records but holds 99; the pick is on page 2.
+        collection = _Collection()
+        page = collection._page
+
+        def short_first(folder: int, number: int, per: int) -> object:
+            body = page(folder, number, per)
+            assert isinstance(body, dict)
+            if number == 1:
+                body["releases"] = body["releases"][:99]
+            return body
+
+        monkeypatch.setattr(collection, "_page", short_first)
+        h = _Harness(monkeypatch, collection)
+        _draw(monkeypatch, 150)
+        result, sent = h.run("get", "collection", "--random", "--json")
+        assert _pages(sent) == [1]
+        assert json_error(result) == {
+            "code": "collection_changed",
+            "message": "The collection changed during the draw: page 1 counted 250"
+            " records, but page 1 holds 99 of the 100 it should.",
+            "hint": "Rerun with --fresh to draw from the collection as it is now.",
+        }
+
+    def test_fresh_draws_from_the_collection_as_it_is_now(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # Page 1 is cached at 250 records; the collection then shrinks to
-        # 150, so page 3 comes back empty and the pick on it is dropped.
         collection = _Collection()
         h = _Harness(monkeypatch, collection)
         _draw(monkeypatch, 5)
         h.run("get", "collection", "--random", "--json")
         collection.size = 150
-        _draw(monkeypatch, 5, 220)
-        result, sent = h.run("get", "collection", "--random", "2", "--json")
-        assert _pages(sent) == [3]
-        assert _document(result)["random"] == {"requested": 2, "population": 250}
-        assert _refs(result) == [_ref(5)]
+        calls = _draw(monkeypatch, 5, 149)
+        result, _ = h.run("--fresh", "get", "collection", "--random", "2", "--json")
+        assert calls == [(150, 2)]
+        assert _document(result)["random"] == {"requested": 2, "population": 150}
+        assert _refs(result) == [_ref(5), _ref(149)]
 
 
 class TestFiltered:

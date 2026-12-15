@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 import click
-from discogs_sdk import AuthMode, Discogs
+from discogs_sdk import AuthMode, CacheError, Discogs
 
 from agent_discogs import keychain, trace
 from agent_discogs.config import CACHE_TTL, cache_dir
@@ -20,6 +20,30 @@ CacheScope = Literal["cache_only", "no_cache"]
 _PENDING_SCOPE = "agent_discogs.pending_cache_scope"
 _CLIENT = "agent_discogs.client"
 _CREDENTIALS = "agent_discogs.credentials"
+_MANAGES_CACHE = "agent_discogs.manages_cache"
+
+
+class NoCacheLocationError(CacheError):
+    """The cache has no location: there is no home directory, and
+    XDG_CACHE_HOME is not an absolute path. `fresh_helps` says whether
+    `--fresh` would run the command without the cache: an API read not under
+    `--cached`, never `cache clear`."""
+
+    def __init__(self, *, fresh_helps: bool) -> None:
+        super().__init__(
+            "there is no home directory and XDG_CACHE_HOME is not an absolute path",
+            operation="locate the cache",
+        )
+        self.fresh_helps = fresh_helps
+
+
+def cache_client() -> Discogs:
+    """`get_client()` for `cache clear`, which must reach the real cache even
+    under `--fresh`: with no cache location the build raises
+    `NoCacheLocationError` whatever the flags, never returning a client
+    without a cache, which would report a purge it never made."""
+    click.get_current_context().meta[_MANAGES_CACHE] = True
+    return get_client()
 
 
 def request_cache_scope(ctx: click.Context, scope: CacheScope) -> None:
@@ -105,10 +129,19 @@ def _build() -> Discogs:
     # token beats every variable, so credentials() passes the stored one only
     # when the environment selects none. Never check one variable yourself.
     # Tests patch this function to inject a client.
+    # Without a cache location, only a --fresh read can run, on a client with
+    # no cache. One lookup decides both, so they never disagree.
+    location = cache_dir()
+    if location is None:
+        meta = click.get_current_context().meta
+        scope = meta.get(_PENDING_SCOPE)
+        manages = meta.get(_MANAGES_CACHE, False)
+        if manages or scope != "no_cache":
+            raise NoCacheLocationError(fresh_helps=scope is None and not manages)
     return Discogs(
         token=credentials().stored_token,
-        cache=True,
-        cache_dir=cache_dir(),
+        cache=location is not None,
+        cache_dir=location,
         cache_ttl=CACHE_TTL,
         max_retries=0,
         on_request=trace.record,
@@ -124,7 +157,7 @@ def get_client() -> Discogs:
     a click context: outside one, click raises `RuntimeError`. Neither step
     touches the disk: the SDK opens its SQLite cache at the first request that
     needs it, so a cache it cannot open raises `CacheError` inside the
-    command's error boundary, and a `--fresh` command never opens it.
+    command's error boundary, and a `--fresh` read never opens it.
     """
     ctx = click.get_current_context()
     discogs: Discogs | None = ctx.meta.get(_CLIENT)

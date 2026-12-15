@@ -26,6 +26,7 @@ from tests.conftest import (
     UseClient,
     _tracks_fake,
     fake_client,
+    no_home,
 )
 
 
@@ -40,11 +41,6 @@ def _network_event(remaining: int = 59, limit: int = 60) -> RequestEvent:
         stored=True,
         ratelimit=RateLimit(limit, limit - remaining, remaining),
     )
-
-
-def _no_home() -> Path:
-    msg = "Could not determine home directory."
-    raise RuntimeError(msg)
 
 
 class TestBudgetFooter:
@@ -179,7 +175,7 @@ class TestDebug:
     def test_home_lookup_failure_with_xdg_cache(
         self, cache_home: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(Path, "home", _no_home)
+        monkeypatch.setattr(Path, "home", no_home)
         result = CliRunner().invoke(cli, ["--debug", "skills"])
         assert result.exit_code == 0, result.exception
         assert f"cache     {cache_home}  3.0 KB  ttl 1h" in result.stderr
@@ -188,7 +184,7 @@ class TestDebug:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
-        monkeypatch.setattr(Path, "home", _no_home)
+        monkeypatch.setattr(Path, "home", no_home)
         result = CliRunner().invoke(cli, ["--debug", "skills"])
         assert result.exit_code == 0, result.exception
         assert "── debug ──" in result.stderr
@@ -221,7 +217,7 @@ class TestDebug:
 
         use_client(fake_client(releases_get=_missing))
         monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
-        monkeypatch.setattr(Path, "home", _no_home)
+        monkeypatch.setattr(Path, "home", no_home)
         result = CliRunner().invoke(cli, ["--debug", "tracks", "@r1"])
         assert result.exit_code == 1, result.exception
         assert isinstance(result.exception, SystemExit)  # not a teardown crash
