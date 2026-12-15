@@ -1,118 +1,102 @@
-"""Get command handler — dispatches by noun to entity-specific functions."""
+"""Get command handler: option parsing, flag checks and dispatch by noun.
+
+The handlers of the single-entity nouns live here; `get collection`, `get
+wantlist`, `get inventory`, and `get releases` with `get versions` each have
+their own module, with the flag checks only they use."""
 
 from __future__ import annotations
 
 import functools
-import math
-import shlex
 import sys
 from dataclasses import dataclass
-from decimal import Decimal
-from typing import Any, get_args
+from typing import Any
 
 import click
 from click.core import ParameterSource
 from discogs_sdk import CacheMissError, CurrencyCode, Discogs, NotFoundError
 
-from agent_discogs import account, style, trace
+from agent_discogs import account, style
 from agent_discogs.account import require_user
 from agent_discogs.client import get_client
 from agent_discogs.collection import (
-    ALL_FOLDER,
     COUNT_KEYS,
     DUPLICATE_KINDS,
-    CollectionRead,
-    CustomField,
     copies,
-    count_records,
-    custom_fields,
-    draw,
-    find_duplicates,
-    folder_id,
-    folder_names,
-    mark_rows,
-    mark_rows_with,
     master_copies,
-    ownership_of,
-    read_whole,
-    record_filter,
-    records,
-    sample_records,
-    stat_copies,
-    stat_wanted,
-    unread,
-    valuation,
 )
-from agent_discogs.config import RELEASE_TYPES, UNOFFICIAL
+from agent_discogs.commands.get_collection import (
+    collection_error,
+    get_collection,
+    get_collection_counts,
+    get_collection_duplicates,
+    get_collection_random,
+    get_collection_value,
+)
+from agent_discogs.commands.get_common import (
+    CURRENCIES,
+    option_flag,
+    parse_currency,
+    price_error,
+)
+from agent_discogs.commands.get_inventory import (
+    get_inventory,
+    inventory_cap_error,
+    inventory_error,
+)
+from agent_discogs.commands.get_releases import (
+    artist_year_error,
+    get_releases,
+    get_versions,
+    releases_cap_error,
+    releases_error,
+    versions_error,
+    versions_scan,
+)
+from agent_discogs.commands.get_wantlist import get_wantlist, wantlist_error
+from agent_discogs.config import RELEASE_TYPES
 from agent_discogs.errors import classify, error_document, fail, format_error
 from agent_discogs.formatting import (
     format_artist,
-    format_artist_releases,
-    format_collection,
-    format_collection_counts,
-    format_collection_duplicates,
-    format_collection_random,
-    format_collection_value,
     format_credits,
     format_identifiers,
-    format_inventory,
     format_label,
-    format_label_releases,
     format_list,
     format_lists,
     format_master,
-    format_master_versions,
     format_owned,
     format_owned_master,
     format_price_guide,
     format_release,
     format_stats,
     format_tracklist,
-    format_wantlist,
 )
-from agent_discogs.inventory import GRADES, Filter, grade, read_wantlist, release_id
+from agent_discogs.inventory import GRADES, grade
 from agent_discogs.json_output import Mode, dump, full_dump
 from agent_discogs.pagination import (
     DEFAULT_LIMIT,
-    MAX_LIMIT,
-    DropRepeats,
-    PageResult,
-    ScanStop,
-    fetch_filtered_page,
     fetch_page,
     max_requests_error,
     next_page_cmd,
     paging_error,
     parse_cursor,
-    sort_params,
-    unscanned,
-    without_repeats,
 )
 from agent_discogs.projections import (
     drop_empty,
     project_artist,
-    project_artist_release,
     project_credits,
-    project_duplicate,
     project_identifiers,
     project_label,
-    project_label_release,
     project_list,
     project_list_summary,
-    project_listing,
-    project_market,
     project_master,
-    project_master_version,
     project_price,
-    project_record,
     project_release,
     project_stats,
     project_tracklist,
-    project_want,
 )
 from agent_discogs.refs import make_ref, parse_ref
 from agent_discogs.rows import iter_tracks, known_year
-from agent_discogs.wantlist import ForSale, MarketRead, market_of, read_markets
+from agent_discogs.wantlist import market_of
 
 # Which entity type each noun expects
 NOUN_EXPECTED_TYPE = {
@@ -152,14 +136,6 @@ GET_NOUNS = [
     *REFLESS_NOUNS,
     *NOUN_ALIASES,
 ]
-
-# The currencies Discogs prices the Marketplace in (`curr_abbr`).
-CURRENCIES: tuple[CurrencyCode, ...] = get_args(CurrencyCode)
-
-
-def _currency(code: str) -> CurrencyCode | None:
-    """The currency `code` names, in any case, or None for an unknown one."""
-    return next((c for c in CURRENCIES if c == code.upper()), None)
 
 
 def _complete_currency(
@@ -359,20 +335,6 @@ def _get_lists(client: Discogs, *, page: int | None, limit: int, mode: Mode) -> 
     )
 
 
-def _page_json(
-    result: PageResult, project: Any, *, owned: bool, wanted: bool, mode: Mode
-) -> dict[str, Any]:
-    """A `get versions` or `get releases` JSON document, each release row
-    marked under `--owned` with the copies and under `--wanted` with the want
-    its own stats count."""
-    document = mode.page(result, project)
-    if owned:
-        mark_rows_with(document, result.items, "owned", stat_copies)
-    if wanted:
-        mark_rows_with(document, result.items, "wanted", stat_wanted)
-    return document
-
-
 def _get_price(client: Discogs, entity_id: int, mode: Mode) -> Any:
     release = client.releases.get(entity_id)
     price_suggestions = release.price_suggestions.get()
@@ -454,173 +416,6 @@ def _get_stats(
     return format_stats(release, market)
 
 
-def _get_label_releases(
-    client: Discogs,
-    entity_id: int,
-    *,
-    page: int | None,
-    limit: int,
-    after: str | None,
-    year: str | None,
-    max_requests: int | None,
-    owned: bool,
-    wanted: bool,
-    mode: Mode,
-) -> Any:
-    """A label's catalogue. The API has no filters or sorting here, so `--year`
-    is a client-side scan with cursor continuation (like `--role`). Discogs
-    sends some rows twice in a row: a row equal to the one before it is
-    dropped, on the page or as the scan reads it, and counted."""
-    # A lazy proxy: reading .name sends the request, so only the text header
-    # pays for it. It is read before the scan so that, under --max-requests,
-    # the lookup the output needs counts first.
-    label = client.labels.get(entity_id)
-    label_name = "" if mode.json else label.name
-    label_ref = make_ref("label", entity_id)
-
-    if year:
-        keep = DropRepeats(lambda item: str(getattr(item, "year", None) or "") == year)
-        result = fetch_filtered_page(
-            label.releases.list,
-            limit=limit,
-            keep=keep,
-            cursor=after,
-            max_requests=max_requests,
-        )
-        result.duplicates_dropped = keep.dropped
-    else:
-        result = without_repeats(
-            fetch_page(label.releases.list, page=page or 1, per_page=limit)
-        )
-
-    if mode.json:
-        return _page_json(
-            result, project_label_release, owned=owned, wanted=wanted, mode=mode
-        )
-
-    footer_cmd = next_page_cmd(
-        ["get", "releases", label_ref],
-        result,
-        limit=limit,
-        year=year,
-        max_requests=max_requests,
-        owned=owned,
-        wanted=wanted,
-    )
-    return format_label_releases(
-        result.items,
-        label_ref,
-        label_name,
-        result.page,
-        result.total_items,
-        footer_cmd,
-        filtered=result.filtered,
-        stop=result.stop,
-        dropped=result.duplicates_dropped,
-        header_resent=_fresh(),
-        owned=owned,
-        wanted=wanted,
-    )
-
-
-def _get_releases(
-    client: Discogs,
-    entity_type: str,
-    entity_id: int,
-    *,
-    page: int | None,
-    limit: int,
-    after: str | None,
-    role: str | None,
-    year: str | None,
-    sort: str | None,
-    desc: bool,
-    max_requests: int | None,
-    owned: bool,
-    wanted: bool,
-    mode: Mode,
-) -> Any:
-    if entity_type == "label":
-        return _get_label_releases(
-            client,
-            entity_id,
-            page=page,
-            limit=limit,
-            after=after,
-            year=year,
-            max_requests=max_requests,
-            owned=owned,
-            wanted=wanted,
-            mode=mode,
-        )
-
-    # A lazy proxy: reading .name sends the request, so only the text header
-    # pays for it (as for a label's catalogue), before the scan.
-    artist = client.artists.get(entity_id)
-    artist_name = "" if mode.json else artist.name
-    artist_ref = make_ref("artist", entity_id)
-
-    listing = functools.partial(artist.releases.list, **sort_params(sort, desc))
-
-    # Flag validity is checked in _dispatch before any API call.
-    if role:
-        role_lower = role.lower()
-        result = fetch_filtered_page(
-            listing,
-            limit=limit,
-            keep=lambda item: role_lower in (getattr(item, "role", "") or "").lower(),
-            cursor=after,
-            max_requests=max_requests,
-        )
-    else:
-        result = fetch_page(listing, page=page or 1, per_page=limit)
-
-    if mode.json:
-        return _page_json(
-            result, project_artist_release, owned=owned, wanted=wanted, mode=mode
-        )
-
-    footer_cmd = next_page_cmd(
-        ["get", "releases", artist_ref],
-        result,
-        limit=limit,
-        role=role,
-        sort=sort,
-        desc=desc,
-        max_requests=max_requests,
-        owned=owned,
-        wanted=wanted,
-    )
-
-    return format_artist_releases(
-        result.items,
-        artist_ref,
-        artist_name,
-        result.page,
-        result.total_items,
-        footer_cmd,
-        filtered=result.filtered,
-        stop=result.stop,
-        header_resent=_fresh(),
-        owned=owned,
-        wanted=wanted,
-    )
-
-
-def _versions_scan(release_type: str, *, by_format: bool) -> bool:
-    """Whether `get versions --release-type` filters client-side: `official`
-    always, as Discogs has no filter for it; `unofficial` only with
-    `--format`, which takes the `format` filter Discogs applies it with."""
-    return release_type == "official" or (release_type == "unofficial" and by_format)
-
-
-def _is_unofficial_version(version: Any) -> bool:
-    """Whether a version row lists the "Unofficial Release" description. Its
-    `format` is one string of descriptions joined by `, `, so the match is on
-    a whole description: "Partially Unofficial" is not one."""
-    return UNOFFICIAL in (version.format or "").split(", ")
-
-
 def _get_tracklist(client: Discogs, entity_id: int, mode: Mode) -> Any:
     release = client.releases.get(entity_id)
     if mode.full:
@@ -628,651 +423,6 @@ def _get_tracklist(client: Discogs, entity_id: int, mode: Mode) -> Any:
     if mode.json:
         return project_tracklist(release)
     return format_tracklist(release)
-
-
-def _get_versions(
-    client: Discogs,
-    entity_type: str,
-    entity_id: int,
-    ref_string: str,
-    *,
-    page: int | None,
-    limit: int,
-    country: str | None,
-    format: str | None,  # noqa: A002  # click option name for --format
-    label: str | None,
-    year: str | None,
-    sort: str | None,
-    desc: bool,
-    release_type: str,
-    after: str | None,
-    owned: bool,
-    wanted: bool,
-    market: bool,
-    currency: CurrencyCode | None,
-    max_requests: int | None,
-    mode: Mode,
-) -> tuple[Any, bool]:
-    """A master's versions, one page; under `--market` each row's
-    Marketplace numbers too. Returns the text or JSON document, and whether
-    a row's lookup was a `--cached` miss."""
-    master_id = entity_id
-
-    # Smart resolution: release ref → look up its master_id, which selects the
-    # endpoint. Either way the title is read only for the text header: free on
-    # the fetched release, one lazy-proxy request for a master ref.
-    if entity_type == "release":
-        release = client.releases.get(entity_id)
-        if not release.master_id:
-            message = (
-                f"{ref_string} is a release with no master. "
-                "This release isn't linked to a master release."
-            )
-            # A blank title would suggest an empty search, which fails.
-            if release.title.strip():
-                command = ["agent-discogs", "search", "--", "master", release.title]
-                message += " Try searching for the master directly: " + shlex.join(
-                    command
-                )
-            raise ValueError(message)
-        master_id = release.master_id
-        titled = release
-    else:
-        titled = client.masters.get(master_id)
-
-    master_ref = make_ref("master", master_id)
-    scan = _versions_scan(release_type, by_format=bool(format))
-    # Before a scan or the --market lookups the header goes first, so
-    # --max-requests counts it first; otherwise it stays lazy, read only once
-    # the listing succeeded, so a listing that fails costs its one request.
-    early_title = titled.title if (scan or market) and not mode.json else None
-
-    # The SDK drops the filters left unset; `released` is the API's year filter.
-    # Discogs filters `unofficial` itself, on the whole description, so it
-    # pages server-side with an exact total.
-    server_unofficial = release_type == "unofficial" and not scan
-    listing = functools.partial(
-        client.masters.get(master_id).versions.list,
-        country=country,
-        format=UNOFFICIAL if server_unofficial else format,
-        label=label,
-        released=year,
-        **sort_params(sort, desc),
-    )
-    if scan:
-        unofficial = release_type == "unofficial"
-        result = fetch_filtered_page(
-            listing,
-            limit=limit,
-            keep=lambda version: _is_unofficial_version(version) == unofficial,
-            cursor=after,
-            max_requests=max_requests,
-        )
-    else:
-        result = fetch_page(listing, page=page or 1, per_page=limit)
-    # The lookups get what the listing left of the cap, and nothing after
-    # the scan's own 429.
-    read = (
-        read_markets(
-            client,
-            result.items,
-            currency=currency,
-            max_requests=max_requests,
-            listing_stop=result.stop,
-        )
-        if market
-        else None
-    )
-    missed = read is not None and bool(read.misses)
-
-    if mode.json:
-        document = _page_json(
-            result, project_master_version, owned=owned, wanted=wanted, mode=mode
-        )
-        if read is not None:
-            _mark_markets(document, result.items, read)
-        return document, missed
-
-    footer_cmd = next_page_cmd(
-        ["get", "versions", master_ref],
-        result,
-        limit=limit,
-        country=country,
-        format=format,
-        label=label,
-        year=year,
-        release_type=None if release_type == "all" else release_type,
-        sort=sort,
-        desc=desc,
-        owned=owned,
-        wanted=wanted,
-        market=market,
-        currency=currency,
-        max_requests=max_requests,
-    )
-
-    misses = {} if read is None else read.misses
-    text = format_master_versions(
-        result.items,
-        master_ref,
-        titled.title if early_title is None else early_title,
-        result.page,
-        result.total_items,
-        footer_cmd,
-        filtered=result.filtered,
-        stop=result.stop,
-        header_resent=_fresh(),
-        owned=owned,
-        wanted=wanted,
-        market=read,
-        misses={rid: classify(exc).message for rid, exc in misses.items()},
-    )
-    return text, missed
-
-
-def _mark_markets(document: dict[str, Any], items: list[Any], read: MarketRead) -> None:
-    """Give each row of a `get versions --market` document (projected or
-    `--full`) its `market` object, `null` when not checked, or the `error` of
-    its `--cached` miss; and the document its `market_read` object."""
-    for row, version in zip(document["results"], items, strict=True):
-        if version.id in read.misses:
-            context = f"Market {make_ref('release', version.id)}"
-            row["error"] = error_document(read.misses[version.id], context)
-        elif version.id in read.markets:
-            row["market"] = project_market(
-                read.markets[version.id], blocked=version.id in read.blocked
-            )
-        else:
-            row["market"] = None
-    document["market_read"] = read.document()
-
-
-def _amount(value: float) -> str:
-    """`20`, `12.5`, `1000000`, `19.9999999`: a `--max-price` as the header
-    shows it and the continuation repeats it. Exact: `repr` round-trips the
-    float, and `Decimal` spells it without an exponent."""
-    text = format(Decimal(repr(value)), "f")
-    return text.rstrip("0").rstrip(".") if "." in text else text
-
-
-def _get_collection_value(client: Discogs, mode: Mode) -> Any:
-    """`get collection --value`: the collection's value in the user's
-    currency. `--full` prints the record as Discogs sent it, unparsed."""
-    found = valuation(client)
-    if mode.full:
-        return {"currency": found.currency, "value": full_dump(found.record)}
-    amounts = found.amounts()
-    if mode.json:
-        return {"currency": found.currency, **amounts}
-    return format_collection_value(found.currency, amounts)
-
-
-def _cap_spent(max_requests: int | None) -> bool:
-    """Whether the command's sends have reached `--max-requests`."""
-    return max_requests is not None and trace.sends() >= max_requests
-
-
-@dataclass(frozen=True)
-class _CollectionStart:
-    """What a `get collection` handler knows before it reads records: the
-    user, the folder list (`{}` when not read), the id of the folder to read
-    (None once the cap was spent after the username: nothing will be read)
-    and the custom fields (None when not read)."""
-
-    user: Any
-    names: dict[int, str]
-    folder: int | None
-    fields: dict[int, CustomField] | None
-
-
-def _prepare_collection(
-    client: Discogs,
-    *,
-    folder: str | None,
-    names: bool,
-    fields: bool,
-    max_requests: int | None,
-) -> _CollectionStart:
-    """The steps every `get collection` handler takes before its read.
-
-    The username, the folder list and the fields list go before the
-    records, the way a header does, so --max-requests counts them first.
-    The folder list is read to name each copy's folder (`names`) or to
-    resolve `folder`; the fields list with `fields`, after it, while the cap
-    allows. Once the cap is spent after the username, neither: there is no
-    row to name and no folder to resolve, and the folder id is None, as
-    nothing will be read.
-    """
-    user = account.user(client)
-    if _cap_spent(max_requests):
-        return _CollectionStart(user, {}, None, None)
-    found = folder_names(user) if names or folder is not None else {}
-    read_folder = ALL_FOLDER if folder is None else folder_id(found, folder)
-    custom = custom_fields(user) if fields and not _cap_spent(max_requests) else None
-    return _CollectionStart(user, found, read_folder, custom)
-
-
-def _read_collection(
-    start: _CollectionStart, filters: dict[str, str], *, max_requests: int | None
-) -> tuple[list[Any], CollectionRead]:
-    """The whole folder `start` names, read for a view of the collection
-    (`--count-by`, `--duplicates`, a filtered `--random`), and the records
-    of it the filters keep. The filters apply after the read, which keeps
-    every record, so the scan's kept count is its rows fetched; nothing is
-    read once the cap was spent before it."""
-    if start.folder is None:
-        read = unread(ScanStop("max_requests", max_requests=max_requests))
-    else:
-        listing = records(start.user, folder=start.folder)
-        read = read_whole(listing, max_requests=max_requests)
-    keep = record_filter(filters)
-    return [record for record in read.records if keep is None or keep(record)], read
-
-
-def _get_collection(
-    client: Discogs,
-    *,
-    page: int | None,
-    limit: int,
-    after: str | None,
-    filters: dict[str, str],
-    folder: str | None,
-    fields: bool,
-    sort: str | None,
-    desc: bool,
-    max_requests: int | None,
-    mode: Mode,
-) -> Any:
-    """The user's collection, or with `folder` one folder of it, one row
-    per copy: server-side pages, or with a filter a client-side scan of
-    100-record pages. With `fields`, each row names the copy's notes."""
-    # --full names folders by id, so it reads the list only to resolve
-    # --folder; the fields list follows it, also counted by --max-requests.
-    start = _prepare_collection(
-        client,
-        folder=folder,
-        names=not mode.full,
-        fields=fields,
-        max_requests=max_requests,
-    )
-    keep = record_filter(filters)
-    if start.folder is None:
-        # Only a scan takes --max-requests; it continues where it was asked.
-        result = unscanned(after, ScanStop("max_requests", max_requests=max_requests))
-    else:
-        listing = records(start.user, folder=start.folder, sort=sort, desc=desc)
-        if keep:
-            result = fetch_filtered_page(
-                listing, limit=limit, keep=keep, cursor=after, max_requests=max_requests
-            )
-        else:
-            result = fetch_page(listing, page=page or 1, per_page=limit)
-    names, custom = start.names, start.fields
-
-    if mode.json:
-        return mode.page(result, lambda record: project_record(record, names, custom))
-
-    footer_cmd = next_page_cmd(
-        ["get", "collection"],
-        result,
-        limit=limit,
-        folder=folder,
-        fields=fields,
-        format=filters.get("format"),
-        genre=filters.get("genre"),
-        style=filters.get("style"),
-        year=filters.get("year"),
-        label=filters.get("label"),
-        artist=filters.get("artist"),
-        title=filters.get("title"),
-        sort=sort,
-        desc=desc,
-        max_requests=max_requests,
-    )
-    shown = {"folder": folder, **filters} if folder is not None else filters
-    return format_collection(
-        result.items,
-        account.username(client),
-        result.page,
-        result.total_items,
-        footer_cmd,
-        folders=names,
-        fields=custom,
-        filters=shown,
-        filtered=result.filtered,
-        stop=result.stop,
-        header_resent=_fresh(),
-    )
-
-
-def _get_collection_counts(
-    client: Discogs,
-    *,
-    key: str,
-    top: int | None,
-    filters: dict[str, str],
-    folder: str | None,
-    max_requests: int | None,
-    mode: Mode,
-) -> Any:
-    """`get collection --count-by`: how many records have each value of
-    `key`, from one read of the whole collection, or of `folder`, 100
-    records a request, unsorted (the pages `--owned` reads). Only the records
-    the filters keep are counted; a read `--max-requests` or a 429 stopped
-    gives the counts of the part read, flagged incomplete."""
-    # Nothing printed names a folder: the list is read only for --folder.
-    start = _prepare_collection(
-        client, folder=folder, names=False, fields=False, max_requests=max_requests
-    )
-    kept, read = _read_collection(start, filters, max_requests=max_requests)
-    counts = count_records(kept, key)
-    if mode.json:
-        return {
-            "count_by": key,
-            "records": counts.records,
-            "without_value": counts.without_value,
-            "distinct": len(counts.groups),
-            "counts": [
-                drop_empty({"value": g.value, "ref": g.ref, "count": g.count})
-                for g in counts.groups[:top]
-            ],
-            "collection": read.document(),
-        }
-    shown = {"folder": folder, **filters} if folder is not None else filters
-    return format_collection_counts(
-        account.username(client), key, counts, read, filters=shown, top=top
-    )
-
-
-def _get_collection_duplicates(
-    client: Discogs,
-    *,
-    kind: str,
-    filters: dict[str, str],
-    folder: str | None,
-    fields: bool,
-    max_requests: int | None,
-    mode: Mode,
-) -> Any:
-    """`get collection --duplicates`: the releases, or masters (`kind`),
-    owned more than once, from one read of the whole collection, or of
-    `folder`, 100 records a request, unsorted (the pages `--owned` reads).
-    Only the records the filters keep are checked; a read `--max-requests`
-    or a 429 stopped gives the groups of the part read, flagged incomplete."""
-    # As the listing: --full names folders by id, and --fields reads the
-    # fields list after the folder list, both counted by --max-requests.
-    start = _prepare_collection(
-        client,
-        folder=folder,
-        names=not mode.full,
-        fields=fields,
-        max_requests=max_requests,
-    )
-    names, custom = start.names, start.fields
-    kept, read = _read_collection(start, filters, max_requests=max_requests)
-    found = find_duplicates(kept, kind)
-    if mode.json:
-        document: dict[str, Any] = {"duplicates": kind}
-        if mode.full:
-            document["groups"] = [
-                {
-                    "ref": make_ref(kind, group.id),
-                    "instances": [full_dump(r) for r in group.records],
-                }
-                for group in found.groups
-            ]
-        else:
-            document["groups"] = [
-                project_duplicate(group, kind, names, custom) for group in found.groups
-            ]
-        document["records"] = found.records
-        if kind == "master":
-            document["without_master"] = found.without_master
-        document["collection"] = read.document()
-        return document
-    shown = {"folder": folder, **filters} if folder is not None else filters
-    return format_collection_duplicates(
-        account.username(client),
-        kind,
-        found,
-        read,
-        folders=names,
-        fields=custom,
-        filters=shown,
-    )
-
-
-def _get_collection_random(
-    client: Discogs,
-    *,
-    count: int,
-    filters: dict[str, str],
-    folder: str | None,
-    fields: bool,
-    max_requests: int | None,
-    mode: Mode,
-) -> Any:
-    """`get collection --random N`: N records drawn at random from the
-    collection, or `folder`, in collection order. Unfiltered, page 1 gives
-    the size and only the pages that hold a pick are read; with a filter the
-    whole folder is read (a cap or a 429 stopping it draws from the part
-    read) and the draw is taken from the records the filters keep."""
-    # As the listing: --full names folders by id, and --fields reads the
-    # fields list after the folder list, both counted by --max-requests.
-    start = _prepare_collection(
-        client,
-        folder=folder,
-        names=not mode.full,
-        fields=fields,
-        max_requests=max_requests,
-    )
-    names, custom = start.names, start.fields
-    read = None
-    # Only a filtered draw takes --max-requests, so an unfiltered one always
-    # has a folder to read.
-    if not filters and start.folder is not None:
-        listing = records(start.user, folder=start.folder)
-        population, picked = sample_records(listing, count)
-    else:
-        kept, read = _read_collection(start, filters, max_requests=max_requests)
-        population = len(kept)
-        picked = [kept[position] for position in draw(population, count)]
-    if mode.json:
-        document: dict[str, Any] = {
-            "random": {"requested": count, "population": population},
-            "results": [full_dump(record) for record in picked]
-            if mode.full
-            else [project_record(record, names, custom) for record in picked],
-        }
-        if read is not None:
-            document["collection"] = read.document()
-        return document
-    shown = {"folder": folder, **filters} if folder is not None else filters
-    return format_collection_random(
-        account.username(client),
-        picked,
-        count,
-        population,
-        read,
-        folders=names,
-        fields=custom,
-        filters=shown,
-    )
-
-
-def _get_wantlist(
-    client: Discogs,
-    *,
-    page: int | None,
-    limit: int,
-    after: str | None,
-    for_sale: bool,
-    max_price: float | None,
-    currency: CurrencyCode | None,
-    max_requests: int | None,
-    mode: Mode,
-) -> tuple[Any, bool]:
-    """The user's wantlist, server-side pages; with `--for-sale`, a scan that
-    keeps the wants for sale, one stats request each. Returns the text or
-    JSON document, and whether a want's stats were a `--cached` miss."""
-    # The username, before the listing, so --max-requests counts it first.
-    user = account.user(client)
-    if for_sale:
-        check = ForSale(client, max_price=max_price, currency=currency)
-        result = fetch_filtered_page(
-            user.wantlist.list,
-            limit=limit,
-            keep=check,
-            cursor=after,
-            max_requests=max_requests,
-            keep_sends=True,
-        )
-        markets, misses = check.markets, check.misses
-    else:
-        result = fetch_page(user.wantlist.list, page=page or 1, per_page=limit)
-        markets, misses = {}, {}
-
-    if mode.json:
-        document = mode.page(result, project_want)
-        for row, want in zip(document["results"], result.items, strict=True):
-            if want.id in misses:
-                context = f"Want {make_ref('release', want.id)}"
-                row["error"] = error_document(misses[want.id], context)
-            elif want.id in markets:
-                row["market"] = project_market(markets[want.id])
-        return document, bool(misses)
-
-    amount = None if max_price is None else _amount(max_price)
-    footer_cmd = next_page_cmd(
-        ["get", "wantlist"],
-        result,
-        limit=limit,
-        for_sale=for_sale,
-        max_price=amount,
-        currency=currency,
-        max_requests=max_requests,
-    )
-    filters = {"max-price": amount, "currency": currency}
-    text = format_wantlist(
-        result.items,
-        account.username(client),
-        result.page,
-        result.total_items,
-        footer_cmd,
-        filters={k: v for k, v in filters.items() if v},
-        filtered=result.filtered,
-        stop=result.stop,
-        header_resent=_fresh(),
-        markets=markets,
-        misses={rid: classify(exc).message for rid, exc in misses.items()},
-    )
-    return text, bool(misses)
-
-
-def _get_inventory(
-    client: Discogs,
-    username: str,
-    *,
-    page: int | None,
-    limit: int,
-    after: str | None,
-    sort: str | None,
-    desc: bool,
-    condition: str | None,
-    sleeve: str | None,
-    ships_from: str | None,
-    max_price: float | None,
-    currency: CurrencyCode | None,
-    in_wantlist: bool,
-    owned: bool,
-    max_requests: int | None,
-    mode: Mode,
-) -> Any:
-    """A seller's listings, server-side pages; with a filter, a client-side
-    scan. `--in-wantlist` reads the whole wantlist first, and scans nothing
-    when that read stops short; against an empty wantlist read whole it reads
-    the first page alone, for the totals. `condition` and `sleeve` are grade
-    names (`GRADES` keys); `max_price` comes with its `currency`."""
-    wants = read_wantlist(client, max_requests=max_requests) if in_wantlist else None
-    # _inventory_error lets through both or neither.
-    cap = None if max_price is None or currency is None else (max_price, currency)
-    check = Filter(
-        condition=condition,
-        sleeve=sleeve,
-        ships_from=ships_from,
-        max_price=cap,
-        wanted=None if wants is None else wants.ids,
-    )
-    listing = functools.partial(
-        client.users.get(username).inventory.list, **sort_params(sort, desc)
-    )
-    if wants is not None and wants.stop is not None:
-        result = unscanned(after, wants.stop)
-    elif check.active:
-        result = fetch_filtered_page(
-            listing,
-            limit=limit,
-            keep=check,
-            cursor=after,
-            max_requests=max_requests,
-            totals_only=wants is not None and not wants.ids,
-        )
-    else:
-        result = fetch_page(listing, page=page or 1, per_page=limit)
-
-    ownership = (
-        ownership_of(client, result, max_requests=max_requests) if owned else None
-    )
-    if mode.json:
-        document = mode.page(result, project_listing)
-        if max_price is not None:
-            document["pagination"]["skipped_currency"] = check.skipped_currency
-        if wants is not None:
-            document["wantlist"] = wants.document()
-        if ownership is not None:
-            mark_rows(document, result.items, ownership, release_id=release_id)
-        return document
-
-    amount = None if max_price is None else _amount(max_price)
-    condition_code = None if condition is None else GRADES[condition]
-    sleeve_code = None if sleeve is None else GRADES[sleeve]
-    # A username after `--`, so one starting with `-` is never an option.
-    dashed = username.startswith("-")
-    footer_cmd = next_page_cmd(
-        ["get", "inventory"] if dashed else ["get", "inventory", username],
-        result,
-        limit=limit,
-        positionals=(username,) if dashed else (),
-        arguments="the username",
-        condition=condition_code,
-        sleeve=sleeve_code,
-        ships_from=ships_from,
-        max_price=amount,
-        currency=currency,
-        in_wantlist=in_wantlist,
-        sort=sort,
-        desc=desc,
-        owned=owned,
-        max_requests=max_requests,
-    )
-    filters = {"ships-from": ships_from, "max-price": amount, "currency": currency}
-    return format_inventory(
-        result.items,
-        username,
-        result.page,
-        result.total_items,
-        footer_cmd,
-        condition=condition_code,
-        sleeve=sleeve_code,
-        filters={k: v for k, v in filters.items() if v},
-        in_wantlist=in_wantlist,
-        filtered=result.filtered,
-        stop=result.stop,
-        skipped_currency=check.skipped_currency,
-        wants=wants,
-        wants_resent=_fresh(),
-        ownership=ownership,
-    )
 
 
 SORT_KEYS: dict[str, tuple[str, ...]] = {
@@ -1480,7 +630,7 @@ class GetOptions:
     def currency_code(self) -> CurrencyCode | None:
         """The currency `--currency` names, None without one. Read only after
         `_flag_error()` has rejected an unknown code."""
-        return _currency(self.currency) if self.currency else None
+        return parse_currency(self.currency) if self.currency else None
 
     @functools.cached_property
     def condition_grade(self) -> str | None:
@@ -1491,16 +641,6 @@ class GetOptions:
     def sleeve_grade(self) -> str | None:
         """The Discogs name of the `--sleeve` grade, None without one."""
         return grade(self.sleeve) if self.sleeve else None
-
-
-def _fresh() -> bool:
-    """Whether this invocation runs under `--fresh`, which caches nothing, so
-    the text header lookup is sent again on every run."""
-    return bool(click.get_current_context().find_root().params.get("fresh"))
-
-
-def _option_flag(name: str) -> str:
-    return "--" + name.rstrip("_").replace("_", "-")
 
 
 def _explicit_options() -> frozenset[str]:
@@ -1519,196 +659,50 @@ def _explicit_options() -> frozenset[str]:
     )
 
 
-def _price_error(max_price: float | None, currency: str | None) -> str | None:
-    """What `--max-price`/`--currency` cannot take: an unknown currency, or
-    a threshold without one, so it is always in a currency the user named,
-    never the account's."""
-    if currency is not None and _currency(currency) is None:
-        return (
-            f"--currency must be one of {', '.join(CURRENCIES)} ({currency!r} given)."
-        )
-    if max_price is not None and currency is None:
-        return (
-            "--max-price needs --currency CODE (e.g. --currency EUR), so the "
-            "threshold and the prices shown are in a currency you named."
-        )
-    if max_price is not None and not (math.isfinite(max_price) and max_price >= 0):
-        return f"--max-price must be a number, 0 or more ({max_price} given)."
-    return None
-
-
-_GRADE_CODES = list(GRADES.values())
-
-
-def _inventory_error(
-    refs: tuple[str, ...],
-    *,
-    condition: str | None,
-    sleeve: str | None,
-    ships_from: str | None,
-    max_price: float | None,
-    currency: str | None,
+def _noun_error(
+    noun: str, refs: tuple[str, ...], options: GetOptions, mode: Mode
 ) -> str | None:
-    """What `get inventory` cannot take: other than one username, a grade
-    Discogs does not use, a blank country (which a continuation could not
-    repeat), or a price filter that is not an amount in a named currency."""
-    if len(refs) != 1:
-        return f"get inventory takes exactly one username ({len(refs)} given)."
-    if not refs[0].strip():
-        return f"get inventory needs a seller's Discogs username ({refs[0]!r} given)."
-    for flag, value in (("--condition", condition), ("--sleeve", sleeve)):
-        if value is not None and grade(value) is None:
-            codes = f"{', '.join(_GRADE_CODES[:-1])} or {_GRADE_CODES[-1]}"
-            return (
-                f"{flag} must be a Discogs grade: {codes}, or its full name such "
-                f"as 'Very Good Plus (VG+)' (any case; {value!r} given)."
-            )
-    if ships_from is not None and not ships_from.strip():
+    """What the noun's own validator rejects, checked before the flags every
+    listing shares: each lives in the noun's module, next to its handler."""
+    if noun == "lists" and refs:
         return (
-            f"--ships-from needs a country, as Discogs names it ({ships_from!r} given)."
+            "get lists takes no ref: it lists your own lists. "
+            "Open one with get list ID."
         )
-    price_error = _price_error(max_price, currency)
-    if price_error:
-        return price_error
-    if currency is not None and max_price is None:
-        return (
-            "--currency needs --max-price with get inventory: together they keep "
-            "the listings priced in that currency up to that amount."
+    if noun == "inventory":
+        return inventory_error(
+            refs,
+            explicit=options.explicit,
+            condition=options.condition,
+            sleeve=options.sleeve,
+            ships_from=options.ships_from,
+            max_price=options.max_price,
+            currency=options.currency,
         )
-    return None
-
-
-def _wantlist_error(
-    refs: tuple[str, ...],
-    *,
-    for_sale: bool,
-    max_price: float | None,
-    currency: str | None,
-    max_requests: int | None,
-) -> str | None:
-    """What `get wantlist` cannot take: a ref, or a --for-sale flag without
-    --for-sale. --max-price needs --currency, so the threshold is always in a
-    currency the user named, never the account's. --max-requests below 3 is
-    refused with --for-sale: the username, a wants page and one want's
-    stats, all sent on a cold cache or under --fresh, so even then one want
-    is checked per run."""
-    if refs:
-        return "get wantlist takes no ref: it lists your own wantlist."
-    stray = [
-        flag
-        for flag, given in (
-            ("--max-price", max_price is not None),
-            ("--currency", currency is not None),
-            ("--max-requests", max_requests is not None),
+    if noun == "versions":
+        return versions_error(options.currency, market=options.market)
+    if noun == "stats":
+        return price_error(None, options.currency)
+    if noun == "wantlist":
+        return wantlist_error(
+            refs,
+            for_sale=options.for_sale,
+            max_price=options.max_price,
+            currency=options.currency,
+            max_requests=options.max_requests,
         )
-        if given
-    ]
-    if stray and not for_sale:
-        verb = "applies" if len(stray) == 1 else "apply"
-        return (
-            f"{', '.join(stray)} only {verb} to get wantlist --for-sale, which "
-            "checks each want's Marketplace stats; get wantlist alone pages "
-            "server-side."
-        )
-    price_error = _price_error(max_price, currency)
-    if price_error:
-        return price_error
-    if max_requests is not None and max_requests < 3:  # noqa: PLR2004
-        return (
-            f"--max-requests must be 3 or more with --for-sale ({max_requests} "
-            "given): the username, a wants page and one want's stats, which a "
-            "cold cache or --fresh sends on every run."
-        )
-    return None
-
-
-# The flags of a listing page, which a view of the whole collection lacks.
-_PAGE_FLAGS = frozenset({"limit", "page", "after", "sort", "desc"})
-
-
-def _collection_error(
-    refs: tuple[str, ...],
-    *,
-    explicit: frozenset[str],
-    filters: dict[str, str],
-    folder: str | None,
-    max_requests: int | None,
-    count_by: str | None,
-    duplicates: str | None,
-    random_: int | None,
-    top: int | None,
-    full: bool,
-) -> str | None:
-    """What `get collection` cannot take: a ref, any other flag with
-    --value, two views of the whole collection (--count-by, --duplicates,
-    --random), a page flag with one, --fields or --json --full with
-    --count-by, --top without it or below 1, --random outside 1-100, --fields
-    with --json --full, an empty filter (it would match nothing) or folder
-    name, or --max-requests without a filter, --count-by or --duplicates,
-    which leaves no read to cap (`--folder` alone and an unfiltered --random
-    read server-side pages)."""
-    if refs:
-        return "get collection takes no ref: it lists your own collection."
-    others = sorted(_option_flag(name) for name in explicit - {"value"})
-    if "value" in explicit and others:
-        return (
-            f"--value takes no other get collection flag ({', '.join(others)} "
-            "given): it prints your collection's value, not a listing."
-        )
-    views = [
-        flag
-        for flag, value in (
-            ("--count-by", count_by),
-            ("--duplicates", duplicates),
-            ("--random", random_),
-        )
-        if value is not None
-    ]
-    if len(views) > 1:
-        return (
-            f"{' and '.join(views)} each replace the listing with a view of the "
-            "whole collection: give only one."
-        )
-    if count_by is None and "top" in explicit:
-        return "--top needs --count-by KEY: it keeps the N largest counts."
-    paging = sorted(_option_flag(name) for name in explicit & _PAGE_FLAGS)
-    if views and paging:
-        verb = "draws from" if views[0] == "--random" else "reads"
-        return (
-            f"{views[0]} {verb} the whole collection, so it takes no --limit, "
-            f"--page, --after, --sort or --desc ({', '.join(paging)} given)."
-        )
-    if count_by is not None and (full or "fields" in explicit):
-        flag = "--fields" if "fields" in explicit else "--full"
-        return f"--count-by prints counts, not records, so it takes no {flag}."
-    if top is not None and top < 1:
-        return f"--top must be 1 or more ({top} given)."
-    if random_ is not None and not 1 <= random_ <= MAX_LIMIT:
-        return f"--random must be between 1 and {MAX_LIMIT} ({random_} given)."
-    if full and "fields" in explicit:
-        return (
-            "--fields does not apply with --json --full: --full prints each "
-            "record's notes as Discogs sends them, by field id. Drop --full, "
-            "or --fields."
-        )
-    empty = [f"--{key}" for key, value in filters.items() if not value.strip()]
-    if empty:
-        verb = "needs a value" if len(empty) == 1 else "need values"
-        return (
-            f"{', '.join(empty)} {verb}: a filter matches a whole value, "
-            "ignoring case, with * for any run of characters."
-        )
-    if folder is not None and not folder.strip():
-        return (
-            "--folder needs a folder name, as get collection prints it (· folder Jazz)."
-        )
-    if max_requests is not None and not filters and not (count_by or duplicates):
-        return (
-            "--max-requests caps a filtered get collection scan or --random "
-            "draw (--format, --genre, --style, --year, --label, --artist or "
-            "--title) or a --count-by or --duplicates read; get collection "
-            "alone, or with --folder or --random alone, reads server-side pages "
-            "and sends one request per page."
+    if noun == "collection":
+        return collection_error(
+            refs,
+            explicit=options.explicit,
+            filters=options.collection_filters,
+            folder=options.folder,
+            max_requests=options.max_requests,
+            count_by=options.count_by,
+            duplicates=options.duplicates,
+            random_=options.random_,
+            top=options.top,
+            full=mode.full,
         )
     return None
 
@@ -1730,66 +724,15 @@ def _flag_error(
     ref in their own validator) and at least 1
     (`pagination.max_requests_error()`).
     """
-    explicit = options.explicit
-    after, max_requests, currency = (
+    noun_error = _noun_error(noun, refs, options, mode)
+    if noun_error:
+        return noun_error
+    explicit, after, max_requests = (
+        options.explicit,
         options.after,
         options.max_requests,
-        options.currency,
     )
-    if noun == "lists" and refs:
-        return (
-            "get lists takes no ref: it lists your own lists. "
-            "Open one with get list ID."
-        )
-    if noun == "inventory" and "wanted" in explicit:
-        return (
-            "get inventory takes no --wanted: to keep only the listings whose "
-            "release is on your wantlist, use --in-wantlist."
-        )
-    if noun == "inventory":
-        inventory_error = _inventory_error(
-            refs,
-            condition=options.condition,
-            sleeve=options.sleeve,
-            ships_from=options.ships_from,
-            max_price=options.max_price,
-            currency=currency,
-        )
-        if inventory_error:
-            return inventory_error
-    if noun == "versions" and currency is not None and not options.market:
-        return "--currency needs --market with get versions."
-    if noun in ("stats", "versions"):
-        price_error = _price_error(None, currency)
-        if price_error:
-            return price_error
-    if noun == "wantlist":
-        wantlist_error = _wantlist_error(
-            refs,
-            for_sale=options.for_sale,
-            max_price=options.max_price,
-            currency=currency,
-            max_requests=max_requests,
-        )
-        if wantlist_error:
-            return wantlist_error
-    if noun == "collection":
-        collection_error = _collection_error(
-            refs,
-            explicit=explicit,
-            filters=options.collection_filters,
-            folder=options.folder,
-            max_requests=max_requests,
-            count_by=options.count_by,
-            duplicates=options.duplicates,
-            random_=options.random_,
-            top=options.top,
-            full=mode.full,
-        )
-        if collection_error:
-            return collection_error
     label_refs = noun == "releases" and any(r.startswith("@l") for r in refs)
-    artist_refs = noun == "releases" and not all(r.startswith("@l") for r in refs)
     inventory_filters = (
         options.condition,
         options.sleeve,
@@ -1803,7 +746,7 @@ def _flag_error(
         )
         or (
             noun == "versions"
-            and _versions_scan(options.release_type, by_format="format_" in explicit)
+            and versions_scan(options.release_type, by_format="format_" in explicit)
         )
         or (noun == "wantlist" and options.for_sale)
         or (noun == "collection" and bool(options.collection_filters))
@@ -1828,34 +771,14 @@ def _flag_error(
             "--after continues one listing, so it takes exactly one ref "
             f"({len(refs)} given)."
         )
-    # --owned and --wanted read nothing on these nouns (each row carries the
-    # user's own counts), so only a scan or the --market lookups are left to
-    # cap.
-    capped = filtered or (noun == "versions" and options.market)
-    if max_requests is not None and noun in ("releases", "versions") and not capped:
-        if noun == "versions":
-            return (
-                "--max-requests caps a client-side filtered scan (get versions "
-                "--release-type official, or unofficial with --format) or the "
-                "--market lookups. This listing pages server-side and sends one "
-                "request per page."
-            )
-        return (
-            "--max-requests caps a client-side filtered scan (get releases "
-            "--role, or get releases @l... --year). This listing pages "
-            "server-side and sends one request per page."
-        )
-    if (
-        max_requests is not None
-        and noun == "inventory"
-        and not (filtered or options.owned)
-    ):
-        return (
-            "--max-requests caps the get inventory filter scan (--condition, "
-            "--sleeve, --ships-from, --max-price or --in-wantlist) or the --owned "
-            "collection read. get inventory alone pages server-side and sends one "
-            "request per page."
-        )
+    if max_requests is not None and noun in ("releases", "versions"):
+        uncapped = releases_cap_error(noun, scans=filtered, market=options.market)
+        if uncapped:
+            return uncapped
+    if max_requests is not None and noun == "inventory":
+        uncapped = inventory_cap_error(scans=filtered, owned=options.owned)
+        if uncapped:
+            return uncapped
     if max_requests is not None and len(refs) > 1:
         return (
             "--max-requests caps one scan, so it takes exactly one ref "
@@ -1876,11 +799,11 @@ def _flag_error(
         except ValueError as exc:
             return str(exc)
     accepted = NOUN_OPTIONS.get(noun, frozenset())
-    rejected = sorted(_option_flag(name) for name in explicit - accepted)
+    rejected = sorted(option_flag(name) for name in explicit - accepted)
     if rejected:
         verb = "does" if len(rejected) == 1 else "do"
         takes = (
-            ", ".join(sorted(_option_flag(name) for name in accepted))
+            ", ".join(sorted(option_flag(name) for name in accepted))
             if accepted
             else "only --json and --full"
         )
@@ -1896,36 +819,26 @@ def _flag_error(
     bad_cap = max_requests_error(max_requests)
     if bad_cap:
         return bad_cap
-    if "year" in explicit and artist_refs:
-        return (
-            "--year filters versions and label catalogues; for an artist "
-            "discography use --sort year (optionally --desc) and page."
-        )
+    if noun == "releases":
+        artist_year = artist_year_error(refs, explicit=explicit)
+        if artist_year:
+            return artist_year
     if options.desc and "sort" not in explicit:
         return "--desc needs --sort <key>."
     if "sort" in explicit and options.sort not in SORT_KEYS[noun]:
         keys = ", ".join(SORT_KEYS[noun])
         return f"--sort {options.sort!r} is not valid for 'get {noun}'. Keys: {keys}."
-    if label_refs and ("role" in explicit or "sort" in explicit):
-        return (
-            "Label catalogues cannot be role-filtered or sorted: the Discogs API "
-            "offers no --role or --sort for /labels/{id}/releases. Use --year "
-            "(client-side), page with --page, or search: "
-            "agent-discogs search release --label <name>."
-        )
-    # A blank value would be dropped (the SDK sends no empty parameter) or
-    # matched as typed; after the checks above, so a flag that does not apply
-    # is reported as such.
     if noun in ("releases", "versions"):
-        for flag, value, what in (
-            ("--role", options.role, "a credit role, such as Main or Remix"),
-            ("--year", options.year, "a year, such as 1999"),
-            ("--country", options.country, "a country, as Discogs names it"),
-            ("--format", options.format_, "a format, such as Vinyl or CD"),
-            ("--label", options.label, "a label name"),
-        ):
-            if value is not None and not value.strip():
-                return f"{flag} needs {what} ({value!r} given)."
+        return releases_error(
+            noun,
+            refs,
+            explicit=explicit,
+            role=options.role,
+            year=options.year,
+            country=options.country,
+            format_=options.format_,
+            label=options.label,
+        )
     return None
 
 
@@ -1947,7 +860,7 @@ def _run_one(
     entity_type, entity_id = _resolve_ref(ref, noun)
 
     if noun == "versions":
-        return _get_versions(
+        return get_versions(
             client,
             entity_type,
             entity_id,
@@ -1996,7 +909,7 @@ def _run_one(
         )
         return output, False
     if noun == "releases":
-        output = _get_releases(
+        output = get_releases(
             client,
             entity_type,
             entity_id,
@@ -2075,9 +988,9 @@ def _dispatch(
         filters = options.collection_filters
         try:
             if noun == "collection" and options.value:
-                output, failed = _get_collection_value(client, mode), False
+                output, failed = get_collection_value(client, mode), False
             elif noun == "collection" and options.count_by:
-                output = _get_collection_counts(
+                output = get_collection_counts(
                     client,
                     key=options.count_by,
                     top=options.top,
@@ -2088,7 +1001,7 @@ def _dispatch(
                 )
                 failed = False
             elif noun == "collection" and options.duplicates:
-                output = _get_collection_duplicates(
+                output = get_collection_duplicates(
                     client,
                     kind=options.duplicates,
                     filters=filters,
@@ -2099,7 +1012,7 @@ def _dispatch(
                 )
                 failed = False
             elif noun == "collection" and options.random_ is not None:
-                output = _get_collection_random(
+                output = get_collection_random(
                     client,
                     count=options.random_,
                     filters=filters,
@@ -2111,7 +1024,7 @@ def _dispatch(
                 failed = False
             elif noun == "collection":
                 output, failed = (
-                    _get_collection(
+                    get_collection(
                         client,
                         page=options.page,
                         limit=options.limit,
@@ -2132,7 +1045,7 @@ def _dispatch(
                 )
                 failed = False
             else:
-                output, failed = _get_wantlist(
+                output, failed = get_wantlist(
                     client,
                     page=options.page,
                     limit=options.limit,
@@ -2155,7 +1068,7 @@ def _dispatch(
 
     if noun == "inventory":
         try:
-            output = _get_inventory(
+            output = get_inventory(
                 client,
                 refs[0],
                 page=options.page,
@@ -2317,7 +1230,7 @@ class _GetCommand(click.Command):
     "request; filters narrow what is counted)",
 )
 # A plain string, not a click.Choice: an unknown code is then `invalid_argument`
-# (`_price_error()`), not click's usage error.
+# (`price_error()`), not click's usage error.
 @click.option(
     "--currency",
     metavar="CODE",

@@ -263,7 +263,15 @@ def serve_page(monkeypatch: pytest.MonkeyPatch) -> ServePage:
         def _fetch(*_args: object, **_kwargs: object) -> PageResult:
             return result
 
-        for module in ("commands.get", "commands.search", "pagination"):
+        for module in (
+            "commands.get",
+            "commands.get_collection",
+            "commands.get_inventory",
+            "commands.get_releases",
+            "commands.get_wantlist",
+            "commands.search",
+            "pagination",
+        ):
             monkeypatch.setattr(f"agent_discogs.{module}.fetch_page", _fetch)
 
     return _serve
