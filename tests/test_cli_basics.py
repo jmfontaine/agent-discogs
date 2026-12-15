@@ -47,11 +47,12 @@ class TestCLIBasics:
         # Aliases
         assert "aliases: find, query" in result.stdout
         assert "aliases: fetch, show" in result.stdout
-        # Search types and get nouns
-        assert "Search Types:" in result.stdout
+        # Get nouns, global flags, and where the detail lives
         assert "Get Nouns:" in result.stdout
-        # --barcode matches identifier text, runout etchings included
-        assert "TOWNHOUSE" in result.stdout
+        for flag in ("--cached", "--fresh", "--debug", "--color"):
+            assert f"\n  {flag} " in result.stdout
+        assert "agent-discogs <command> --help" in result.stdout
+        assert "agent-discogs skills get core" in result.stdout
         # Ref system explanation
         assert "@a3857 (artist)" in result.stdout
         assert "@r847868 (release)" in result.stdout
@@ -64,10 +65,7 @@ class TestCLIBasics:
     def test_no_args_shows_help(self) -> None:
         result = CliRunner().invoke(cli, [])
         assert result.exit_code == 0
-        assert "agent-discogs - token-efficient Discogs CLI" in result.stdout
-        assert "Commands:" in result.stdout
-        assert "Refs:" in result.stdout
-        assert "Examples:" in result.stdout
+        assert result.stdout == CliRunner().invoke(cli, ["--help"]).stdout
 
     def test_search_help(self) -> None:
         result = CliRunner().invoke(cli, ["search", "--help"])
