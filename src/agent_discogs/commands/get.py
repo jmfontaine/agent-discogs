@@ -1415,9 +1415,10 @@ class GetOptions:
     travels as `options` through `_flag_error()`, `_dispatch()` and
     `_run_one()`, while the noun handlers and validators keep narrow keyword
     signatures. A new flag is its click declaration, a field here (a test
-    compares the two, names and defaults), an entry in `NOUN_OPTIONS`, and the
-    validator and handler calls that use it. `format_` and `style_` avoid the
-    builtin and the `style` module this file imports."""
+    compares the two, names and defaults), an entry in `NOUN_OPTIONS` (a test
+    checks that the table names every field but `explicit` and nothing else),
+    and the validator and handler calls that use it. `format_` and `style_`
+    avoid the builtin and the `style` module this file imports."""
 
     after: str | None = None
     artist: str | None = None
