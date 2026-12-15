@@ -328,6 +328,7 @@ def fetch_filtered_page(
     keep_sends: bool = False,
     totals_only: bool = False,
     identity: Callable[[Any], Hashable | None] | None = None,
+    collect: Callable[[Any], object] | None = None,
 ) -> PageResult:
     """Fetch one page of client-side filtered results, resuming from `cursor`.
 
@@ -367,6 +368,11 @@ def fetch_filtered_page(
     A row whose identity is None is not compared. The totals stay the first
     page's.
 
+    With `collect`, each kept row is handed to it instead of kept: the
+    result's items stay empty, so a whole-list read that needs only counts or
+    ids (`--owned`, the wantlist) holds no row past the page it is on. The
+    trace still counts the rows kept.
+
     A returned cursor guarantees unscanned raw rows remain, not that they
     match `keep`.
     """
@@ -374,7 +380,7 @@ def fetch_filtered_page(
     collected: list[Any] = []
     next_cursor: str | None = None
     stop: ScanStop | None = None
-    api_calls = rows = 0
+    api_calls = rows = kept_rows = 0
     total_items: int | None = None
     total_pages: int | None = None
     seen: set[Hashable] = set()
@@ -433,8 +439,12 @@ def fetch_filtered_page(
                 break
             if not kept:
                 continue
-            collected.append(item)
-            if len(collected) == limit:  # never with no limit
+            kept_rows += 1
+            if collect is None:
+                collected.append(item)
+            else:
+                collect(item)
+            if kept_rows == limit:  # never with no limit
                 next_cursor = _advance(
                     page, api_page, idx + 1, len(result.items), last_page
                 )
@@ -456,7 +466,7 @@ def fetch_filtered_page(
         next_cursor = _cursor(page + 1 if api_calls else page, api_page, offset)
 
     reason = None if stop is None else stop.reason
-    trace.note_scan(trace.ScanNote(api_calls, rows, len(collected), reason))
+    trace.note_scan(trace.ScanNote(api_calls, rows, kept_rows, reason))
     return PageResult(
         items=collected,
         page=page,
