@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import importlib.metadata
 import json
 import re
 import shlex
@@ -287,15 +288,25 @@ def json_error(result: Result) -> dict[str, Any]:
     return document["error"]
 
 
+# The User-Agent Discogs must see on every request: the CLI's name, its
+# installed version and the project URL, written out here rather than read
+# from the client, so a test fails when the client sends anything else.
+USER_AGENT = (
+    f"agent-discogs/{importlib.metadata.version('agent-discogs')} "
+    "+https://github.com/jmfontaine/agent-discogs"
+)
+
+
 class RealSdk:
-    """What `real_sdk` sets up: the paths it sent (`sends`), the sleeps the
-    client asked for (`sleeps`), the clients `get_client()` built (`clients`),
-    and `respond`, the function that answers each request, which a test sets
-    before it sends anything."""
+    """What `real_sdk` sets up: the paths it sent (`sends`), the User-Agent of
+    each send (`user_agents`), the sleeps the client asked for (`sleeps`), the
+    clients `get_client()` built (`clients`), and `respond`, the function that
+    answers each request, which a test sets before it sends anything."""
 
     def __init__(self, cache_home: Path) -> None:
         self.cache_home = cache_home
         self.sends: list[str] = []
+        self.user_agents: list[str | None] = []
         self.sleeps: list[float] = []
         self.clients: list[Discogs] = []
         self.respond: Callable[[httpx2.Request], httpx2.Response] = _unanswered
@@ -315,6 +326,7 @@ def real_sdk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[RealSd
 
     def _transport(request: httpx2.Request) -> httpx2.Response:
         sdk.sends.append(request.url.path)
+        sdk.user_agents.append(request.headers.get("User-Agent"))
         return sdk.respond(request)
 
     build = client_module._build
