@@ -38,6 +38,18 @@ def _too_many() -> httpx2.Response:
     return httpx2.Response(429, json={}, headers={"Retry-After": "30"})
 
 
+def _not_found() -> httpx2.Response:
+    return httpx2.Response(
+        404, json={"message": "The requested resource was not found."}
+    )
+
+
+_SELLER_HINT = (
+    "Check the username on the seller's Discogs page, discogs.com/user/<username>: "
+    "search finds no sellers."
+)
+
+
 class _Seller:
     """Discogs as the token's user `me` sees it, browsing `seller`.
 
@@ -49,7 +61,8 @@ class _Seller:
     `me` wants the releases in `wanted`, then more (90000 and up) to make
     `wants` wants, and owns the releases in `owned` (one page). `throttle`
     answers with a 429: `"identity"` the username, `"inventory:N"` inventory
-    page N, `"wants:N"` wants page N.
+    page N, `"wants:N"` wants page N; `missing` answers inventory or wants
+    page N with a 404, keyed the same.
     """
 
     def __init__(
@@ -61,8 +74,9 @@ class _Seller:
         owned: tuple[int, ...] = (),
         overrides: dict[int, dict[str, Any]] | None = None,
         throttle: tuple[str, ...] = (),
+        missing: tuple[str, ...] = (),
     ) -> None:
-        self.size, self.throttle = size, throttle
+        self.size, self.throttle, self.missing = size, throttle, missing
         self.overrides = overrides or {}
         self.wanted = [*wanted, *range(90000, 90000 + wants - len(wanted))]
         self.owned = owned
@@ -120,11 +134,15 @@ class _Seller:
         if path.startswith("/users/") and path.endswith("/inventory"):
             if f"inventory:{page}" in self.throttle:
                 return _too_many()
+            if f"inventory:{page}" in self.missing:
+                return _not_found()
             rows = [self.listing(i) for i in _window(page, per, self.size)]
             return {"pagination": _pagination(page, per, self.size), "listings": rows}
         if path == _WANTS:
             if f"wants:{page}" in self.throttle:
                 return _too_many()
+            if f"wants:{page}" in self.missing:
+                return _not_found()
             ids = [self.wanted[i] for i in _window(page, per, len(self.wanted))]
             wants = [{"id": rid, "basic_information": {"id": rid}} for rid in ids]
             size = len(self.wanted)
@@ -731,6 +749,47 @@ class TestOwned:
             "· listed 2024-03-01 · owned ?"
         )
         assert "--owned" in _continuation(text)
+
+
+class TestUnknownSeller:
+    @pytest.mark.parametrize("flags", [[], ["--condition", "VG+"]])
+    def test_a_404_on_the_inventory_points_at_the_username(
+        self, monkeypatch: pytest.MonkeyPatch, flags: list[str]
+    ) -> None:
+        h = _Harness(monkeypatch, _Seller(missing=("inventory:1",)))
+        result, sent = h.run("get", "inventory", "nobody", *flags)
+        assert _paths(sent) == ["/users/nobody/inventory"]
+        assert text_error(result).splitlines()[:2] == [
+            "✗ Inventory nobody not found.",
+            f"  {_SELLER_HINT}",
+        ]
+        result, _ = h.run("--fresh", "get", "inventory", "nobody", *flags, "--json")
+        assert json_error(result) == {
+            "code": "not_found",
+            "message": "Inventory nobody not found.",
+            "hint": _SELLER_HINT,
+            "status": 404,
+        }
+
+    def test_a_404_on_a_later_scan_page_points_at_the_username(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        h = _Harness(monkeypatch, _Seller(missing=("inventory:2",)))
+        result, _ = h.run(
+            "get", "inventory", "seller", "--ships-from", "Peru", "--json"
+        )
+        assert json_error(result)["hint"] == _SELLER_HINT
+
+    def test_a_404_on_the_wantlist_does_not_blame_the_seller(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        h = _Harness(monkeypatch, _Seller(missing=("wants:1",)))
+        result, sent = h.run("get", "inventory", "seller", "--in-wantlist", "--json")
+        error = json_error(result)
+        assert _paths(sent) == ["/oauth/identity", _WANTS]
+        assert error["code"] == "not_found"
+        assert error["hint"] != _SELLER_HINT
+        assert "username" not in error["hint"]
 
 
 class TestNeedsAUser:
