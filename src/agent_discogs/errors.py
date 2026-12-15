@@ -29,6 +29,7 @@ from agent_discogs.account import (
     UserRequiredError,
 )
 from agent_discogs.client import NoCacheLocationError, auth_mode, credentials
+from agent_discogs.collection import CollectionChangedError
 from agent_discogs.json_output import dumps
 
 if TYPE_CHECKING:
@@ -423,6 +424,12 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
 
     if isinstance(exc, UserRequiredError):
         return _user_required(exc)
+    if isinstance(exc, CollectionChangedError):
+        return ErrorInfo(
+            "collection_changed",
+            str(exc),
+            "Rerun with --fresh to draw from the collection as it is now.",
+        )
 
     # UnicodeError is a ValueError too, but an encoding failure says nothing
     # about the caller's arguments.

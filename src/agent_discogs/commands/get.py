@@ -2433,7 +2433,9 @@ class _GetCommand(click.Command):
     metavar="[N]",
     help="collection: N records (1-100, default 1) drawn at random instead of "
     "the listing; reads page 1 and the pages of the picks, or with a filter "
-    "the whole collection",
+    "the whole collection. Without a filter, the draw fails with "
+    "collection_changed if a page holds fewer records than page 1's total "
+    "implies. Rerun with --fresh.",
 )
 @click.option(
     "--release-type",

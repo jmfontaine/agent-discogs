@@ -46,6 +46,7 @@ Codes:
 - `api_error`
 - `connection_error`
 - `bad_response`: Discogs answered with something the CLI cannot read: a non-JSON page, data that does not fit the expected shape, or a malformed results page; never your arguments, so retry later, with `--fresh` if the same error repeats. One kind is not worth retrying: a value written in a format the CLI does not know (an amount of `get collection --value`, or a profile with no currency code). Its message names the field, never the value, and its hint says the format is unknown and asks for a report at https://github.com/jmfontaine/agent-discogs/issues
+- `collection_changed`: an unfiltered `get collection --random` read a page holding fewer records than page 1's total puts on it, as when the collection changed after page 1 was cached; no record prints, and the hint says to rerun with `--fresh` (see [--random](commands.md#--random))
 - `invalid_argument`
 - `unexpected`: the message names the exception class
 
