@@ -13,7 +13,7 @@ agent-discogs --cached price @r352665      # serve only from the cache; never to
 agent-discogs --fresh get release @r352665 # bypass the cache; go to the API
 ```
 
-`--cached` fails with a `cache_miss` error (exit code 1) on any request the cache cannot serve, before any network I/O. With several refs, hits print normally and each miss reports inline, exactly like other per-ref failures; under `--json` the miss item carries `error.code == "cache_miss"`. Three lookups instead report a miss inline, beside the data that was read: the want rows of `get wantlist --for-sale` (exit 1), the rows of `get versions --market` (exit 1) and the master of `get release --master-year` (exit 0); all are described below.
+`--cached` fails with a `cache_miss` error (exit code 1) on any request the cache cannot serve, before any network I/O. `auth login`, whose token check must reach Discogs, refuses to run under it ([auth login under --cached](errors.md#auth-login-under---cached)). With several refs, hits print normally and each miss reports inline, exactly like other per-ref failures; under `--json` the miss item carries `error.code == "cache_miss"`. Three lookups instead report a miss inline, beside the data that was read: the want rows of `get wantlist --for-sale` (exit 1), the rows of `get versions --market` (exit 1) and the master of `get release --master-year` (exit 0); all are described below.
 
 The check is exact: it uses the real cache key at the real moment, so a command that issues several requests fails at the first one that is not cached. There is no separate "is it cached?" query because the answer depends on the whole request sequence a command issues.
 
@@ -101,7 +101,7 @@ What commands cost (network requests; listing rows are per ref):
 | `get inventory --in-wantlist` (on top of the above) | 1 for the username (shared with `--owned`), plus 1 per 100 wants, all before the first listing is read; when `--max-requests` or a 429 stops that read, no listing is scanned. An empty wantlist read whole replaces the scan with 1 inventory page, for the totals: at most 3 requests in all, whatever the seller's size |
 | `get lists` | 1 for the username (shared with `--owned` and `get wantlist`), plus 1 per page of up to 100 lists (`--limit`) |
 | `get list <id>...` | 1 per list, whatever its length (every item comes in one response) |
-| `auth login` | 1, the token check (`GET /oauth/identity` with the entered token), never cached: every run sends it. `auth logout` sends none |
+| `auth login` | 1, the token check (`GET /oauth/identity` with the entered token), never cached: every run that checks a token sends it (under `--cached` it refuses before asking). `auth logout` sends none |
 | Repeating a command | A response is served from the cache for one hour after it was stored (a hit does not renew it), so repeating a command sends only the requests whose responses are no longer cached: none when the first run completed and its responses are all still within the hour. A rerun still sends requests after a run that stopped early, at `--max-requests` or on a 429 (it sends the pages the first run did not reach, and under a cap it spends the cap on them, so it reads further), and for `get collection --random`, which draws again. `--fresh` sends everything again |
 
 A scan reads 100-row pages until the page is full or the list ends: a dense filter costs one request, and a sparse one over 2,000 results up to 20.

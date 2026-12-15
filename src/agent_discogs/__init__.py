@@ -60,7 +60,8 @@ Refs:
   refs. A search result with no ref shows 'id N [type]'.
 
 Global options (before the command):
-  --cached         Serve data lookups only from the cache (a miss: cache_miss)
+  --cached         Serve only from the cache (a miss: cache_miss);
+                   auth login, which must reach Discogs, refuses it
   --fresh          Bypass the cache for this command
   --debug          Request trace and timings on stderr
   --color WHEN     auto (default), always or never

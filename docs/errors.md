@@ -127,6 +127,20 @@ Before any request, `get inventory` rejects with `invalid_argument` (no budget f
 
 A 429 after the first page of a filter scan keeps the rows matched so far, and `--in-wantlist` stopped short by `--max-requests` or a 429 scans nothing and prints an empty capped page, exit 0 (see [get inventory](commands.md#inventory)); a `--cached` miss on the username, a wants page or an inventory page fails with `cache_miss`.
 
+## auth login under --cached
+
+`auth login` must send its token check to Discogs, so it refuses `--cached` before it asks for the token, reads stdin, sends anything or looks for the Keychain: `invalid_argument`, exit 1, on every system.
+
+```bash
+agent-discogs --cached auth login   # error
+```
+
+```
+✗ auth login must check the token with Discogs, so it cannot run under --cached. Run it without --cached.
+```
+
+`auth logout` sends nothing, so `--cached` changes nothing there.
+
 ## A global flag after the command
 
 `--cached`, `--fresh`, `--debug` and `--color` are options of `agent-discogs` itself and go before the command (`agent-discogs --fresh get collection --value`). Typed after it, click rejects them: exit 2, text on stderr (under `--json` too), and nothing is sent to Discogs. The error says where the flag goes, with the command's canonical name (`get` for `fetch` or `show`):

@@ -7,7 +7,9 @@ is not a terminal, checks it with one request (`GET /oauth/identity`, without
 the cache) and stores it only when Discogs accepts it. The token is never a
 command-line argument and never printed. `logout` removes the stored token; it
 does not revoke it at Discogs. Refusals are `ValueError`s raised before any
-request, reported by `fail()` as `invalid_argument`."""
+request, reported by `fail()` as `invalid_argument`. `login` refuses to run
+under `--cached` first of all: its check must reach Discogs, and its client
+has no cache, so the flag could not keep its promise to send nothing."""
 
 from __future__ import annotations
 
@@ -29,6 +31,14 @@ def _require_keychain(command: str) -> None:
             f"{command} uses the {keychain.NAME}, which this system does not have. "
             "Set the token in the environment instead: export DISCOGS_TOKEN=<token> "
             "(discogs.com/settings/developers)."
+        )
+
+
+def _refuse_cached() -> None:
+    if click.get_current_context().find_root().params.get("cached"):
+        raise ValueError(
+            "auth login must check the token with Discogs, so it cannot run "
+            "under --cached. Run it without --cached."
         )
 
 
@@ -92,8 +102,11 @@ def auth() -> None:
 
 @auth.command()
 def login() -> None:
-    """Ask for a Discogs token, check it and store it in the macOS Keychain."""
+    """Ask for a Discogs token, check it and store it in the macOS Keychain.
+
+    The check must reach Discogs, so it refuses to run under --cached."""
     try:
+        _refuse_cached()
         _require_keychain("auth login")
         token = _read_token()
         username = _username(token)
