@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from agent_discogs import style
-from agent_discogs.config import CACHE_TTL_LABEL, cache_dir
+from agent_discogs.config import CACHE_TTL_LABEL, UNKNOWN_CACHE_DIR, cache_dir
 
 if TYPE_CHECKING:
     import click
@@ -204,7 +204,7 @@ def _cache_line(cache_dir: Path | None) -> str:
     where = (
         f"{_tilde(cache_dir)}  {_cache_size(cache_dir)}"
         if cache_dir is not None
-        else "unknown (no home directory)"
+        else UNKNOWN_CACHE_DIR
     )
     return f"cache     {where}  ttl {CACHE_TTL_LABEL}"
 
@@ -248,13 +248,6 @@ def render_panel(
     return "\n".join(lines)
 
 
-def _resolve_cache_dir() -> Path | None:
-    try:
-        return cache_dir()
-    except RuntimeError:  # Path.home() found no home directory
-        return None
-
-
 def finish() -> None:
     """Print the footer (and the panel under --debug) to stderr and undo
     whatever `begin()` installed. The SDK logger is restored even if printing
@@ -269,7 +262,7 @@ def finish() -> None:
             elapsed_ms = (time.perf_counter() - _trace.started) * 1000
             panel = render_panel(
                 _trace,
-                cache_dir=_resolve_cache_dir(),
+                cache_dir=cache_dir(),
                 elapsed_ms=elapsed_ms,
                 color=style.enabled(sys.stderr),
             )
