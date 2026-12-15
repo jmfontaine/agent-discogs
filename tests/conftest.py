@@ -26,6 +26,8 @@ modules) and the `_Account`/`_AccountHarness` pair (`test_cli_owned.py` and
 Assert on `result.stdout` and `result.stderr`, not `result.output`, which
 mixes the two; leave stderr alone on a `--json` failure, where the budget
 footer or `--debug` panel may print (`text_error()`, `json_error()`).
+`follow_continuations()` runs a capped scan and each continuation it
+prints, checking that every one advances or says why it cannot.
 
 `_isolate_env` is autouse (the `pytester` plugin lets
 `tests/test_env_isolation.py` check it): besides the environment, it makes
