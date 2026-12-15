@@ -20,7 +20,7 @@ from agent_discogs.collection import (
     stat_copies,
     stat_wanted,
 )
-from agent_discogs.config import CACHE_TTL_LABEL
+from agent_discogs.config import CACHE_TTL_LABEL, UNKNOWN_CACHE_DIR
 from agent_discogs.inventory import GRADES, release_id, short_grade
 from agent_discogs.markup import Part, plain
 from agent_discogs.refs import make_ref
@@ -1751,9 +1751,10 @@ _AUTH_LABELS: dict[AuthMode, str] = {
 
 
 def format_status(
-    version: str, auth_mode: AuthMode, cache_dir: Path, *, stored: bool
+    version: str, auth_mode: AuthMode, cache_dir: Path | None, *, stored: bool
 ) -> str:
-    """Format status output. `stored`: the token came from the Keychain."""
+    """Format status output. `stored`: the token came from the Keychain;
+    `cache_dir` is None when it has no location."""
     auth_str = (
         f"token (authenticated, stored in the {keychain.NAME})"
         if stored
@@ -1765,7 +1766,7 @@ def format_status(
             [_label("Auth"), f" {auth_str}"],
             [
                 _label("Cache"),
-                f" {cache_dir} ",
+                f" {UNKNOWN_CACHE_DIR if cache_dir is None else cache_dir} ",
                 Span(f"({CACHE_TTL_LABEL} TTL)", "dim"),
             ],
         ]

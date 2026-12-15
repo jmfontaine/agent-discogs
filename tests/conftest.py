@@ -182,6 +182,12 @@ def fake_keychain(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeKeycha
     return FakeKeychain(root)
 
 
+def no_home() -> Path:
+    """A `Path.home` stand-in for a machine with no home directory."""
+    msg = "Could not determine home directory."
+    raise RuntimeError(msg)
+
+
 def fake(**attrs: object) -> SimpleNamespace:
     """A stand-in for an SDK model or proxy carrying only the attributes the
     code under test reads. Prefer a real model where its fields allow it."""

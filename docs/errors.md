@@ -41,11 +41,12 @@ Codes:
 - `forbidden`
 - `rate_limited`: with `retry_after` in whole seconds, rounded up, when Discogs sends a usable `Retry-After`, as seconds or an HTTP date; `0` means retry now; and `limit`/`remaining` for the current minute when Discogs reports them
 - `cache_miss`: only under `--cached`; a `get wantlist --for-sale` want whose stats are not cached carries one in its own row, with exit 1, and a `get release --master-year` whose master is not cached carries one in `master_year_error`, with the release printed and exit 0 (see [--cached](caching-and-budget.md#--cached-and---fresh))
-- `cache_error`: with `path`, the cache database; see [Cache errors](caching-and-budget.md#cache-errors)
+- `cache_error`: with `path`, the cache database, when the cache has a location; see [Cache errors](caching-and-budget.md#cache-errors)
 - `keychain_error`: the macOS Keychain could not read, store or remove the token of `auth login`; see [Keychain errors](#keychain-errors)
 - `api_error`
 - `connection_error`
 - `bad_response`: Discogs answered with something the CLI cannot read: a non-JSON page, data that does not fit the expected shape, or a malformed results page; never your arguments, so retry later, with `--fresh` if the same error repeats. One kind is not worth retrying: a value written in a format the CLI does not know (an amount of `get collection --value`, or a profile with no currency code). Its message names the field, never the value, and its hint says the format is unknown and asks for a report at https://github.com/jmfontaine/agent-discogs/issues
+- `collection_changed`: an unfiltered `get collection --random` read a page holding fewer records than page 1's total puts on it, as when the collection changed after page 1 was cached; no record prints, and the hint says to rerun with `--fresh` (see [--random](commands.md#--random))
 - `invalid_argument`
 - `unexpected`: the message names the exception class
 
@@ -126,6 +127,20 @@ Before any request, with `invalid_argument` (no budget footer): `--currency` wit
 Before any request, `get inventory` rejects with `invalid_argument` (no budget footer): `--wanted` (`get inventory takes no --wanted: to keep only the listings whose release is on your wantlist, use --in-wantlist.`); anything but exactly one username (`get inventory takes exactly one username (2 given).`; none at all is a usage error, exit 2) or a blank one; a `--condition` or `--sleeve` that is not a Discogs grade (`--condition must be a Discogs grade: M, NM, VG+, VG, G+, G, F or P, or its full name such as 'Very Good Plus (VG+)' (any case; 'mint-' given).`); a blank `--ships-from`; an unknown `--currency` code; `--max-price` without `--currency` and `--currency` without `--max-price` (`get inventory` only; on `get wantlist` the currency stands alone); a negative or non-finite `--max-price` (a value that is not a number at all, such as `abc`, is click's usage error: exit 2, text on stderr); an unknown `--sort` key (keys: listed, price, item, artist, label, catno) or `--desc` without `--sort`; a flag of another noun (`--for-sale`, `--role`, ...); a flag used without what it needs (`--after` without a filter, `--max-requests` without a filter or `--owned`: `get inventory` alone pages server-side), or `--page` with a filter (use the `Continue scan:` / `Next page:` command), see [Flags per noun](commands.md#flags-per-noun). A username starting with `-` goes after `--` (`get inventory -- -name`). See [get inventory](commands.md#inventory).
 
 A 429 after the first page of a filter scan keeps the rows matched so far, and `--in-wantlist` stopped short by `--max-requests` or a 429 scans nothing and prints an empty capped page, exit 0 (see [get inventory](commands.md#inventory)); a `--cached` miss on the username, a wants page or an inventory page fails with `cache_miss`.
+
+## auth login under --cached
+
+`auth login` must send its token check to Discogs, so it refuses `--cached` before it asks for the token, reads stdin, sends anything or looks for the Keychain: `invalid_argument`, exit 1, on every system.
+
+```bash
+agent-discogs --cached auth login   # error
+```
+
+```
+✗ auth login must check the token with Discogs, so it cannot run under --cached. Run it without --cached.
+```
+
+`auth logout` sends nothing, so `--cached` changes nothing there.
 
 ## A global flag after the command
 

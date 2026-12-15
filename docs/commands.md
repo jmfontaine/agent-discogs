@@ -389,7 +389,7 @@ Collection: me random 3 (3 of 250 records)
 ```
 
 - **The draw.** N distinct records, one per copy as in the listing (a release owned twice has twice the chance), drawn uniformly and printed in collection order, as `get collection` rows. When fewer than N records qualify, all of them print (`(10 of 10 records)`). Nothing is stored between runs, so a rerun draws again; there is no seed.
-- **Unfiltered**, it reads only the pages it needs: the username, the folder list (not under `--json --full`), page 1 at 100 records (which gives the total), then each other page that holds a pick, once, in ascending order, so the count depends on how many pages the picks fall on (in [What commands cost](caching-and-budget.md#what-commands-cost)). These are the pages `--owned` and the filtered scans read, so a draw after them costs only the folder list. A 429 on any page fails the command with `rate_limited` and prints nothing: a draw from part of the collection would not be uniform. Under `--cached`, a page the draw needs and the cache lacks fails with `cache_miss`.
+- **Unfiltered**, it reads only the pages it needs: the username, the folder list (not under `--json --full`), page 1 at 100 records (which gives the total), then each other page that holds a pick, once, in ascending order, so the count depends on how many pages the picks fall on (in [What commands cost](caching-and-budget.md#what-commands-cost)). These are the pages `--owned` and the filtered scans read, so a draw after them costs only the folder list. A 429 on any page fails the command with `rate_limited` and prints nothing: a draw from part of the collection would not be uniform. Under `--cached`, a page the draw needs and the cache lacks fails with `cache_miss`. A page holding fewer records than page 1's total puts on it (the collection shrank after page 1 was cached, say) fails with `collection_changed` and prints no record, since a draw from the new size would mix two collections: `The collection changed during the draw: page 1 counted 250 records, but page 3 holds 0 of the 50 it should.`, with the hint to rerun with `--fresh`.
 - **Filtered** (`--format`, `--genre`, `--style`, `--year`, `--label`, `--artist`, `--title`): the matches are known only after the whole collection is read, so it reads it all, at the cost of [`--duplicates`](#--duplicates) (see [What commands cost](caching-and-budget.md#what-commands-cost)), and draws from the records kept: `Collection: me style=Techno random 2 (2 of 12 matching records)`, or `(0 of 0 matching records)` and no row when nothing matches.
 - **`--max-requests N`** is accepted with a filter only: an unfiltered draw has nothing to cap ([where it is accepted](caching-and-budget.md#capping-requests-with---max-requests)). It counts the username and the folder list first. A scan it stops, or a 429 after the first page, draws from the records kept so far, and the header says so: `(1 of 4 matching records; scan stopped at --max-requests 3 after 100 records)`. A cap spent before the first page draws nothing: `(--max-requests 2 ran out before the scan started)`. A 429 on the username, the folder list or the fields list is the usual `rate_limited` error.
 - **`--folder NAME`** draws from that folder only, reading the folder list to resolve the name (also under `--json --full`) and then the folder's own pages; alone it is the unfiltered draw. **`--fields`** adds each row's notes and custom fields, read from the fields list after the folder list.
@@ -667,7 +667,7 @@ agent-discogs auth logout   # Token removed from the macOS Keychain.
 Logged in as vinyl_fan: token stored in the macOS Keychain.
 ```
 
-A token Discogs rejects, a failed request (a 429, a connection error) or a refused Keychain write stores nothing and exits 1. When the shell exports `DISCOGS_*` credentials, a last line says so: `Note: this shell's DISCOGS_* variables (token) are used instead of the stored token; unset them to use it.`
+A token Discogs rejects, a failed request (a 429, a connection error) or a refused Keychain write stores nothing and exits 1. Under `--cached`, `auth login` fails with `invalid_argument` before it asks for anything, since the check must reach Discogs ([auth login under --cached](errors.md#auth-login-under---cached)); `auth logout` accepts it. When the shell exports `DISCOGS_*` credentials, a last line says so: `Note: this shell's DISCOGS_* variables (token) are used instead of the stored token; unset them to use it.`
 
 Every later command uses the stored token only when no `DISCOGS_*` variable selects credentials: the environment always wins.
 
@@ -677,7 +677,7 @@ What the Keychain protects: the token is encrypted at rest and is in no shell pr
 
 ## status
 
-Show version, authentication mode, and cache location. The `Auth:` line names the credentials requests will carry: `token (authenticated)`, `oauth (authenticated)`, `consumer (authenticated app, not a user: no price suggestions)`, or `none (no credentials: Discogs rejects every request)`. With no `DISCOGS_*` credentials and a token stored by [`auth login`](#auth), it reads `token (authenticated, stored in the macOS Keychain)`; if the Keychain cannot be read (a locked keychain), `status` exits 1 with `keychain_error`. It makes no API call and never opens or creates the cache.
+Show version, authentication mode, and cache location. The `Auth:` line names the credentials requests will carry: `token (authenticated)`, `oauth (authenticated)`, `consumer (authenticated app, not a user: no price suggestions)`, or `none (no credentials: Discogs rejects every request)`. With no `DISCOGS_*` credentials and a token stored by [`auth login`](#auth), it reads `token (authenticated, stored in the macOS Keychain)`; if the Keychain cannot be read (a locked keychain), `status` exits 1 with `keychain_error`. It makes no API call and never opens or creates the cache. When the cache has no location (no home directory, and `XDG_CACHE_HOME` is not an absolute path), the `Cache:` line reads `unknown (no home directory)` (see [Cache errors](caching-and-budget.md#cache-errors)).
 
 ```bash
 agent-discogs status
@@ -692,9 +692,9 @@ agent-discogs cache clear          # Cache cleared.
 agent-discogs cache clear --json   # {"cleared":true}
 ```
 
-`cache clear` reports success only when the purge succeeded. If the cache cannot be opened, or the purge fails (the database is locked by another process, read-only, or damaged), it exits 1 with a `cache_error` (the JSON envelope on stdout under `--json`) and leaves the database exactly as it was.
+`cache clear` reports success only when the purge succeeded. If the cache cannot be opened or has no location (even under `--fresh`), or the purge fails (the database is locked by another process, read-only, or damaged), it exits 1 with a `cache_error` (the JSON envelope on stdout under `--json`) and leaves the database exactly as it was.
 
-The hint says whether to retry, fix permissions, or delete the file by hand; the CLI never deletes it.
+The hint says whether to retry, fix permissions, delete the file by hand, or set `XDG_CACHE_HOME` to an absolute path; the CLI never deletes the file.
 
 ## skills
 

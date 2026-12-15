@@ -477,25 +477,47 @@ def draw(population: int, count: int) -> list[int]:
     return sorted(random.sample(range(population), min(count, population)))
 
 
+class CollectionChangedError(Exception):
+    """A page of an unfiltered `--random` draw holds fewer records than page
+    1's total puts on it, as when the folder shrank after page 1 was cached.
+    Never a `ValueError`: it is not the caller's input. `errors.classify()`
+    maps it to `collection_changed`."""
+
+    def __init__(self, total: int, page: int, held: int, expected: int) -> None:
+        super().__init__(
+            f"The collection changed during the draw: page 1 counted {total} "
+            f"records, but page {page} holds {held} of the {expected} it should."
+        )
+
+
+def _full_page(items: list[Any], page: int, total: int) -> list[Any]:
+    """`items`, page `page` of a folder of `total` records, unless it holds
+    fewer than that total puts on it."""
+    expected = min(MAX_LIMIT, total - (page - 1) * MAX_LIMIT)
+    if len(items) < expected:
+        raise CollectionChangedError(total, page, len(items), expected)
+    return items
+
+
 def sample_records(listing: Listing, count: int) -> tuple[int, list[Any]]:
     """`count` records drawn from a folder's whole `listing`, unfiltered,
     and the folder's size: page 1 (100 records, unsorted) for the size, then
     each other page that holds a pick, once, in ascending order. A 429 on
     any page propagates: a draw from part of the folder would not be
-    uniform."""
+    uniform. A page short of what page 1's total puts on it raises
+    `CollectionChangedError`: dropping its picks would return fewer records
+    than the draw picked, and redrawing from a new size would mix two
+    collections."""
     first = fetch_page(listing, page=1, per_page=MAX_LIMIT)
     total = first.total_items or 0
-    pages = {1: first.items}
+    pages = {1: _full_page(first.items, 1, total)}
     picked: list[Any] = []
     for position in draw(total, count):
         page, row = divmod(position, MAX_LIMIT)
         if page + 1 not in pages:
-            pages[page + 1] = fetch_page(
-                listing, page=page + 1, per_page=MAX_LIMIT
-            ).items
-        # A page cached before the folder shrank can hold fewer records than
-        # page 1's total promised: a pick past its end is dropped.
-        picked.extend(pages[page + 1][row : row + 1])
+            items = fetch_page(listing, page=page + 1, per_page=MAX_LIMIT).items
+            pages[page + 1] = _full_page(items, page + 1, total)
+        picked.append(pages[page + 1][row])
     return total, picked
 
 

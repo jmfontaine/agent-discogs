@@ -18,7 +18,7 @@ from discogs_sdk import (
 from discogs_sdk.models import Artist, Label, LabelRelease
 
 from agent_discogs import cli
-from agent_discogs.commands.get import GetOptions
+from agent_discogs.commands.get import NOUN_SPECIFIC_OPTIONS, GetOptions
 from agent_discogs.commands.get import get as get_command
 from agent_discogs.pagination import PageResult
 from tests.conftest import (
@@ -1226,6 +1226,14 @@ class TestGetOptions:
     def test_fields_match_the_click_options(self) -> None:
         options = {f.name for f in dataclasses.fields(GetOptions)} - {"explicit"}
         assert options == {p.name for p in get_command.params} - self._LOOSE
+
+    def test_fields_match_the_per_noun_table(self) -> None:
+        # `_explicit_options()` sees only the names `NOUN_OPTIONS` lists, so a
+        # flag missing from it would skip the check that the noun accepts it.
+        # `--json` and `--full` are no fields, so this also keeps them out of
+        # the table.
+        options = {f.name for f in dataclasses.fields(GetOptions)} - {"explicit"}
+        assert options == NOUN_SPECIFIC_OPTIONS
 
     def test_defaults_match_the_click_options(self) -> None:
         # The value click hands the callback for an option not given: its
