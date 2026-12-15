@@ -28,6 +28,7 @@ REMOVE = "remove the stored token"
 _SECURITY = "/usr/bin/security"  # tests point this at a fake program
 # The login keychain, by the name `security` resolves in ~/Library/Keychains
 # (login.keychain-db), so no call needs `security login-keychain` first.
+# tests/test_keychain_macos.py points this at a disposable keychain.
 _KEYCHAIN = "login.keychain"
 _NOT_FOUND = 44  # errSecItemNotFound (-25300) as an exit status
 # A locked keychain can open a password dialog that an unattended agent never
