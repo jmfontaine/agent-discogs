@@ -12,7 +12,7 @@ import pytest
 from click.testing import CliRunner, Result
 
 from agent_discogs import cli
-from tests.conftest import _FakeAPI, json_error, text_error
+from tests.conftest import _FakeAPI, follow_continuations, json_error, text_error
 
 _INVENTORY = "/users/seller/inventory"
 _WANTS = "/users/me/wants"
@@ -548,6 +548,86 @@ class TestInWantlist:
         again, sent = h.run(*_continuation(text), "--json")
         assert _paths(sent) == [_WANTS, _INVENTORY]
         assert _listings(again) == [5005]
+
+    @pytest.mark.parametrize("wants", [100, 0])
+    def test_a_fresh_wantlist_read_that_spends_the_cap_says_to_raise_it(
+        self, monkeypatch: pytest.MonkeyPatch, wants: int
+    ) -> None:
+        """Under --fresh the username and the whole wantlist are read again on
+        every run: when they spend the cap, the continuation would spend it on
+        them again, so the header says to raise it or drop --fresh."""
+        h = _Harness(monkeypatch, _Seller(wants=wants))
+        argv = ["get", "inventory", "seller", "--in-wantlist", "--max-requests", "2"]
+        fresh, sent = h.run("--fresh", *argv)
+        assert _paths(sent) == ["/oauth/identity", _WANTS]
+        lines = fresh.stdout.splitlines()
+        assert lines[0] == (
+            "Inventory: seller in wantlist (--max-requests 2 ran out before the "
+            "scan started; --fresh reads the username and the whole wantlist "
+            "again on every run, so continue with a higher --max-requests, or "
+            "without --fresh, which caches them for the runs after)"
+        )
+        assert not lines[2].startswith("Wantlist:")
+        continuation = _continuation(fresh)
+        assert continuation == ["--fresh", *argv, "--after", "1:0"]
+        again, sent = h.run(*continuation)
+        assert _paths(sent) == ["/oauth/identity", _WANTS]
+        assert again.stdout == fresh.stdout
+
+        # A higher cap reaches the inventory.
+        higher, sent = h.run("--fresh", *argv[:-1], "3")
+        assert _paths(sent) == ["/oauth/identity", _WANTS, _INVENTORY]
+        assert "--fresh" not in higher.stdout.splitlines()[0]
+
+        # Without --fresh the header keeps its note-free form, and the rerun
+        # reads the inventory, its username and wantlist now cached.
+        h = _Harness(monkeypatch, _Seller(wants=wants))  # a cold cache
+        plain, sent = h.run(*argv)
+        assert _paths(sent) == ["/oauth/identity", _WANTS]
+        assert plain.stdout.splitlines()[0] == (
+            "Inventory: seller in wantlist "
+            "(--max-requests 2 ran out before the scan started)"
+        )
+        _, sent = h.run(*_continuation(plain))
+        assert sent
+        assert set(_paths(sent)) == {_INVENTORY}
+
+    def test_a_fresh_wantlist_read_that_stops_short_keeps_its_note(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        h = _Harness(monkeypatch, _Seller(wants=150))
+        argv = ["get", "inventory", "seller", "--in-wantlist", "--max-requests", "2"]
+        fresh, _ = h.run("--fresh", *argv)
+        lines = fresh.stdout.splitlines()
+        assert lines[0] == (
+            "Inventory: seller in wantlist "
+            "(--max-requests 2 ran out before the scan started)"
+        )
+        assert lines[2].endswith(
+            "--fresh reads it again on every run, so continue with a higher "
+            "--max-requests."
+        )
+
+    @pytest.mark.parametrize("fresh", [False, True])
+    @pytest.mark.parametrize("wants", [0, 100, 150, 250])
+    @pytest.mark.parametrize("cap", ["2", "3", "4"])
+    def test_every_continuation_advances_or_says_why_not(
+        self, monkeypatch: pytest.MonkeyPatch, fresh: bool, wants: int, cap: str
+    ) -> None:
+        wanted = (105, 205, 305, 399)[: min(wants, 4)]
+        h = _Harness(monkeypatch, _Seller(wants=wants, wanted=wanted))
+        argv = ["get", "inventory", "seller", "--in-wantlist", "--condition", "NM"]
+        argv += ["--limit", "2", "--max-requests", cap]
+        outcome = follow_continuations(
+            lambda args: h.run(*args),
+            ["--fresh", *argv] if fresh else argv,
+            listing=_INVENTORY,
+        )
+        # Without --fresh the cache carries every run further; under it, a
+        # cap the username and the wantlist spend whole can never reach the
+        # inventory (1 + 1 per 100 wants).
+        spent = 1 + -(-wants // 100) if wants else 2
+        assert outcome == ("stuck" if fresh and int(cap) <= spent else "finished")
 
     def test_a_rate_limited_wantlist_read_scans_nothing(
         self, monkeypatch: pytest.MonkeyPatch
