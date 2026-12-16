@@ -82,6 +82,13 @@ class TestScanStopDocument:
                 {"stop_reason": "rate_limited", "retry_after": 0},
             ),
             (ScanStop("rate_limited"), {"stop_reason": "rate_limited"}),
+            (
+                ScanStop("listing_changed"),
+                {
+                    "stop_reason": "listing_changed",
+                    "hint": "The list changed between pages; rerun with --fresh.",
+                },
+            ),
         ],
     )
     def test_document(self, stop: ScanStop, document: dict[str, object]) -> None:
@@ -450,6 +457,118 @@ class TestFetchFilteredPage:
         else:
             assert result.stop == ScanStop("max_requests", max_requests=1)
             assert result.next_cursor == "1:0"
+
+
+class _Pages:
+    """A fake SDK listing method whose page N holds the row ids `pages[N]`
+    under the total `totals[N]` (the number of ids of all pages by default):
+    a list that changed between pages, as cached pages of two moments show
+    it. `calls` lists the pages fetched."""
+
+    def __init__(
+        self, pages: list[list[int]], totals: dict[int, int] | None = None
+    ) -> None:
+        self.pages, self.totals = pages, totals or {}
+        self.calls: list[int] = []
+
+    def __call__(self, *, page: int, per_page: int) -> SimpleNamespace:
+        def fetch() -> SdkPageResult[_FakeModel]:
+            self.calls.append(page)
+            total = self.totals.get(page, sum(map(len, self.pages)))
+            return SdkPageResult(
+                items=[_FakeModel(id=i, name=f"row{i}") for i in self.pages[page - 1]],
+                page=page,
+                per_page=per_page,
+                total_items=total,
+                total_pages=-(-total // per_page),
+                urls={},
+            )
+
+        return SimpleNamespace(fetch=fetch)
+
+
+def _whole(listing: Any, *, max_requests: int | None = None) -> PageResult:
+    return fetch_filtered_page(
+        listing,
+        limit=None,
+        keep=keep_all,
+        max_requests=max_requests,
+        identity=lambda row: row.id,
+    )
+
+
+_CHANGED = ScanStop("listing_changed")
+
+
+class TestWholeListChecks:
+    """A whole-list read with `identity` stops with `listing_changed`, the
+    distinct rows read kept, when its pages cannot be one list."""
+
+    def test_stable_pages_read_whole(self) -> None:
+        listing = _Pages([list(range(100)), list(range(100, 150))])
+        result = _whole(listing)
+        assert [row.id for row in result.items] == list(range(150))
+        assert (result.stop, result.total_items, result.next_cursor) == (
+            None,
+            150,
+            None,
+        )
+
+    def test_a_changed_total_stops_the_read(self) -> None:
+        listing = _Pages(
+            [list(range(100)), list(range(100, 200)), list(range(200, 240))],
+            totals={1: 250, 2: 240, 3: 240},
+        )
+        result = _whole(listing)
+        assert listing.calls == [1, 2]
+        assert [row.id for row in result.items] == list(range(200))
+        assert result.stop == _CHANGED
+        # The first page's total, and no cursor: only --fresh reads it anew.
+        assert (result.total_items, result.next_cursor) == (250, None)
+
+    def test_a_repeated_row_is_dropped_and_stops_the_read(self) -> None:
+        """Row 99 moved onto page 2, which then repeats it, totals unchanged."""
+        listing = _Pages(
+            [list(range(100)), [99, *range(100, 199)], list(range(199, 250))],
+            totals={1: 250, 2: 250, 3: 250},
+        )
+        result = _whole(listing)
+        assert listing.calls == [1, 2]
+        assert [row.id for row in result.items] == list(range(199))
+        assert result.stop == _CHANGED
+
+    def test_a_short_last_page_stops_the_read(self) -> None:
+        listing = _Pages(
+            [list(range(100)), list(range(100, 149))], totals={1: 150, 2: 150}
+        )
+        result = _whole(listing)
+        assert len(result.items) == 149
+        assert result.stop == _CHANGED
+
+    def test_rows_without_an_identity_are_not_compared(self) -> None:
+        listing: Any = _PagedListing(150)
+        result = fetch_filtered_page(
+            listing, limit=None, keep=keep_all, identity=lambda _row: None
+        )
+        assert len(result.items) == 150
+        assert result.stop is None
+
+    def test_a_cap_is_no_change(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        listing = _Pages([list(range(100)), list(range(100, 150))])
+        monkeypatch.setattr(trace, "sends", lambda: len(listing.calls))
+        result = _whole(listing, max_requests=1)
+        assert len(result.items) == 100
+        assert result.stop == ScanStop("max_requests", max_requests=1)
+
+    def test_records_the_stop_in_the_scan_note(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        notes: list[trace.ScanNote] = []
+        monkeypatch.setattr(trace, "note_scan", notes.append)
+        _whole(_Pages([list(range(100)), [0, 1]], totals={1: 102, 2: 102}))
+        assert notes == [
+            trace.ScanNote(api_calls=2, rows=102, kept=100, stop="listing_changed")
+        ]
 
 
 class TestDropRepeats:

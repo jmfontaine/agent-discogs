@@ -702,6 +702,42 @@ class TestInWantlist:
         spent = 1 + -(-wants // 100) if wants else 2
         assert outcome == ("stuck" if fresh and int(cap) <= spent else "finished")
 
+    def test_a_wantlist_that_changed_between_pages_scans_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Page 2 repeats the last want of page 1, the totals unchanged: the
+        wantlist read is incomplete, so no inventory page is read."""
+        repeated = (*range(80000, 80100), 80099)
+        h = _Harness(monkeypatch, _Seller(wanted=repeated))
+        argv = ["get", "inventory", "seller", "--in-wantlist"]
+        result, sent = h.run(*argv, "--json")
+        assert _paths(sent) == ["/oauth/identity", _WANTS, _WANTS]
+        document = _document(result)
+        assert document["results"] == []
+        assert document["pagination"]["stop_reason"] == "listing_changed"
+        # Continuing would replay the same cached pages: only --fresh helps.
+        assert document["pagination"]["next_cursor"] is None
+        assert document["wantlist"] == {
+            "complete": False,
+            "wants_read": 149,
+            "total_wants": 150,
+            "stop_reason": "listing_changed",
+            "hint": "The list changed between pages; rerun with --fresh.",
+        }
+        text, sent = h.run(*argv)
+        assert sent == []
+        lines = text.stdout.splitlines()
+        assert lines[0] == (
+            "Inventory: seller in wantlist (a list read before the scan changed "
+            "between pages; rerun with --fresh)"
+        )
+        assert lines[2] == (
+            "Wantlist: the read stopped: the list changed between pages (149 of "
+            "150 wants read), so no listing was scanned: a listing is kept only "
+            "against the whole wantlist. Rerun with --fresh to read every page anew."
+        )
+        assert "Continue scan:" not in text.stdout
+
     def test_a_rate_limited_wantlist_read_scans_nothing(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

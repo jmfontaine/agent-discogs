@@ -117,6 +117,11 @@ class Wants:
         return False if self.stop is None else None
 
 
+def _wanted_release(want: Any) -> int | None:
+    """The release a want is: a release is wanted at most once."""
+    return want.id
+
+
 def _unread(stop: ScanStop) -> Wants:
     return Wants(frozenset(), None, stop, 0)
 
@@ -126,13 +131,19 @@ def read_wantlist(client: Discogs, *, max_requests: int | None) -> Wants:
 
     `max_requests` caps the sends of the whole command, as for every scan. A
     429 keeps the wants read so far, none if it answers the username or the
-    first page; either way the read is incomplete, and nothing may be judged
-    absent from it.
+    first page; pages that cannot be one wantlist (a changed total, a release
+    wanted twice, a count short of the total) stop it with
+    `listing_changed`. Either way the read is incomplete, and nothing may be
+    judged absent from it.
     """
     try:
         user = account.user(client)
         result = fetch_filtered_page(
-            user.wantlist.list, limit=None, keep=keep_all, max_requests=max_requests
+            user.wantlist.list,
+            limit=None,
+            keep=keep_all,
+            max_requests=max_requests,
+            identity=_wanted_release,
         )
     except RateLimitError as exc:
         return _unread(rate_limited_stop(exc))

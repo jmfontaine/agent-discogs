@@ -86,6 +86,8 @@ Entry point: `src/agent_discogs/__init__.py`. Defines a `click.Group` with `Alia
 
 A continuation cursor is `<display_page>:<row>`, an absolute row independent of the scan's page size (`pagination.parse_cursor()`). Besides the cursor, a continuation repeats the caller's own arguments (`pagination.next_page_cmd()`). `formatting._page_counts()` explains the `header_resent` note under `--fresh`, and the `wantlist_resent` note of `get inventory --in-wantlist --fresh`, whose wantlist read spent the cap and would be read again by the continuation.
 
+`identity=` makes a whole-list read (`collection.read_whole()`, `inventory.read_wantlist()`) check that its pages are one list, stopping with `listing_changed` (its `ScanStop.document()` carries a `hint`); no other scan is checked.
+
 `keep_sends=True` serves `get wantlist --for-sale`, whose `keep` sends a request per want; its cap and 429 rules are in the `fetch_filtered_page()` docstring. `--max-requests` below 3 is rejected with `--for-sale`; `get_wantlist.wantlist_error()` says why.
 
 ### Ref System
