@@ -136,6 +136,7 @@ def read_wantlist(client: Discogs, *, max_requests: int | None) -> Wants:
     `listing_changed`. Either way the read is incomplete, and nothing may be
     judged absent from it.
     """
+    ids: set[int] = set()
     try:
         user = account.user(client)
         result = fetch_filtered_page(
@@ -144,15 +145,12 @@ def read_wantlist(client: Discogs, *, max_requests: int | None) -> Wants:
             keep=keep_all,
             max_requests=max_requests,
             identity=_wanted_release,
+            collect=lambda want: ids.add(want.id),
         )
     except RateLimitError as exc:
         return _unread(rate_limited_stop(exc))
-    return Wants(
-        frozenset(want.id for want in result.items),
-        result.total_items,
-        result.stop,
-        len(result.items),
-    )
+    # A repeated want is dropped before `collect`, so each id counts once.
+    return Wants(frozenset(ids), result.total_items, result.stop, len(ids))
 
 
 def wants_of(

@@ -774,6 +774,24 @@ class TestWantedRows:
         result, _ = h.run("search", "master", "x", "--wanted", "--json")
         assert "get versions @m... --wanted" in json_error(result)["message"]
 
+    @pytest.mark.parametrize(
+        ("cap", "wants_row"),
+        [
+            ((), "3 API calls, 250 rows fetched, 250 kept, not capped"),
+            (("--max-requests", "7"), "2 API calls, 200 rows fetched, 200 kept"),
+        ],
+    )
+    def test_the_debug_panel_counts_the_rows_each_read_kept(
+        self, monkeypatch: pytest.MonkeyPatch, cap: tuple[str, ...], wants_row: str
+    ) -> None:
+        """Neither read keeps its rows, yet each still counts them as kept."""
+        h = _AccountHarness(monkeypatch, _Account())
+        result, _ = h.run("--debug", *_SEARCH, "--owned", "--wanted", *cap)
+        scans = [line for line in result.stderr.splitlines() if line.startswith("scan")]
+        assert len(scans) == 2
+        assert scans[0].endswith("3 API calls, 250 rows fetched, 250 kept, not capped")
+        assert wants_row in scans[1]
+
 
 class TestNeedsAUser:
     @pytest.mark.parametrize("mode", ["none", "consumer"])
