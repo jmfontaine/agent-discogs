@@ -46,6 +46,15 @@ GRADES: dict[str, str] = {
 _RANKS = {name: rank for rank, name in enumerate(GRADES)}
 
 
+class UnknownSellerError(Exception):
+    """A 404 from a seller's inventory endpoint, which Discogs sends for a
+    username it does not know. Raised from the `NotFoundError` only around
+    the inventory reads, so a 404 from another request of the same command
+    (the username, the wantlist, the collection) keeps its own error.
+    `errors.classify()` maps it to `not_found` with a hint about the
+    username."""
+
+
 def grade(text: str) -> str | None:
     """The grade `text` names, by its short code or its full name in any
     case, as the name Discogs sends; None when it names none."""
