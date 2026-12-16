@@ -992,15 +992,18 @@ def listing_grades(listing: Any) -> str | None:
 
 def _listing_row(listing: Any, ownership: Ownership | None) -> list[Part]:
     """A listing: its release (`listing N` when Discogs sent no release id),
-    grades, price, origin and listing day, then the `--owned` mark."""
+    grades, price, origin and listing day, its status unless For Sale (only
+    its seller sees other listings), then the `--owned` mark."""
     release = listing.release
     rid = release_id(listing)
     posted = listing.posted
+    status = listing.status
     words = [
         listing_grades(listing),
         _price(listing.price),
         listing.ships_from and f"ships from {listing.ships_from}",
         posted and f"listed {posted.date().isoformat()}",
+        status if status != "For Sale" else None,
     ]
     tail: list[list[Part]] = [[f"· {word}"] for word in words if word]
     if ownership is not None:

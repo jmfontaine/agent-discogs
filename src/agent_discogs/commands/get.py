@@ -1438,7 +1438,8 @@ def get(
     NOUN is the entity type: artist, credits, identifiers (alias: ids), label,
     list, master, owned, price, release, releases, stats, tracklist, versions;
     inventory, a seller's listings, which takes one Discogs username as REF
-    (as discogs.com/user/<username> shows it; search finds no sellers);
+    (as discogs.com/user/<username> shows it; search finds no sellers) and
+    marks a listing not For Sale, which only its seller sees, with its status;
     or collection, lists and wantlist, your own collection, lists and
     wantlist, which take no REF.
     REF is a typed ref (@r123, @a456) or raw Discogs ID; a list is a raw ID
