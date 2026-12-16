@@ -31,7 +31,7 @@ That includes client-side scans: under `--cached` a scan reads cached pages unti
 
 `get inventory` with a filter reads the seller's inventory through the same cache, and `--in-wantlist` reads your wantlist through it first: under `--cached`, the username, a wants page or an inventory page the cache does not hold fails the whole command with `cache_miss` and nothing is sent, as for any other scan. After an empty wantlist read whole, only the first inventory page the scan would read is needed. `get inventory` alone sends no username request, so under `--cached` it fails only when its own page is not cached.
 
-`--fresh` stores nothing, so under it a text `get releases` scan, or a text `get versions --release-type official` (or `unofficial` with `--format`) scan, spends one request on the header every run, so pass `--max-requests 2` or more there: with `--max-requests 1` it returns the empty capped page, and its header says to continue with a higher `--max-requests`, since the same cap would spend itself on the header again.
+`--fresh` stores nothing, so under it a text `get releases` scan, or a text `get versions --release-type official` (or `unofficial` with `--format`) scan, spends one request on the header every run, so pass `--max-requests 2` or more there: with `--max-requests 1` it returns the empty capped page, and its header says to continue with a higher `--max-requests`, since the same cap would spend itself on the header again. `get inventory --in-wantlist` likewise reads the username and the whole wantlist again on every run under `--fresh`: when they spend the cap, its header says to continue with a higher `--max-requests` or without `--fresh` (see [--in-wantlist](commands.md#--in-wantlist)).
 
 `--fresh` fetches every request from the API and does **not** store the response, so a later run without `--fresh` can still be served the older cached entry until its 1-hour TTL expires.
 
@@ -42,6 +42,16 @@ Marketplace stats read by `get wantlist --for-sale`, `get stats` and `get versio
 The `Next page:` / `Continue scan:` command printed under a list repeats `--cached` or `--fresh` (and `--max-requests`, `--owned`, `--wanted`, for `get versions` `--market` and `--currency`, for `get collection` and `get inventory` `--limit`, their filters, `--sort` and `--desc`, plus `--fields` for the collection, `--in-wantlist` for the inventory, and for `get lists` and `get wantlist` `--limit`, plus `--for-sale`, `--max-price`, `--currency` for the wantlist), so the next page is read under the same cache policy, cap and filter as the first.
 
 A list read by `get list` is cached for an hour like everything else, so an item added to the list or a comment changed within the last hour may not show; `--fresh` re-reads it.
+
+## Lists that change between pages
+
+Each page is cached on its own, so a read of a whole list can join pages cached at different moments, and a list changed between them could lose records or show one twice. The reads of a whole collection (the `--owned` read, `get owned @m...`, `--count-by`, `--duplicates` and a filtered `--random`) and of a whole wantlist (`--wanted` on `search`, `--in-wantlist`) check their pages, and stop as soon as they cannot be one list:
+
+- a page's total differs from the first page's;
+- a copy (a collection record's `instance_id`) or a wanted release appears twice: it is counted once, while two copies of one release still count as two;
+- the read reaches the end with another number of records or wants than the total.
+
+The command then answers from what it read, exit 0, as for a read the cap stopped: rows it did not reach read `owned ?` or `wanted ?`, counts are of the distinct records read (one since removed can still be among them, from a page cached before), and `--in-wantlist` scans no listing and prints no `Continue scan:`, since continuing would replay the same cached pages. The text says `the list changed between pages` and to rerun with `--fresh`; in JSON the read's object has `complete: false`, `stop_reason: "listing_changed"` and `hint: "The list changed between pages; rerun with --fresh."`, and the `--debug` scan row ends `stopped: the list changed between pages`. Nothing is retried on its own: `--fresh` reads every page anew in one run, so the pages agree unless the list changes during it. It bypasses the cache without replacing what it holds, so a later run without `--fresh` reads the same cached pages and may report the change again until they expire, within the hour; `cache clear` ends that sooner, but empties the whole cache, not just this list. A change that leaves the pages consistent goes unnoticed, and the other listings, read a page at a time, are not checked.
 
 ## Cache errors
 

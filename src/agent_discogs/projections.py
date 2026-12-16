@@ -14,7 +14,8 @@ the text:
 - `rating` on `get wantlist` rows (0, unrated, dropped);
 - `description` and `added` on `get lists` rows;
 - `listing` on every `get inventory` row (the text names a listing only for
-  a row with no release id);
+  a row with no release id), and its `status`, `For Sale` included (the
+  text shows only another status);
 - the tracklist and price documents carry `ref`, `title` and the body, not
   the header's artists and year;
 - `get collection` rows carry release data the text row lacks: `artists`,
@@ -601,7 +602,7 @@ def project_duplicate(
 def project_listing(listing: Any) -> dict[str, Any]:
     """A `get inventory` row: the listing's own id (`listing`), the release
     it is a copy of, the grades as short codes, the price with its currency,
-    and `listed`, its RFC 3339 timestamp."""
+    `listed`, its RFC 3339 timestamp, and its `status` (`For Sale` included)."""
     rid = release_id(listing)
     price = listing.price
     return drop_empty(
@@ -616,6 +617,7 @@ def project_listing(listing: Any) -> dict[str, Any]:
             "currency": getattr(price, "currency", None),
             "ships_from": listing.ships_from,
             "listed": _timestamp(listing.posted),
+            "status": listing.status,
             "url": _url(listing),
         }
     )

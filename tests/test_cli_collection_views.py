@@ -420,6 +420,42 @@ class TestCountBy:
             "limited, retry in 30s, after 100 records)"
         )
 
+    def test_a_collection_that_changed_between_pages(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Page 1 cached at 250 records, page 2 read at 240: the counts hold
+        what was read, flagged incomplete, and --fresh reads it whole."""
+        collection = _Collection()
+        h = _Harness(monkeypatch, collection)
+        h.run("get", "collection", "--limit", "100")  # caches page 1 alone
+        collection.size = 240
+        argv = ["get", "collection", "--count-by", "style"]
+        result, sent = h.run(*argv, "--json")
+        assert _pages(sent) == [2]  # page 3 is never read
+        document = _document(result)
+        assert _counts(result) == [("House", 192), ("Techno", 8)]
+        assert document["collection"] == {
+            "complete": False,
+            "records_read": 200,
+            "total_records": 250,
+            "stop_reason": "listing_changed",
+            "hint": "The list changed between pages; rerun with --fresh.",
+        }
+
+        text, _ = h.run("--debug", *argv)
+        assert text.stdout.splitlines()[0] == (
+            "Collection: me by style (200 of 250 records; scan stopped: the list "
+            "changed between pages, after 200 records; rerun with --fresh)"
+        )
+        assert "rows fetched, 200 kept, stopped: the list changed" in text.stderr
+
+        fresh, _ = h.run("--fresh", *argv, "--json")
+        assert _document(fresh)["collection"] == {
+            "complete": True,
+            "records_read": 240,
+            "total_records": 240,
+        }
+
     @pytest.mark.parametrize("throttle", ["identity", "page:1"])
     def test_a_429_before_any_record_fails(
         self, monkeypatch: pytest.MonkeyPatch, throttle: str
@@ -650,6 +686,47 @@ class TestDuplicates:
             "scan stopped at --max-requests 3 after 100 records)\n\n"
             f"{_PARTIAL}\n"
         )
+
+    def test_a_copy_read_twice_is_one_copy(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Record 99 moved down a place, so page 2 repeats it with the totals
+        unchanged: it is no duplicate, while release 7's two copies, records
+        3 and 120, still are two."""
+        moved = _Collection(odd={100: _Collection.record(99)})
+        h = _Harness(monkeypatch, moved)
+        argv = ["get", "collection", "--duplicates", "release"]
+        result, sent = h.run(*argv, "--json")
+        assert _pages(sent) == [1, 2]
+        assert _groups(result) == [("@r7", 2)]
+        collection = _document(result)["collection"]
+        assert (collection["records_read"], collection["stop_reason"]) == (
+            199,
+            "listing_changed",
+        )
+        text, _ = h.run(*argv)
+        assert text.stdout.splitlines()[0].endswith(
+            "scan stopped: the list changed between pages, after 199 records; "
+            "rerun with --fresh)"
+        )
+
+    def test_a_short_last_page_is_a_change(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class _Short(_Collection):
+            """Page 3 holds one record fewer than the totals count."""
+
+            def _page(self, folder: int, page: int, per: int) -> object:
+                body: Any = super()._page(folder, page, per)
+                if page == 3:
+                    body["releases"] = body["releases"][:-1]
+                return body
+
+        h = _Harness(monkeypatch, _Short())
+        result, _ = h.run("get", "collection", "--duplicates", "release", "--json")
+        collection = _document(result)["collection"]
+        assert collection["records_read"] == 249
+        assert collection["stop_reason"] == "listing_changed"
 
     @pytest.mark.parametrize(
         ("cap", "paths"),

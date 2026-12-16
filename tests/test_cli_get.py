@@ -718,7 +718,9 @@ class TestGetCommand:
             )
         )
         self._monkeypatch.setattr("agent_discogs.pagination.fetch_page", _boom)
-        self._monkeypatch.setattr("agent_discogs.commands.get.fetch_page", _boom)
+        self._monkeypatch.setattr(
+            "agent_discogs.commands.get_releases.fetch_page", _boom
+        )
 
     def test_get_releases_role_rejects_page_before_io(self) -> None:
         self._set_exploding_client()
@@ -756,7 +758,9 @@ class TestGetCommand:
             listing(page=page, per_page=per_page)
             return PageResult(items=[], page=1, total_items=0, total_pages=1)
 
-        self._monkeypatch.setattr("agent_discogs.commands.get.fetch_page", _fetch)
+        self._monkeypatch.setattr(
+            "agent_discogs.commands.get_releases.fetch_page", _fetch
+        )
         self._monkeypatch.setattr("agent_discogs.pagination.fetch_page", _fetch)
 
     def test_get_releases_for_a_label(self) -> None:
@@ -775,7 +779,9 @@ class TestGetCommand:
             listing(page=page, per_page=per_page)
             return PageResult(items=[rel], page=1, total_items=2718, total_pages=544)
 
-        self._monkeypatch.setattr("agent_discogs.commands.get.fetch_page", _fetch)
+        self._monkeypatch.setattr(
+            "agent_discogs.commands.get_releases.fetch_page", _fetch
+        )
         result = CliRunner().invoke(cli, ["get", "releases", "@l647"])
         assert result.exit_code == 0
         assert label.releases.list.calls == [{"page": 1, "per_page": 5}]
