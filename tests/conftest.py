@@ -26,6 +26,8 @@ modules) and the `_Account`/`_AccountHarness` pair (`test_cli_owned.py` and
 Assert on `result.stdout` and `result.stderr`, not `result.output`, which
 mixes the two; leave stderr alone on a `--json` failure, where the budget
 footer or `--debug` panel may print (`text_error()`, `json_error()`).
+`follow_continuations()` runs a capped scan and each continuation it
+prints, checking that every one advances or says why it cannot.
 
 `_isolate_env` is autouse (the `pytester` plugin lets
 `tests/test_env_isolation.py` check it): besides the environment, it makes
@@ -39,6 +41,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import importlib.metadata
 import json
 import re
 import shlex
@@ -263,10 +266,67 @@ def serve_page(monkeypatch: pytest.MonkeyPatch) -> ServePage:
         def _fetch(*_args: object, **_kwargs: object) -> PageResult:
             return result
 
-        for module in ("commands.get", "commands.search", "pagination"):
+        for module in (
+            "commands.get",
+            "commands.get_collection",
+            "commands.get_inventory",
+            "commands.get_releases",
+            "commands.get_wantlist",
+            "commands.search",
+            "pagination",
+        ):
             monkeypatch.setattr(f"agent_discogs.{module}.fetch_page", _fetch)
 
     return _serve
+
+
+Run = Callable[[list[str]], tuple[Result, list[Any]]]
+
+
+def _row(argv: list[str]) -> int:
+    """The absolute row a scan command starts at: its `--after` cursor's
+    row, or 0 without one."""
+    if "--after" not in argv:
+        return 0
+    return int(argv[argv.index("--after") + 1].split(":")[1])
+
+
+def follow_continuations(
+    run: Run, argv: list[str], *, listing: str, runs: int = 40
+) -> str:
+    """Run the capped scan `argv`, then each `Continue scan:` or `Next page:`
+    command it prints, as an agent would, with the stable input `run` (which
+    returns the result and the requests sent) answers from; a continuation
+    repeats the global flags, such as `--fresh`. The cursor's absolute row
+    never moves back, and moves on from every run that read a page of the scanned
+    `listing` (a request path). A run that read none and left the cursor
+    where it was must say to continue with a higher --max-requests when
+    repeating it cannot advance: under `--fresh`, which resends every
+    request, or when it sent nothing an earlier run had not. Returns
+    "finished" once a run prints no continuation, or "stuck" for such a run."""
+    sent_before: set[str] = set()
+    for _ in range(runs):
+        result, sent = run(argv)
+        assert result.exit_code == 0, result.output
+        footer = [
+            line
+            for line in result.stdout.splitlines()
+            if line.startswith(("Continue scan:", "Next page:"))
+        ]
+        if not footer:
+            return "finished"
+        following = shlex.split(footer[0].split(":", 1)[1])[1:]
+        sends = {repr(send) for send in sent}
+        moved = _row(following) - _row(argv)
+        assert moved >= 0, (argv, following)
+        if not moved:
+            assert not any(listing in send for send in sends), (argv, sent)
+            if "--fresh" in argv or sends <= sent_before:
+                assert "higher --max-requests" in result.stdout, result.stdout
+                return "stuck"
+        sent_before |= sends
+        argv = following
+    raise AssertionError(f"no end after {runs} runs: {argv}")
 
 
 def text_error(result: Result) -> str:
@@ -287,15 +347,25 @@ def json_error(result: Result) -> dict[str, Any]:
     return document["error"]
 
 
+# The User-Agent Discogs must see on every request: the CLI's name, its
+# installed version and the project URL, written out here rather than read
+# from the client, so a test fails when the client sends anything else.
+USER_AGENT = (
+    f"agent-discogs/{importlib.metadata.version('agent-discogs')} "
+    "+https://github.com/jmfontaine/agent-discogs"
+)
+
+
 class RealSdk:
-    """What `real_sdk` sets up: the paths it sent (`sends`), the sleeps the
-    client asked for (`sleeps`), the clients `get_client()` built (`clients`),
-    and `respond`, the function that answers each request, which a test sets
-    before it sends anything."""
+    """What `real_sdk` sets up: the paths it sent (`sends`), the User-Agent of
+    each send (`user_agents`), the sleeps the client asked for (`sleeps`), the
+    clients `get_client()` built (`clients`), and `respond`, the function that
+    answers each request, which a test sets before it sends anything."""
 
     def __init__(self, cache_home: Path) -> None:
         self.cache_home = cache_home
         self.sends: list[str] = []
+        self.user_agents: list[str | None] = []
         self.sleeps: list[float] = []
         self.clients: list[Discogs] = []
         self.respond: Callable[[httpx2.Request], httpx2.Response] = _unanswered
@@ -315,6 +385,7 @@ def real_sdk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[RealSd
 
     def _transport(request: httpx2.Request) -> httpx2.Response:
         sdk.sends.append(request.url.path)
+        sdk.user_agents.append(request.headers.get("User-Agent"))
         return sdk.respond(request)
 
     build = client_module._build

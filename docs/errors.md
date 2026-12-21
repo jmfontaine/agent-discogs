@@ -71,6 +71,17 @@ Under `--json` this is the usual envelope, without `status`, since no HTTP respo
 
 `get inventory` needs no user: Discogs shows anyone a seller's For Sale listings, so it reads with any credentials, a consumer key/secret included. Only `--in-wantlist` and `--owned` need one.
 
+## A seller Discogs does not know
+
+`get inventory` with a username Discogs does not know fails with `not_found`, and the hint points at the username rather than suggesting a search, which finds no sellers:
+
+```
+✗ Inventory nobody not found.
+  Check the username on the seller's Discogs page, discogs.com/user/<username>: search finds no sellers.
+```
+
+Only a 404 from the seller's inventory pages gives this hint. A 404 from another request of the same command, such as the `--in-wantlist` read of your wantlist, keeps the usual `not_found` hint.
+
 ## Keychain errors
 
 A token stored by [`auth login`](commands.md#auth) lives in the macOS login Keychain. When the Keychain cannot read, store or remove it (a locked keychain, a refused write), the command exits 1 with `keychain_error`, as text or the `--json` envelope:

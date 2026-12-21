@@ -46,6 +46,15 @@ GRADES: dict[str, str] = {
 _RANKS = {name: rank for rank, name in enumerate(GRADES)}
 
 
+class UnknownSellerError(Exception):
+    """A 404 from a seller's inventory endpoint, which Discogs sends for a
+    username it does not know. Raised from the `NotFoundError` only around
+    the inventory reads, so a 404 from another request of the same command
+    (the username, the wantlist, the collection) keeps its own error.
+    `errors.classify()` maps it to `not_found` with a hint about the
+    username."""
+
+
 def grade(text: str) -> str | None:
     """The grade `text` names, by its short code or its full name in any
     case, as the name Discogs sends; None when it names none."""
@@ -108,6 +117,11 @@ class Wants:
         return False if self.stop is None else None
 
 
+def _wanted_release(want: Any) -> int | None:
+    """The release a want is: a release is wanted at most once."""
+    return want.id
+
+
 def _unread(stop: ScanStop) -> Wants:
     return Wants(frozenset(), None, stop, 0)
 
@@ -117,22 +131,26 @@ def read_wantlist(client: Discogs, *, max_requests: int | None) -> Wants:
 
     `max_requests` caps the sends of the whole command, as for every scan. A
     429 keeps the wants read so far, none if it answers the username or the
-    first page; either way the read is incomplete, and nothing may be judged
-    absent from it.
+    first page; pages that cannot be one wantlist (a changed total, a release
+    wanted twice, a count short of the total) stop it with
+    `listing_changed`. Either way the read is incomplete, and nothing may be
+    judged absent from it.
     """
+    ids: set[int] = set()
     try:
         user = account.user(client)
         result = fetch_filtered_page(
-            user.wantlist.list, limit=None, keep=keep_all, max_requests=max_requests
+            user.wantlist.list,
+            limit=None,
+            keep=keep_all,
+            max_requests=max_requests,
+            identity=_wanted_release,
+            collect=lambda want: ids.add(want.id),
         )
     except RateLimitError as exc:
         return _unread(rate_limited_stop(exc))
-    return Wants(
-        frozenset(want.id for want in result.items),
-        result.total_items,
-        result.stop,
-        len(result.items),
-    )
+    # A repeated want is dropped before `collect`, so each id counts once.
+    return Wants(frozenset(ids), result.total_items, result.stop, len(ids))
 
 
 def wants_of(

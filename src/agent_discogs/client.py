@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from dataclasses import dataclass, field
+from importlib.metadata import version
 from typing import Literal
 
 import click
@@ -21,6 +22,8 @@ _PENDING_SCOPE = "agent_discogs.pending_cache_scope"
 _CLIENT = "agent_discogs.client"
 _CREDENTIALS = "agent_discogs.credentials"
 _MANAGES_CACHE = "agent_discogs.manages_cache"
+
+_PROJECT_URL = "https://github.com/jmfontaine/agent-discogs"
 
 
 class NoCacheLocationError(CacheError):
@@ -118,7 +121,20 @@ def token_client(token: str) -> Discogs:
     ctx = click.get_current_context(silent=True)
     if ctx is not None:
         ctx.meta[_CREDENTIALS] = Credentials("token")
-    return Discogs(token=token, max_retries=0, on_request=trace.record)
+    return Discogs(
+        token=token,
+        max_retries=0,
+        user_agent=_user_agent(),
+        on_request=trace.record,
+    )
+
+
+def _user_agent() -> str:
+    """The User-Agent of every request both clients send. Discogs asks each
+    application to name itself, so it can reach the developer before it
+    blocks a client that misbehaves; the SDK's default names only the SDK.
+    The SDK keys its cache without it, so changing it keeps cached entries."""
+    return f"agent-discogs/{version('agent-discogs')} +{_PROJECT_URL}"
 
 
 def _build() -> Discogs:
@@ -144,6 +160,7 @@ def _build() -> Discogs:
         cache_dir=location,
         cache_ttl=CACHE_TTL,
         max_retries=0,
+        user_agent=_user_agent(),
         on_request=trace.record,
     )
 
@@ -155,7 +172,7 @@ def get_client() -> Discogs:
     The client lives in `ctx.meta`, so the next invocation in the same process
     builds its own from its own environment; `close_client()` closes it. Needs
     a click context: outside one, click raises `RuntimeError`. Neither step
-    touches the disk: the SDK opens its SQLite cache at the first request that
+    opens the cache: the SDK opens its SQLite cache at the first request that
     needs it, so a cache it cannot open raises `CacheError` inside the
     command's error boundary, and a `--fresh` read never opens it.
     """

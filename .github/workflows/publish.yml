@@ -11,10 +11,39 @@ jobs:
   checks:
     uses: ./.github/workflows/checks.yml
 
+  # This workflow runs for any `v*` tag, however it was made, and a version on
+  # PyPI can never be replaced: upload nothing unless the built version is a
+  # plain X.Y.Z, the tag names it, and the tagged commit is on main.
+  release-check:
+    name: Release check
+    runs-on: ubuntu-26.04
+    needs: [checks]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history, origin/main included, so the check can tell
+          # whether the tagged commit is on main.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          cache-suffix: ${{ github.job }}
+      - name: Download distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - name: Check the tag against the built version
+        # GITHUB_REF_NAME is the tag, GITHUB_SHA the commit it points to.
+        run: uv run --no-project python scripts/check_release.py dist "$GITHUB_REF_NAME" "$GITHUB_SHA"
+
   publish:
     name: Publish
     runs-on: ubuntu-26.04
-    needs: [checks]
+    needs: [checks, release-check]
     environment: pypi
     permissions:
       contents: read

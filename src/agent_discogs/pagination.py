@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import shlex
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
@@ -52,22 +52,30 @@ def sort_params(sort: str | None, desc: bool) -> dict[str, str]:
 class ScanStop:
     """Why a client-side scan returned before filling its page or reaching the
     end of the listing: the command's `--max-requests` budget ran out
-    (`max_requests` is that budget), or Discogs answered 429 after the scan
+    (`max_requests` is that budget), Discogs answered 429 after the scan
     had read at least one page (`retry_after`, in whole seconds rounded up,
-    when Discogs said)."""
+    when Discogs said), or a whole-list read found pages that cannot be one
+    list (`listing_changed`: the list changed between them, as cached pages
+    of two moments show it)."""
 
-    reason: Literal["max_requests", "rate_limited"]
+    reason: Literal["max_requests", "rate_limited", "listing_changed"]
     max_requests: int | None = None
     retry_after: int | None = None
 
     def document(self) -> dict[str, Any]:
         """The one JSON form of a stop, merged into whatever document reports
         it: `stop_reason`, then `retry_after` unless Discogs sent none (`0`,
-        "retry now", is kept). `max_requests` is for the text notes only."""
+        "retry now", is kept), or for `listing_changed` a `hint` to read
+        every page anew. `max_requests` is for the text notes only."""
         doc: dict[str, Any] = {"stop_reason": self.reason}
         if self.retry_after is not None:
             doc["retry_after"] = self.retry_after
+        if self.reason == "listing_changed":
+            doc["hint"] = LISTING_CHANGED_HINT
         return doc
+
+
+LISTING_CHANGED_HINT = "The list changed between pages; rerun with --fresh."
 
 
 @dataclass
@@ -140,7 +148,9 @@ def _cursor(page: int, api_page: int, offset: int) -> str:
 def unscanned(cursor: str | None, stop: ScanStop) -> PageResult:
     """The page of a filtered scan that never started, because a read its
     filter needs first stopped short (`stop`): empty, with no totals, and
-    continuing from `cursor`, where it was asked to start."""
+    continuing from `cursor`, where it was asked to start. A read that found
+    its list changing between pages (`listing_changed`) gets no cursor:
+    continuing would replay the same cached pages, so only `--fresh` helps."""
     page, api_page, offset = parse_cursor(cursor)
     return PageResult(
         items=[],
@@ -149,7 +159,9 @@ def unscanned(cursor: str | None, stop: ScanStop) -> PageResult:
         total_pages=None,
         filtered=True,
         stop=stop,
-        next_cursor=_cursor(page, api_page, offset),
+        next_cursor=None
+        if stop.reason == "listing_changed"
+        else _cursor(page, api_page, offset),
     )
 
 
@@ -315,6 +327,8 @@ def fetch_filtered_page(
     max_requests: int | None = None,
     keep_sends: bool = False,
     totals_only: bool = False,
+    identity: Callable[[Any], Hashable | None] | None = None,
+    collect: Callable[[Any], object] | None = None,
 ) -> PageResult:
     """Fetch one page of client-side filtered results, resuming from `cursor`.
 
@@ -345,6 +359,20 @@ def fetch_filtered_page(
     after the same cap check, for its totals, no row is kept, and the scan
     ends complete, with no cursor.
 
+    With `identity`, a whole-list read (`limit` None, from the start) checks
+    that its pages are one list: a page whose total differs from the first
+    page's, a row whose identity an earlier row had (dropped, so it never
+    counts twice), or a read that reached the end with another number of
+    distinct rows than the total stops it with `listing_changed` once that
+    page is read, and no cursor, since only `--fresh` reads the pages anew.
+    A row whose identity is None is not compared. The totals stay the first
+    page's.
+
+    With `collect`, each kept row is handed to it instead of kept: the
+    result's items stay empty, so a whole-list read that needs only counts or
+    ids (`--owned`, the wantlist) holds no row past the page it is on. The
+    trace still counts the rows kept.
+
     A returned cursor guarantees unscanned raw rows remain, not that they
     match `keep`.
     """
@@ -352,9 +380,12 @@ def fetch_filtered_page(
     collected: list[Any] = []
     next_cursor: str | None = None
     stop: ScanStop | None = None
-    api_calls = rows = 0
+    api_calls = rows = kept_rows = 0
     total_items: int | None = None
     total_pages: int | None = None
+    seen: set[Hashable] = set()
+    distinct = 0
+    changed = False
 
     # A `keep` that sends needs one send left after the page, or the page
     # would be read and none of its rows checked.
@@ -372,14 +403,25 @@ def fetch_filtered_page(
             break
         api_calls += 1
         rows += len(result.items)
-        # fetch_page always reports both totals.
-        total_items, last_page = result.total_items, result.total_pages or 0
-        total_pages = last_page
+        if identity is not None and api_calls > 1:
+            changed = result.total_items != total_items
+        else:
+            # fetch_page always reports both totals.
+            total_items, last_page = result.total_items, result.total_pages or 0
+            total_pages = last_page
         if totals_only:
             break
 
         for idx in range(offset, len(result.items)):
             item = result.items[idx]
+            if identity is not None:
+                key = identity(item)
+                if key is not None:
+                    if key in seen:
+                        changed = True
+                        continue
+                    seen.add(key)
+                distinct += 1
             kept = False
             if (
                 keep_sends
@@ -397,25 +439,34 @@ def fetch_filtered_page(
                 break
             if not kept:
                 continue
-            collected.append(item)
-            if len(collected) == limit:  # never with no limit
+            kept_rows += 1
+            if collect is None:
+                collected.append(item)
+            else:
+                collect(item)
+            if kept_rows == limit:  # never with no limit
                 next_cursor = _advance(
                     page, api_page, idx + 1, len(result.items), last_page
                 )
                 break
 
+        if changed:
+            stop = ScanStop("listing_changed")
+            break
         if stop is not None or next_cursor or api_page >= last_page:
             break
         api_page, offset = api_page + 1, 0
 
-    if stop is not None:
+    if identity is not None and stop is None and distinct != total_items:
+        stop = ScanStop("listing_changed")
+    if stop is not None and stop.reason != "listing_changed":
         # `api_page` and `offset` name the first row not scanned yet, and the
         # loop only went on because that row exists. A scan that read nothing
         # continues on the same page number, from where it was asked to start.
         next_cursor = _cursor(page + 1 if api_calls else page, api_page, offset)
 
     reason = None if stop is None else stop.reason
-    trace.note_scan(trace.ScanNote(api_calls, rows, len(collected), reason))
+    trace.note_scan(trace.ScanNote(api_calls, rows, kept_rows, reason))
     return PageResult(
         items=collected,
         page=page,

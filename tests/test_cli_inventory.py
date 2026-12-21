@@ -12,7 +12,7 @@ import pytest
 from click.testing import CliRunner, Result
 
 from agent_discogs import cli
-from tests.conftest import _FakeAPI, json_error, text_error
+from tests.conftest import _FakeAPI, follow_continuations, json_error, text_error
 
 _INVENTORY = "/users/seller/inventory"
 _WANTS = "/users/me/wants"
@@ -32,10 +32,23 @@ _SLEEVES = [*_CONDITIONS, "Generic", "Not Graded", "No Cover"]
 _COUNTRIES = ["Germany", "France", "United States"]
 _GRADES = {"M", "NM", "VG+", "VG", "G+", "G", "F", "P"}
 _VG_PLUS_OR_BETTER = {"M", "NM", "VG+"}
+_ABSENT = object()  # an `overrides` value: Discogs did not send the field
 
 
 def _too_many() -> httpx2.Response:
     return httpx2.Response(429, json={}, headers={"Retry-After": "30"})
+
+
+def _not_found() -> httpx2.Response:
+    return httpx2.Response(
+        404, json={"message": "The requested resource was not found."}
+    )
+
+
+_SELLER_HINT = (
+    "Check the username on the seller's Discogs page, discogs.com/user/<username>: "
+    "search finds no sellers."
+)
 
 
 class _Seller:
@@ -44,12 +57,14 @@ class _Seller:
     `seller` lists `size` listings. Listing `i` (0-based) has the listing id
     `5000 + i` and is a copy of release `100 + i`, graded `_CONDITIONS[i % 8]`
     with a `_SLEEVES[i % 11]` sleeve, priced EUR `30 + i % 20`, shipping from
-    `_COUNTRIES[i % 3]`; `overrides` replaces fields of some listings.
+    `_COUNTRIES[i % 3]`; `overrides` replaces fields of some listings
+    (`_ABSENT` drops one).
 
     `me` wants the releases in `wanted`, then more (90000 and up) to make
     `wants` wants, and owns the releases in `owned` (one page). `throttle`
     answers with a 429: `"identity"` the username, `"inventory:N"` inventory
-    page N, `"wants:N"` wants page N.
+    page N, `"wants:N"` wants page N; `missing` answers inventory or wants
+    page N with a 404, keyed the same.
     """
 
     def __init__(
@@ -61,8 +76,9 @@ class _Seller:
         owned: tuple[int, ...] = (),
         overrides: dict[int, dict[str, Any]] | None = None,
         throttle: tuple[str, ...] = (),
+        missing: tuple[str, ...] = (),
     ) -> None:
-        self.size, self.throttle = size, throttle
+        self.size, self.throttle, self.missing = size, throttle, missing
         self.overrides = overrides or {}
         self.wanted = [*wanted, *range(90000, 90000 + wants - len(wanted))]
         self.owned = owned
@@ -108,7 +124,7 @@ class _Seller:
             },
         }
         listing.update(self.overrides.get(i, {}))
-        return listing
+        return {key: value for key, value in listing.items() if value is not _ABSENT}
 
     def __call__(self, path: str, params: dict[str, str]) -> object:
         if path == "/oauth/identity":
@@ -120,11 +136,15 @@ class _Seller:
         if path.startswith("/users/") and path.endswith("/inventory"):
             if f"inventory:{page}" in self.throttle:
                 return _too_many()
+            if f"inventory:{page}" in self.missing:
+                return _not_found()
             rows = [self.listing(i) for i in _window(page, per, self.size)]
             return {"pagination": _pagination(page, per, self.size), "listings": rows}
         if path == _WANTS:
             if f"wants:{page}" in self.throttle:
                 return _too_many()
+            if f"wants:{page}" in self.missing:
+                return _not_found()
             ids = [self.wanted[i] for i in _window(page, per, len(self.wanted))]
             wants = [{"id": rid, "basic_information": {"id": rid}} for rid in ids]
             size = len(self.wanted)
@@ -208,6 +228,7 @@ class TestInventory:
             "currency": "EUR",
             "ships_from": "United States",
             "listed": "2024-03-01T23:20:17-07:00",
+            "status": "For Sale",
             "url": "https://www.discogs.com/sell/item/5002",
         }
 
@@ -226,7 +247,12 @@ class TestInventory:
     def test_a_row_leaves_out_what_discogs_did_not_send(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        bare = {"release": {"id": 7}, "sleeve_condition": None, "posted": None}
+        bare = {
+            "release": {"id": 7},
+            "sleeve_condition": None,
+            "posted": None,
+            "status": None,
+        }
         nameless = {"release": {"title": "Only Title"}}
         seller = _Seller(5, overrides={0: bare, 1: nameless})
         h = _Harness(monkeypatch, seller)
@@ -287,6 +313,71 @@ class TestInventory:
         assert _continuation(result) == [
             *("get", "inventory", "--page", "2", "--", "-seller")
         ]
+
+
+# Listings 0-4 as their seller may see them; 1 is For Sale.
+_STATUSES: dict[int, dict[str, Any]] = {
+    0: {"status": "Draft"},
+    2: {"status": _ABSENT},
+    3: {"status": ""},
+    4: {"status": "Expired"},
+}
+
+
+class TestStatus:
+    """A listing Discogs shows as not for sale (only the seller sees those)
+    says so; a For Sale one, or one with no status, reads as before."""
+
+    def test_text_marks_a_listing_not_for_sale(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        h = _Harness(monkeypatch, _Seller(5, overrides=_STATUSES))
+        result, sent = h.run("get", "inventory", "seller")
+        assert result.exit_code == 0, result.output
+        assert sent == [(_INVENTORY, {"page": "1", "per_page": "5"})]
+
+        def row(i: int, grades: str, country: str, status: str = "") -> str:
+            return (
+                f'@r10{i} "Artist - Album {i}" · LP, Album · {grades} '
+                f"· EUR 3{i}.00 · ships from {country} · listed 2024-03-01{status}"
+            )
+
+        assert result.stdout.splitlines()[2:7] == [
+            row(0, "M/M", "Germany", " · Draft"),
+            row(1, "NM/NM", "France"),
+            row(2, "VG+/VG+", "United States"),
+            row(3, "VG/VG", "Germany"),
+            row(4, "G+/G+", "France", " · Expired"),
+        ]
+
+    def test_json_rows_carry_the_status_sent(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        h = _Harness(monkeypatch, _Seller(5, overrides=_STATUSES))
+        result, sent = h.run("get", "inventory", "seller", "--json")
+        assert sent == [(_INVENTORY, {"page": "1", "per_page": "5"})]
+        rows = _document(result)["results"]
+        assert [row["listing"] for row in rows] == [5000, 5001, 5002, 5003, 5004]
+        assert [row.get("status") for row in rows] == [
+            "Draft",
+            "For Sale",
+            None,
+            None,
+            "Expired",
+        ]
+        assert "status" not in rows[2]
+        assert "status" not in rows[3]
+
+    def test_a_status_cannot_add_a_line(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        seller = _Seller(1, overrides={0: {"status": "Draft\x1b[2J\nInjected"}})
+        h = _Harness(monkeypatch, seller)
+        result, _ = h.run("get", "inventory", "seller")
+        assert result.exit_code == 0, result.output
+        assert "\x1b" not in result.stdout
+        assert not any(
+            line.startswith("Injected") for line in result.stdout.splitlines()
+        )
+        assert "· Draft" in result.stdout.splitlines()[2]
 
 
 class TestFilters:
@@ -531,6 +622,122 @@ class TestInWantlist:
         assert _paths(sent) == [_WANTS, _INVENTORY]
         assert _listings(again) == [5005]
 
+    @pytest.mark.parametrize("wants", [100, 0])
+    def test_a_fresh_wantlist_read_that_spends_the_cap_says_to_raise_it(
+        self, monkeypatch: pytest.MonkeyPatch, wants: int
+    ) -> None:
+        """Under --fresh the username and the whole wantlist are read again on
+        every run: when they spend the cap, the continuation would spend it on
+        them again, so the header says to raise it or drop --fresh."""
+        h = _Harness(monkeypatch, _Seller(wants=wants))
+        argv = ["get", "inventory", "seller", "--in-wantlist", "--max-requests", "2"]
+        fresh, sent = h.run("--fresh", *argv)
+        assert _paths(sent) == ["/oauth/identity", _WANTS]
+        lines = fresh.stdout.splitlines()
+        assert lines[0] == (
+            "Inventory: seller in wantlist (--max-requests 2 ran out before the "
+            "scan started; --fresh reads the username and the whole wantlist "
+            "again on every run, so continue with a higher --max-requests, or "
+            "without --fresh, which caches them for the runs after)"
+        )
+        assert not lines[2].startswith("Wantlist:")
+        continuation = _continuation(fresh)
+        assert continuation == ["--fresh", *argv, "--after", "1:0"]
+        again, sent = h.run(*continuation)
+        assert _paths(sent) == ["/oauth/identity", _WANTS]
+        assert again.stdout == fresh.stdout
+
+        # A higher cap reaches the inventory.
+        higher, sent = h.run("--fresh", *argv[:-1], "3")
+        assert _paths(sent) == ["/oauth/identity", _WANTS, _INVENTORY]
+        assert "--fresh" not in higher.stdout.splitlines()[0]
+
+        # Without --fresh the header keeps its note-free form, and the rerun
+        # reads the inventory, its username and wantlist now cached.
+        h = _Harness(monkeypatch, _Seller(wants=wants))  # a cold cache
+        plain, sent = h.run(*argv)
+        assert _paths(sent) == ["/oauth/identity", _WANTS]
+        assert plain.stdout.splitlines()[0] == (
+            "Inventory: seller in wantlist "
+            "(--max-requests 2 ran out before the scan started)"
+        )
+        _, sent = h.run(*_continuation(plain))
+        assert sent
+        assert set(_paths(sent)) == {_INVENTORY}
+
+    def test_a_fresh_wantlist_read_that_stops_short_keeps_its_note(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        h = _Harness(monkeypatch, _Seller(wants=150))
+        argv = ["get", "inventory", "seller", "--in-wantlist", "--max-requests", "2"]
+        fresh, _ = h.run("--fresh", *argv)
+        lines = fresh.stdout.splitlines()
+        assert lines[0] == (
+            "Inventory: seller in wantlist "
+            "(--max-requests 2 ran out before the scan started)"
+        )
+        assert lines[2].endswith(
+            "--fresh reads it again on every run, so continue with a higher "
+            "--max-requests."
+        )
+
+    @pytest.mark.parametrize("fresh", [False, True])
+    @pytest.mark.parametrize("wants", [0, 100, 150, 250])
+    @pytest.mark.parametrize("cap", ["2", "3", "4"])
+    def test_every_continuation_advances_or_says_why_not(
+        self, monkeypatch: pytest.MonkeyPatch, fresh: bool, wants: int, cap: str
+    ) -> None:
+        wanted = (105, 205, 305, 399)[: min(wants, 4)]
+        h = _Harness(monkeypatch, _Seller(wants=wants, wanted=wanted))
+        argv = ["get", "inventory", "seller", "--in-wantlist", "--condition", "NM"]
+        argv += ["--limit", "2", "--max-requests", cap]
+        outcome = follow_continuations(
+            lambda args: h.run(*args),
+            ["--fresh", *argv] if fresh else argv,
+            listing=_INVENTORY,
+        )
+        # Without --fresh the cache carries every run further; under it, a
+        # cap the username and the wantlist spend whole can never reach the
+        # inventory (1 + 1 per 100 wants).
+        spent = 1 + -(-wants // 100) if wants else 2
+        assert outcome == ("stuck" if fresh and int(cap) <= spent else "finished")
+
+    def test_a_wantlist_that_changed_between_pages_scans_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Page 2 repeats the last want of page 1, the totals unchanged: the
+        wantlist read is incomplete, so no inventory page is read."""
+        repeated = (*range(80000, 80100), 80099)
+        h = _Harness(monkeypatch, _Seller(wanted=repeated))
+        argv = ["get", "inventory", "seller", "--in-wantlist"]
+        result, sent = h.run(*argv, "--json")
+        assert _paths(sent) == ["/oauth/identity", _WANTS, _WANTS]
+        document = _document(result)
+        assert document["results"] == []
+        assert document["pagination"]["stop_reason"] == "listing_changed"
+        # Continuing would replay the same cached pages: only --fresh helps.
+        assert document["pagination"]["next_cursor"] is None
+        assert document["wantlist"] == {
+            "complete": False,
+            "wants_read": 149,
+            "total_wants": 150,
+            "stop_reason": "listing_changed",
+            "hint": "The list changed between pages; rerun with --fresh.",
+        }
+        text, sent = h.run(*argv)
+        assert sent == []
+        lines = text.stdout.splitlines()
+        assert lines[0] == (
+            "Inventory: seller in wantlist (a list read before the scan changed "
+            "between pages; rerun with --fresh)"
+        )
+        assert lines[2] == (
+            "Wantlist: the read stopped: the list changed between pages (149 of "
+            "150 wants read), so no listing was scanned: a listing is kept only "
+            "against the whole wantlist. Rerun with --fresh to read every page anew."
+        )
+        assert "Continue scan:" not in text.stdout
+
     def test_a_rate_limited_wantlist_read_scans_nothing(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -731,6 +938,47 @@ class TestOwned:
             "· listed 2024-03-01 · owned ?"
         )
         assert "--owned" in _continuation(text)
+
+
+class TestUnknownSeller:
+    @pytest.mark.parametrize("flags", [[], ["--condition", "VG+"]])
+    def test_a_404_on_the_inventory_points_at_the_username(
+        self, monkeypatch: pytest.MonkeyPatch, flags: list[str]
+    ) -> None:
+        h = _Harness(monkeypatch, _Seller(missing=("inventory:1",)))
+        result, sent = h.run("get", "inventory", "nobody", *flags)
+        assert _paths(sent) == ["/users/nobody/inventory"]
+        assert text_error(result).splitlines()[:2] == [
+            "✗ Inventory nobody not found.",
+            f"  {_SELLER_HINT}",
+        ]
+        result, _ = h.run("--fresh", "get", "inventory", "nobody", *flags, "--json")
+        assert json_error(result) == {
+            "code": "not_found",
+            "message": "Inventory nobody not found.",
+            "hint": _SELLER_HINT,
+            "status": 404,
+        }
+
+    def test_a_404_on_a_later_scan_page_points_at_the_username(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        h = _Harness(monkeypatch, _Seller(missing=("inventory:2",)))
+        result, _ = h.run(
+            "get", "inventory", "seller", "--ships-from", "Peru", "--json"
+        )
+        assert json_error(result)["hint"] == _SELLER_HINT
+
+    def test_a_404_on_the_wantlist_does_not_blame_the_seller(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        h = _Harness(monkeypatch, _Seller(missing=("wants:1",)))
+        result, sent = h.run("get", "inventory", "seller", "--in-wantlist", "--json")
+        error = json_error(result)
+        assert _paths(sent) == ["/oauth/identity", _WANTS]
+        assert error["code"] == "not_found"
+        assert error["hint"] != _SELLER_HINT
+        assert "username" not in error["hint"]
 
 
 class TestNeedsAUser:

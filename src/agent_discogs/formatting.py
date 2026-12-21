@@ -121,7 +121,21 @@ def _scan_note(stop: ScanStop) -> str:
     if stop.reason == "rate_limited":
         wait = "" if stop.retry_after is None else f", retry in {stop.retry_after}s"
         return f"scan stopped: rate limited{wait}"
+    if stop.reason == "listing_changed":
+        return f"scan stopped: {_CHANGED}"
     return f"scan stopped at --max-requests {stop.max_requests}"
+
+
+# What a `listing_changed` stop found, and what reads the list consistently.
+_CHANGED = "the list changed between pages"
+_RERUN_FRESH = " Rerun with --fresh to read every page anew."
+_FRESH = "; rerun with --fresh"  # the same, inside a header's counts
+
+
+def _rerun_fresh(stop: ScanStop) -> str:
+    """The sentence a note about a read that `stop` ended adds: how to read
+    a list that changed between pages, or nothing for another stop."""
+    return _RERUN_FRESH if stop.reason == "listing_changed" else ""
 
 
 def _page_counts(
@@ -133,6 +147,7 @@ def _page_counts(
     filtered: bool,
     stop: ScanStop | None = None,
     header_resent: bool = False,
+    wantlist_resent: bool = False,
     note: str | None = None,
 ) -> str:
     """`(page 2, 5 of ≤23 results; scan stopped at --max-requests 3)`.
@@ -144,18 +159,29 @@ def _page_counts(
     scan needed first was rate limited, so no page, count or bound is known
     yet. `header_resent` (`--fresh`): the header lookup that spent the
     budget will be sent again by the continuation, so it needs a higher cap.
+    `wantlist_resent` (`--fresh`): the same for the username and the whole
+    wantlist `get inventory --in-wantlist` read before the scan; a run
+    without `--fresh` caches them, so the one after it reaches the scan.
     """
+    if total is None and stop is not None and stop.reason == "listing_changed":
+        return f"(a list read before the scan changed between pages{_FRESH})"
     if total is None and stop is not None and stop.reason == "rate_limited":
         wait = "" if stop.retry_after is None else f", retry in {stop.retry_after}s"
         return f"(rate limited before the scan started{wait})"
     if total is None:
         cap = "" if stop is None else f" {stop.max_requests}"
-        again = (
-            "; --fresh sends the header lookup again on every run, so continue "
-            "with a higher --max-requests"
-            if header_resent
-            else ""
-        )
+        again = ""
+        if wantlist_resent:
+            again = (
+                "; --fresh reads the username and the whole wantlist again on "
+                "every run, so continue with a higher --max-requests, or without "
+                "--fresh, which caches them for the runs after"
+            )
+        elif header_resent:
+            again = (
+                "; --fresh sends the header lookup again on every run, so "
+                "continue with a higher --max-requests"
+            )
         return f"(--max-requests{cap} ran out before the scan started{again})"
     bound = "≤" if filtered else ""
     stop_note = None if stop is None else _scan_note(stop)
@@ -424,6 +450,8 @@ def _stopped(stop: ScanStop) -> str:
     if stop.reason == "rate_limited":
         wait = "" if stop.retry_after is None else f", retry in {stop.retry_after}s"
         return f"was rate limited{wait}"
+    if stop.reason == "listing_changed":
+        return f"stopped: {_CHANGED}"
     return f"stopped at --max-requests {stop.max_requests}"
 
 
@@ -441,7 +469,8 @@ def _ownership_note(ownership: Ownership | None) -> list[Line]:
             _label("Owned"),
             (
                 f" the collection read {_stopped(ownership.stop)} ({read}): "
-                '"owned ?" rows are not in the part read, and a count may be short.'
+                '"owned ?" rows are not in the part read, and a count may be '
+                f"short.{_rerun_fresh(ownership.stop)}"
             ),
         ],
     ]
@@ -483,6 +512,7 @@ def _wanted_note(wants: Wants | None) -> list[Line]:
             (
                 f" the read {_stopped(wants.stop)} ({wants.read:,}{total} wants "
                 'read): "wanted ?" rows are not in the part read.'
+                f"{_rerun_fresh(wants.stop)}"
             ),
         ],
     ]
@@ -829,8 +859,9 @@ def _stop_suffix(read: CollectionRead) -> str:
     if read.stop is None:
         return ""
     # `scan stopped: rate limited, retry in 30s, after ...`
-    sep = "," if read.stop.reason == "rate_limited" else ""
-    return f"; {_scan_note(read.stop)}{sep} after {_records(read.records_read)}"
+    sep = "" if read.stop.reason == "max_requests" else ","
+    after = f"; {_scan_note(read.stop)}{sep} after {_records(read.records_read)}"
+    return after + (_FRESH if read.stop.reason == "listing_changed" else "")
 
 
 def format_collection_counts(
@@ -982,15 +1013,18 @@ def listing_grades(listing: Any) -> str | None:
 
 def _listing_row(listing: Any, ownership: Ownership | None) -> list[Part]:
     """A listing: its release (`listing N` when Discogs sent no release id),
-    grades, price, origin and listing day, then the `--owned` mark."""
+    grades, price, origin and listing day, its status unless For Sale (only
+    its seller sees other listings), then the `--owned` mark."""
     release = listing.release
     rid = release_id(listing)
     posted = listing.posted
+    status = listing.status
     words = [
         listing_grades(listing),
         _price(listing.price),
         listing.ships_from and f"ships from {listing.ships_from}",
         posted and f"listed {posted.date().isoformat()}",
+        status if status != "For Sale" else None,
     ]
     tail: list[list[Part]] = [[f"· {word}"] for word in words if word]
     if ownership is not None:
@@ -1011,8 +1045,8 @@ def _wants_note(wants: Wants | None, *, resent: bool) -> list[Line]:
     if wants is None or wants.stop is None:
         return []
     stop = wants.stop
-    again = ""
-    if stop.reason != "rate_limited" and resent:
+    again = _rerun_fresh(stop)
+    if stop.reason == "max_requests" and resent:
         again = (
             " --fresh reads it again on every run, so continue with a higher "
             "--max-requests."
@@ -1058,6 +1092,7 @@ def format_inventory(
         where = "another currency" if skipped_currency == 1 else "other currencies"
         noun = "listing" if skipped_currency == 1 else "listings"
         skipped = f"{skipped_currency:,} {noun} in {where} skipped"
+    # A wantlist read that stopped short explains itself in `_wants_note()`.
     counts = _page_counts(
         page,
         len(listings),
@@ -1065,6 +1100,7 @@ def format_inventory(
         "listings",
         filtered=filtered,
         stop=stop,
+        wantlist_resent=wants_resent and wants is not None and wants.stop is None,
         note=skipped,
     )
     grades = [
