@@ -75,7 +75,7 @@ agent-discogs get identifiers @r847868 @r352665
 
 Type the etching as Discogs writes it, and try each spelling (`TOWN HOUSE`, `TOWNHOUSE`) when one finds nothing.
 
-Cost: 1 (the search) + 1 per candidate checked (up to 10 refs a command).
+Cost: 1 (the search) + 1 per candidate checked, any number of refs a command.
 
 Would need: an exact identifier search (Discogs API limit).
 

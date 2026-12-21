@@ -38,7 +38,8 @@ guide for agents, then collection, marketplace or pressings as the task needs.
 Commands:
   search [type] <query>       Search the database (aliases: find, query);
                               type: artist, label, master or release
-  get <noun> <ref>...         Get details, 1-10 refs (aliases: fetch, show)
+  get <noun> <ref>...         Get details, any number of refs in sequence
+                              (aliases: fetch, show)
   tracks <ref>...             Shortcut: get tracklist <ref>...
   price <ref>...              Shortcut: get price <ref>...
   cache clear [--json]        Clear the HTTP cache

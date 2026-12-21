@@ -146,7 +146,7 @@ Agents whose tool calls have a time limit should pass `--max-requests`.
 
 ## No retries
 
-The CLI reports; it never retries, sleeps, or throttles on your behalf. Each request is sent once: a 429, a 5xx, or a connection failure is reported as that request's error without a retry, and retrying is the caller's call. With several refs, the failing ref gets its error block and the rest still run (exit 1). What a 429 error says is in [Errors](errors.md#rate-limited-429).
+The CLI reports; it never retries, sleeps, or throttles on your behalf. Each request is sent once: a 429, a 5xx, or a connection failure is reported as that request's error without a retry, and retrying is the caller's call. With several refs, the failing ref gets its error block and the rest still run (exit 1), each sending its own uncached requests: after a 429, the later refs most likely get a 429 each, every one a request sent ([Several refs](commands.md#several-refs)). What a 429 error says is in [Errors](errors.md#rate-limited-429).
 
 One exception: a 429 partway through a client-side scan returns the rows read so far, exit 0, with a `Continue scan:` command and `stop_reason: "rate_limited"` (plus `retry_after` when Discogs sent one) under `--json`. A 429 on a scan's first page is the usual error.
 

@@ -183,17 +183,139 @@ class TestMultiRef:
         }
         assert data[1]["error"]["code"] == "not_found"
 
-    def test_ref_cap(self) -> None:
-        refs = [f"@r{n}" for n in range(11)]
-        result = CliRunner().invoke(cli, ["get", "release", *refs])
-        assert text_error(result) == "✗ At most 10 refs per command (11 given).\n"
-        assert self.calls == []
-
     def test_no_ref_is_a_usage_error(self) -> None:
         result = CliRunner().invoke(cli, ["get", "release"])
         assert result.exit_code == 2
         assert result.stdout == ""
         assert result.stderr.endswith("\n\nError: Missing argument 'REF...'.\n")
+
+
+# Twelve refs: @r2 twice, @r404 (not found) in the middle, a valid one last.
+_MANY = ("@r1", "@r2", "@r3", "@r4", "@r5", "@r2", "@r404", "@r6", "@r7", "@r8")
+_MANY += ("@r9", "@r10")
+
+
+def _catalogue(path: str, _params: dict[str, str]) -> object:
+    """Release N is titled `RN`, with one track `TN`; its price suggestion
+    is N dollars. Release 404 does not exist."""
+    kind, _, raw = path.rpartition("/")
+    if raw == "404":
+        return httpx2.Response(404, json={"message": "Release not found."})
+    n = int(raw)
+    if kind == "/releases":
+        track = {"position": "1", "title": f"T{n}", "duration": "1:00"}
+        return {"id": n, "title": f"R{n}", "tracklist": [track]}
+    if kind == "/marketplace/price_suggestions":
+        return {"Mint (M)": {"currency": "USD", "value": float(n)}}
+    return {"num_for_sale": n, "blocked_from_sale": False}
+
+
+class TestManyRefs:
+    """No cap on the number of refs: each runs in order, once per position,
+    and a failing one leaves the later ones running."""
+
+    @pytest.fixture(autouse=True)
+    def _api(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.api = _FakeAPI(monkeypatch, _catalogue)
+
+    def _paths(self) -> list[str]:
+        return [path for path, _ in self.api.sends]
+
+    def test_get_release_text_and_json(self) -> None:
+        result = CliRunner().invoke(cli, ["get", "release", *_MANY, "-c"])
+        assert result.exit_code == 1
+        # The repeated @r2 is a cache hit; the 404 is sent once.
+        assert self._paths() == [
+            f"/releases/{n}" for n in (1, 2, 3, 4, 5, 404, 6, 7, 8, 9, 10)
+        ]
+        blocks = result.stdout.rstrip("\n").split("\n\n")
+        assert [b.splitlines()[0].split(" ")[0] for b in blocks] == [
+            ref if ref != "@r404" else "✗" for ref in _MANY
+        ]
+        assert blocks[6].startswith("✗ Release @r404 not found.")
+        assert blocks[11].startswith('@r10 [release] "R10"')
+        assert result.stderr == "api: 11 requests\n"
+
+        result = CliRunner().invoke(cli, ["get", "release", *_MANY, "--json"])
+        assert result.exit_code == 1
+        documents = json.loads(result.stdout)
+        assert [d["ref"] for d in documents] == list(_MANY)
+        assert documents[6]["error"]["code"] == "not_found"
+        assert [d["title"] for d in documents if "error" not in d] == [
+            f"R{n}" for n in (1, 2, 3, 4, 5, 2, 6, 7, 8, 9, 10)
+        ]
+        # Only the 404 is sent again: it was never cached.
+        assert self._paths()[11:] == ["/releases/404"]
+
+    def test_shortcuts(self) -> None:
+        result = CliRunner().invoke(cli, ["tracks", *_MANY])
+        assert result.exit_code == 1
+        firsts = [
+            line
+            for line in result.stdout.splitlines()
+            if line.startswith(("Tracklist: ", "✗"))
+        ]
+        assert firsts == [
+            "✗ Tracklist @r404 not found."
+            if ref == "@r404"
+            else f'Tracklist: {ref} "R{ref[2:]}" by Unknown Artist'
+            for ref in _MANY
+        ]
+        assert result.stdout.rstrip("\n").endswith("1. T10 (1:00)")
+        assert self._paths() == [
+            f"/releases/{n}" for n in (1, 2, 3, 4, 5, 404, 6, 7, 8, 9, 10)
+        ]
+
+        result = CliRunner().invoke(cli, ["price", *_MANY, "--json"])
+        assert result.exit_code == 1
+        documents = json.loads(result.stdout)
+        assert [d.get("ref") for d in documents][6] == "@r404"
+        assert documents[6]["error"]["code"] == "not_found"
+        values = [
+            d["suggestions"]["Mint (M)"]["value"] for d in documents if "error" not in d
+        ]
+        assert values == [float(n) for n in (1, 2, 3, 4, 5, 2, 6, 7, 8, 9, 10)]
+        # The releases are cached (the price is asked first, so 404 fails
+        # there); each other release sends its two prices once.
+        assert self._paths()[11:] == [
+            f"/marketplace/{kind}/{n}"
+            for n in (1, 2, 3, 4, 5)
+            for kind in ("price_suggestions", "stats")
+        ] + ["/marketplace/price_suggestions/404"] + [
+            f"/marketplace/{kind}/{n}"
+            for n in (6, 7, 8, 9, 10)
+            for kind in ("price_suggestions", "stats")
+        ]
+
+    def test_a_fully_cached_run_sends_nothing(self) -> None:
+        refs = [f"@r{n}" for n in range(1, 13)]
+        first = CliRunner().invoke(cli, ["tracks", *refs])
+        assert first.exit_code == 0
+        sent = len(self.api.sends)
+        assert sent == 12
+
+        cached = CliRunner().invoke(cli, ["--cached", "tracks", *refs])
+        assert cached.exit_code == 0
+        assert cached.stdout == first.stdout
+        assert cached.stderr == "api: 0 requests · cached\n"
+        assert len(self.api.sends) == sent
+
+    def test_one_failing_ref_keeps_the_single_error(self) -> None:
+        result = CliRunner().invoke(cli, ["get", "release", "@r404"])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert text_error(result).startswith("✗ Release @r404 not found.")
+
+    def test_after_with_many_refs_is_rejected_before_any_request(self) -> None:
+        refs = [f"@a{n}" for n in range(1, 12)]
+        argv = ["get", "releases", *refs, "--role", "Main", "--after", "1:0"]
+        result = CliRunner().invoke(cli, [*argv, "--json"])
+        assert json_error(result) == {
+            "code": "invalid_argument",
+            "message": "--after continues one listing, so it takes exactly one "
+            "ref (11 given).",
+        }
+        assert self.api.sends == []
 
 
 class TestUnknownDates:

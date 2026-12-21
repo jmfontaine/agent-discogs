@@ -330,6 +330,24 @@ class TestList:
         assert documents[1]["ref"] == "2"
         assert documents[1]["error"]["code"] == "not_found"
 
+    def test_more_than_ten_ids_run_in_order(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        h = _Harness(monkeypatch)
+        ids = ["1", "123", "2", "1", "1", "1", "1", "1", "1", "1", "123"]
+        result, sent = h.run("get", "list", *ids, "--json")
+        assert sent == ["/lists/1", "/lists/123", "/lists/2"]
+        assert result.exit_code == 1
+        documents = json.loads(result.stdout)
+        assert [d.get("name") or d["ref"] for d in documents] == [
+            "One",
+            "Pressings",
+            "2",
+            *["One"] * 7,
+            "Pressings",
+        ]
+        assert documents[2]["error"]["code"] == "not_found"
+
     def test_no_credentials_still_send_the_request(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

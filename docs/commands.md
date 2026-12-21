@@ -225,7 +225,7 @@ An opening tag Discogs never closes ends with the field, and a closing tag with 
 
 ### stats
 
-`get stats @r... [@r...]` prints, for 1 to 10 releases (typed refs or raw ids), the numbers that compare pressings: how many Discogs users have each release and want it, its community rating, how many copies are for sale and the lowest asking price, with the currency named. One line per release, blocks separated by a blank line:
+`get stats @r... [@r...]` prints, for one or more releases (typed refs or raw ids), the numbers that compare pressings: how many Discogs users have each release and want it, its community rating, how many copies are for sale and the lowest asking price, with the currency named. One line per release, blocks separated by a blank line:
 
 ```
 $ agent-discogs get stats @r847868 @r352665
@@ -533,7 +533,7 @@ Description: The best pressings of @a3857.
 - **Items.** An item's ref follows its type: `@r` release, `@m` master, `@a` artist, `@l` label. An item of any other type keeps its title and comment, with `id 123 [type]` in place of a ref, as a search row does. A comment prints on its row as written, Discogs markup included (only the description is converted): line breaks become spaces and control characters print as escapes; `--json` keeps it exactly as sent.
 - **No user needed.** A public list reads with any credentials, a consumer key/secret included. A private list reads only for its owner; someone else's fails with the error its status maps to (`not_found`, `auth_required` or `forbidden`).
 - **Cost.** Discogs sends every item of a list in one response, whatever its length ([What commands cost](caching-and-budget.md#what-commands-cost)).
-- **Several ids** run in sequence like the refs of any `get` noun (at most 10, one block each, exit 1 if any failed; see [Several refs](#several-refs)).
+- **Several ids** run in sequence like the refs of any `get` noun (one block each, exit 1 if any failed; see [Several refs](#several-refs)).
 - **`--json`:** `{"id","name","description","public","url","items":[{"ref","title","comment"}]}`; an item of another type has `id` and `type` instead of `ref`. `--json --full` prints the list as the SDK normalizes it (`items` with `display_title`, `uri`, `resource_url`, `image_url`). See [JSON output](json-output.md#lists).
 
 "What is on my list X?" is `get lists` to find its id, then `get list <id>`.
@@ -651,7 +651,10 @@ The `Market: 9 for sale from 9.36` line of `get release` and `get master` is a b
 
 ## Several refs
 
-`get`, `tracks`, and `price` accept up to 10 refs and run them in sequence, so comparing pressings is one command: `agent-discogs get release @r352665 @r847868 -c`. Text blocks are separated by a blank line; a ref that fails reports inline and the rest still run (exit code 1 if any failed). With `--json` and several refs the output is a list, with `{"ref": ..., "error": {...}}` items for failures. `get list` takes list ids the same way; `get collection`, `get lists` and `get wantlist` take no ref, and `get inventory` takes exactly one username.
+`get`, `tracks`, and `price` accept any number of refs and run them in sequence, in the order given, so comparing pressings is one command: `agent-discogs get release @r352665 @r847868 -c`. A ref given twice runs twice (the second is a cache hit when the first response was cached). Text blocks are separated by a blank line; a ref that fails reports inline and the rest still run (exit code 1 if any failed). With `--json` and several refs the output is a list, with `{"ref": ..., "error": {...}}` items for failures. `get list` takes list ids the same way; `get collection`, `get lists` and `get wantlist` take no ref, and `get inventory` takes exactly one username.
+
+- **Cost.** Each ref costs what one ref of its noun costs ([What commands cost](caching-and-budget.md#what-commands-cost)), so the cost grows with the list, and a long list can spend the whole of the minute's budget. Refs whose responses are cached are free.
+- **After a 429.** Nothing stops at a failed ref, a 429 included: each later ref still sends its uncached requests, which Discogs most likely answers with 429 too, so a list longer than the budget left this minute (the footer's `43/60 left`) ends in a run of `rate_limited` blocks, each one a request sent. A read that keeps a partial result on a 429 (`get owned @m...`, `get versions --market`) does so as its own section says ([No retries](caching-and-budget.md#no-retries)). Keep a long list within the budget left, or pause a minute and rerun it: without `--fresh`, the refs that succeeded are then served from the cache for the rest of the hour.
 
 ## auth
 
