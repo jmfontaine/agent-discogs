@@ -35,7 +35,7 @@ from agent_discogs.projections import (
     project_market,
     project_master_version,
 )
-from agent_discogs.refs import make_ref
+from agent_discogs.refs import make_ref, names_label
 from agent_discogs.wantlist import MarketRead, read_markets
 
 
@@ -78,7 +78,7 @@ def releases_cap_error(noun: str, *, scans: bool, market: bool) -> str | None:
 def artist_year_error(refs: tuple[str, ...], *, explicit: frozenset[str]) -> str | None:
     """`--year` on an artist's discography, which has no year filter.
     Checked after the paging and cap ranges, before the sort checks."""
-    if "year" in explicit and not all(r.startswith("@l") for r in refs):
+    if "year" in explicit and not all(names_label(r) for r in refs):
         return (
             "--year filters versions and label catalogues; for an artist "
             "discography use --sort year (optionally --desc) and page."

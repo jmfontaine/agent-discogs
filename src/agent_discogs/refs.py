@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 TYPE_TO_PREFIX = {
     "artist": "a",
     "label": "l",
@@ -10,6 +12,20 @@ TYPE_TO_PREFIX = {
 }
 
 PREFIX_TO_TYPE = {v: k for k, v in TYPE_TO_PREFIX.items()}
+
+# A typed ref missing its `@`, as `m3719`, which `get` corrects rather than
+# reads: ASCII digits only, so `int()` never reads another script's digits.
+BARE_REF = re.compile(r"[arml][0-9]+")
+
+
+def names_label(text: str) -> bool:
+    """Whether `text` is a label ref, or one missing its `@` (`l647`): the
+    `--year` checks (an artist has no year filter; a label's is a scan)
+    take it for the label it names, so it fails on its own, with its
+    correction, rather than fail the command."""
+    return text.startswith("@l") or (
+        text[:1] == "l" and BARE_REF.fullmatch(text) is not None
+    )
 
 
 def make_ref(entity_type: str, entity_id: int) -> str:

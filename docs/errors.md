@@ -123,7 +123,7 @@ Under `--for-sale`, a 429 on a stats request ends the scan with the rows kept in
 
 ## get stats argument errors
 
-Before any request, `get stats` rejects with `invalid_argument` (no budget footer): an unknown `--currency` code (`--currency must be one of USD, GBP, EUR, CAD, AUD, JPY, CHF, MXN, BRL, NZD, SEK, ZAR ('xyz' given).`), and any other flag (`--limit does not apply to 'get stats'. 'get stats' takes --currency.`; [Flags per noun](commands.md#flags-per-noun)). A ref that is not a release fails that ref only, with no request for it: `@m3719 is a master, not a release. Use a release ref or ID with 'get stats'.` A 404, a 429 or a `--cached` miss on a ref's release or Marketplace stats fails that ref too, never printing half its numbers; the other refs still run, and the command exits 1 (see [stats](commands.md#stats)).
+Before any request, `get stats` rejects with `invalid_argument` (no budget footer): an unknown `--currency` code (`--currency must be one of USD, GBP, EUR, CAD, AUD, JPY, CHF, MXN, BRL, NZD, SEK, ZAR ('xyz' given).`), and any other flag (`--limit does not apply to 'get stats'. 'get stats' takes --currency.`; [Flags per noun](commands.md#flags-per-noun)). A ref that is not a release fails that ref only, with no request for it ([A ref the noun cannot take](#a-ref-the-noun-cannot-take)). A 404, a 429 or a `--cached` miss on a ref's release or Marketplace stats fails that ref too, never printing half its numbers; the other refs still run, and the command exits 1 (see [stats](commands.md#stats)).
 
 ## get releases and get versions argument errors
 
@@ -165,6 +165,25 @@ Error: No such option '--fresh'. It is a global option: put it before the comman
 ```
 
 `--color never` and `--color=never` both report `--color`, and the example spells it `--color never` whatever value was typed. Any other unknown option keeps click's message and its `Did you mean` suggestion.
+
+## --json before the command
+
+`--json` (and `--full`) are options of the commands that print JSON, so they go after the command. Typed before it, click rejects them the same way: exit 2, text on stderr, nothing sent. The error says where they go, with a fixed example (never the command line as typed):
+
+```
+Error: No such option '--json'. --json is an option of the command, not of agent-discogs: put it after the command, as in 'agent-discogs get release @r847868 --json'.
+```
+
+When the command takes no `--json` (`status`, `skills get`), the error names it: `..., not of agent-discogs, and 'agent-discogs status' takes no --json: put it after a command that takes it, as in 'agent-discogs get release @r847868 --json'.` A `--full` typed before the command with `--json` is named with it (`--json and --full are options of the command, ...`), and the example takes both; `--full` alone before the command keeps click's plain `No such option '--full'.`; a command that takes `--json` but not `--full` (`cache`) is named as taking no `--full`.
+
+## A ref the noun cannot take
+
+A ref is checked against its noun before any request for it, and fails that ref only, with `invalid_argument`; with several refs, the others still run. Two mistakes get the fix in the message:
+
+- **A ref without its `@`** (`m3719`, `r847868`: one of the letters `a`, `r`, `m`, `l`, then digits): `m3719 is missing the @ of a ref: use @m3719 with 'get master'.` When the ref it stands for is the wrong type for the noun, the type error follows (`a3857 is missing the @ of a ref, and @a3857 is an artist, not a release. ...`). A raw number (`847868`), a list id (`get list 123`) and a seller's username (`get inventory r123`) are taken as they are.
+- **A master where a release is needed** (`tracks`, `price`, `get release`, `get tracklist`, `get credits`, `get identifiers`, `get stats`): `@m3719 is a master, not a release. List its releases with 'agent-discogs get versions @m3719' and pass one release ref.` The master's number is never read as a release id.
+
+Other malformed refs (an unknown letter after the `@`, letters among the digits as in `r12a`) keep their messages (`Invalid ref prefix in ...`, `Invalid ref format: ...`).
 
 ## Rate limited (429)
 
