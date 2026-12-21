@@ -30,6 +30,7 @@ from agent_discogs.account import (
 )
 from agent_discogs.client import NoCacheLocationError, auth_mode, credentials
 from agent_discogs.collection import CollectionChangedError
+from agent_discogs.inventory import UnknownSellerError
 from agent_discogs.json_output import dumps
 
 if TYPE_CHECKING:
@@ -260,6 +261,13 @@ _LIST_NOT_FOUND = (
     "get lists shows your own list ids; another user's private list cannot be read."
 )
 
+# Nor sellers, so a seller's inventory that Discogs does not find (`get
+# inventory nobody`, context "Inventory nobody") points at the username.
+_SELLER_NOT_FOUND = (
+    "Check the username on the seller's Discogs page, "
+    "discogs.com/user/<username>: search finds no sellers."
+)
+
 
 def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
     """Map an exception to an ErrorInfo. `context` names the thing that
@@ -299,6 +307,14 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
             _LIST_NOT_FOUND
             if (context or "").startswith("List ")
             else 'Try: agent-discogs search "<title>"',
+            status=404,
+        )
+
+    if isinstance(exc, UnknownSellerError):
+        return ErrorInfo(
+            "not_found",
+            f"{context or 'Seller'} not found.",
+            _SELLER_NOT_FOUND,
             status=404,
         )
 

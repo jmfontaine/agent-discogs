@@ -38,7 +38,8 @@ _SDK_LOGGER = "discogs_sdk"
 @dataclass
 class ScanNote:
     """What one `fetch_filtered_page` call spent and kept, and why it stopped
-    short (`"max_requests"` or `"rate_limited"`), or None."""
+    short (`"max_requests"`, `"rate_limited"` or `"listing_changed"`), or
+    None."""
 
     api_calls: int
     rows: int
@@ -213,6 +214,7 @@ def _cache_line(cache_dir: Path | None) -> str:
 _SCAN_ENDS = {
     "max_requests": "stopped at --max-requests",
     "rate_limited": "stopped by a 429",
+    "listing_changed": "stopped: the list changed between pages",
 }
 
 

@@ -325,9 +325,15 @@ class CollectionRead:
 @dataclass(frozen=True)
 class Ownership(CollectionRead):
     """A read of the "All" folder for `--owned` and `get owned`, with the
-    copies per release id in the part read (`counts`)."""
+    copies per release id in the part read (`counts`). Only `get owned
+    @m...` keeps the `records`; the `--owned` read leaves them empty, so its
+    counts alone say how many records were read."""
 
     counts: Counter[int]
+
+    @property
+    def records_read(self) -> int:
+        return self.counts.total()
 
     @classmethod
     def of(cls, read: CollectionRead) -> Ownership:
@@ -408,13 +414,14 @@ def ownership_of(
 ) -> Ownership | None:
     """The ownership to mark the `listing` page with, read once per
     invocation, or None, without a request, when the page has no release
-    row: there is nothing to mark."""
+    row: there is nothing to mark. It keeps no record: `get owned @m...`,
+    the one reader of the records, is another command."""
     if not any(rows.is_release_row(item) for item in listing.items):
         return None
     meta = click.get_current_context().meta
     if _OWNERSHIP not in meta:
         meta[_OWNERSHIP] = _read_ownership(
-            client, listing.stop, max_requests=max_requests
+            client, listing.stop, max_requests=max_requests, keep_records=False
         )
     return meta[_OWNERSHIP]
 
@@ -432,15 +439,22 @@ def _collection_read(client: Discogs) -> Ownership:
     tries the read again."""
     meta = click.get_current_context().meta
     if _OWNERSHIP not in meta:
-        meta[_OWNERSHIP] = _read_ownership(client, None, max_requests=None)
+        meta[_OWNERSHIP] = _read_ownership(
+            client, None, max_requests=None, keep_records=True
+        )
     return meta[_OWNERSHIP]
 
 
 def _read_ownership(
-    client: Discogs, listing_stop: ScanStop | None, *, max_requests: int | None
+    client: Discogs,
+    listing_stop: ScanStop | None,
+    *,
+    max_requests: int | None,
+    keep_records: bool,
 ) -> Ownership:
     """Read the user's collection: the username, then the "All" folder at
-    100 records per request, into the copies per release.
+    100 records per request, into the copies per release, and, with
+    `keep_records`, the records themselves.
 
     `max_requests` caps the sends of the whole command, as for every scan:
     with nothing left of it, not even the username is asked for. A 429 keeps
@@ -453,19 +467,45 @@ def _read_ownership(
         read = unread(ScanStop("max_requests", max_requests=max_requests))
     else:
         try:
-            read = read_whole(records(account.user(client)), max_requests=max_requests)
+            listing = records(account.user(client))
+            if keep_records:
+                read = read_whole(listing, max_requests=max_requests)
+            else:
+                # Read as `read_whole()` reads, holding no record past its page.
+                counts: Counter[int] = Counter()
+                result = fetch_filtered_page(
+                    listing,
+                    limit=None,
+                    keep=keep_all,
+                    max_requests=max_requests,
+                    identity=_copy,
+                    collect=lambda record: counts.update((record.id,)),
+                )
+                return Ownership((), result.total_items, result.stop, counts)
         except RateLimitError as exc:
             read = unread(rate_limited_stop(exc))
     return Ownership.of(read)
+
+
+def _copy(record: Any) -> int | None:
+    """The copy a collection record is (`instance_id`): two copies of one
+    release are two records, one copy twice is one."""
+    return rows.field(record, "instance_id")
 
 
 def read_whole(listing: Listing, *, max_requests: int | None) -> CollectionRead:
     """Every record of a folder's `listing`, 100 a request, unsorted, through
     the filtered-scan machinery: `max_requests` and a 429 after the first
     page stop it (the records read so far kept), and a 429 on the first page
-    propagates."""
+    propagates. Pages that cannot be one folder (a changed total, a copy
+    twice, a count short of the total) stop it with `listing_changed`, each
+    copy counted once."""
     result = fetch_filtered_page(
-        listing, limit=None, keep=keep_all, max_requests=max_requests
+        listing,
+        limit=None,
+        keep=keep_all,
+        max_requests=max_requests,
+        identity=_copy,
     )
     return CollectionRead(tuple(result.items), result.total_items, result.stop)
 

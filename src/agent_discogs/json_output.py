@@ -106,9 +106,10 @@ def page_document(
     Client-side filtered pages add `filtered` (total is an upper bound),
     `capped`, and `next_cursor` (pass back via `--after`). A page that left
     out rows repeating the row before them adds `duplicates_dropped`. A
-    capped page adds `stop_reason` (`max_requests` or `rate_limited`) and,
-    after a 429 that said, `retry_after`. Totals are null when the scan
-    stopped before reading any listing page.
+    capped page adds `stop_reason` (`max_requests`, `rate_limited`, or
+    `listing_changed` with its `hint` when a read it needs first found its
+    list changing between pages) and, after a 429 that said, `retry_after`.
+    Totals are null when the scan stopped before reading any listing page.
     """
     pagination: dict[str, Any] = {
         "page": result.page,

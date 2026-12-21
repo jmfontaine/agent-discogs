@@ -13,7 +13,14 @@ from discogs_sdk import Discogs, DiscogsAPIError
 import agent_discogs.client as client_module
 from agent_discogs import cli, trace
 from agent_discogs.client import get_client
-from tests.conftest import FakeKeychain, RealSdk, _tracks_fake, invocation
+from agent_discogs.config import CACHE_TTL
+from tests.conftest import (
+    USER_AGENT,
+    FakeKeychain,
+    RealSdk,
+    _tracks_fake,
+    invocation,
+)
 
 _ALBUM = {"id": 1, "title": "Album"}
 
@@ -42,7 +49,7 @@ class TestGetClient:
         with invocation():
             assert get_client() is not first
 
-    def test_building_it_touches_no_disk(self) -> None:
+    def test_building_it_opens_no_cache(self) -> None:
         get_client()
         assert not self.cache_dir.exists()
         assert self.sdk.sends == []
@@ -52,6 +59,21 @@ class TestGetClient:
         assert get_client().releases.get(1).title == "Album"
         assert self.sdk.sends == ["/releases/1"]
         assert (self.cache_dir / "cache.db").is_file()
+
+    def test_names_agent_discogs_in_the_user_agent(self) -> None:
+        assert get_client().releases.get(1).title == "Album"
+        assert self.sdk.user_agents == [USER_AGENT]
+
+    def test_serves_what_a_client_with_another_user_agent_cached(self) -> None:
+        # The SDK keys its cache without the User-Agent, so the entries a
+        # client with the SDK's default cached stay valid.
+        with client_module.Discogs(
+            cache=True, cache_dir=self.cache_dir, cache_ttl=CACHE_TTL, max_retries=0
+        ) as earlier:
+            assert earlier.releases.get(1).title == "Album"
+        assert self.sdk.user_agents[0] != USER_AGENT
+        assert get_client().releases.get(1).title == "Album"
+        assert self.sdk.sends == ["/releases/1"]
 
     def test_every_request_reaches_the_trace(self) -> None:
         for _ in range(2):  # the attribute read is what sends the lookup

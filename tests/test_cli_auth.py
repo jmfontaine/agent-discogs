@@ -10,7 +10,7 @@ from click.testing import CliRunner, Result
 
 from agent_discogs import cli
 from agent_discogs.commands import auth
-from tests.conftest import FakeKeychain, RealSdk
+from tests.conftest import USER_AGENT, FakeKeychain, RealSdk
 
 _ENTERED = "s3cr3t-T0k3n"
 _STORED = "Logged in as vinyl_fan: token stored in the macOS Keychain."
@@ -57,6 +57,7 @@ class TestLogin:
         # The entered token, not the DISCOGS_TOKEN real_sdk exports.
         assert self.authorization == [f"Discogs token={_ENTERED}"]
         assert self.sdk.sends == ["/oauth/identity"]
+        assert self.sdk.user_agents == [USER_AGENT]
         assert self.keychain.stored == _ENTERED
         assert result.stdout.splitlines() == [_STORED, _ENV_NOTE]
 

@@ -201,7 +201,7 @@ agent-discogs get inventory <your username> --json --limit 100
 agent-discogs price @r847868 @r352665
 ```
 
-Compare each listing's `price` and `condition` with the suggestion for that condition.
+Compare each listing's `price` and `condition` with the suggestion for that condition. Your own inventory also lists the listings that are not for sale: a row's `status`, when Discogs sends one, says which (`For Sale`, `Draft`, `Expired`, `Sold`, ...).
 
 Why not changing the prices: agent-discogs sends no write request, by design; the user changes them on discogs.com.
 
@@ -240,7 +240,7 @@ Status: works, costly
 agent-discogs get inventory <your username> --json --limit 100
 ```
 
-Read every page (`--page 2`, ...) and group the rows by `ref`: two listings of one release in one `condition` are likely duplicates.
+Read every page (`--page 2`, ...) and group the rows by `ref`: two listings of one release in one `condition` are likely duplicates; `status` tells one for sale from a `Draft`, `Expired` or `Sold` one.
 
 Cost: 1 per 100 listings.
 

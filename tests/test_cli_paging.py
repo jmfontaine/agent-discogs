@@ -19,6 +19,7 @@ from tests.conftest import (
     _Catalogue,
     _empty_listing,
     _FakeAPI,
+    follow_continuations,
 )
 
 
@@ -586,6 +587,30 @@ class TestUncappedScan:
         result, _ = self._run(*argv[1:], "--max-requests", "1")
         assert result.exit_code == 0, result.output
         assert "higher --max-requests" not in result.stdout
+
+    @pytest.mark.parametrize("fresh", [False, True])
+    @pytest.mark.parametrize("cap", ["1", "2", "3"])
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            "get releases @a1 --role Main",
+            "get releases @l1 --year 1999",
+            "get versions @m1 --release-type official --limit 50",
+        ],
+    )
+    def test_every_continuation_advances_or_says_why_not(
+        self, monkeypatch: pytest.MonkeyPatch, fresh: bool, cap: str, argv: str
+    ) -> None:
+        """Following each printed continuation reads the listing to its end,
+        unless --fresh resends a header lookup that spends the whole cap, which
+        the header says."""
+        self._api(monkeypatch)
+        args = [*(["--fresh"] if fresh else []), *argv.split(), "--max-requests", cap]
+        listing = {"@a1": "/artists/1/", "@l1": "/labels/1/", "@m1": "/masters/1/"}
+        outcome = follow_continuations(
+            lambda a: self._run(*a), args, listing=listing[argv.split()[2]]
+        )
+        assert outcome == ("stuck" if fresh and cap == "1" else "finished")
 
     def test_non_listing_noun_names_what_it_takes(
         self, monkeypatch: pytest.MonkeyPatch
