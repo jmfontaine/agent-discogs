@@ -381,7 +381,6 @@ class TestGetStats:
             "get stats @r1 --owned",
             "get stats @r1 --compact",
             "get stats @r1 --max-price 5 --currency EUR",
-            "get stats " + " ".join(f"@r{i}" for i in range(1, 12)),
         ],
     )
     def test_rejected_before_any_request(
@@ -403,11 +402,15 @@ class TestGetStats:
             "✗ --currency must be one of USD, GBP, EUR, CAD, AUD, JPY, CHF, MXN, "
             "BRL, NZD, SEK, ZAR ('xyz' given)."
         )
-        refs = [f"@r{i}" for i in range(1, 12)]
-        result, _ = h.run("get", "stats", *refs)
-        assert "At most 10 refs per command (11 given)." in text_error(result)
         assert sent == []
         assert h.api.sends == []
+
+    def test_more_than_ten_refs_all_run(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        h = _Harness(monkeypatch)
+        result, sent = h.run("get", "stats", *["@r847868", "@r352665"] * 6)
+        assert result.exit_code == 0, result.output
+        assert result.stdout == "\n\n".join([_FIRST, _SECOND] * 6) + "\n"
+        assert len(sent) == 4  # the repeats are cache hits
 
     def test_a_master_ref_is_its_own_error(
         self, monkeypatch: pytest.MonkeyPatch

@@ -849,9 +849,6 @@ def _mode(json_output: bool, full: bool) -> Mode:
     return Mode(json=json_output, full=full)
 
 
-MAX_REFS = 10
-
-
 def _run_one(
     client: Discogs, noun: str, ref: str, options: GetOptions, mode: Mode
 ) -> tuple[Any, bool]:
@@ -939,24 +936,22 @@ def _dispatch(
 ) -> None:
     """Shared dispatch for get, tracks, and price: one or many refs.
 
-    Several refs run in sequence, one API round trip each, so "compare these
-    pressings" is one command. Output is one block per ref in ref order,
-    blank-line separated, on stdout: a failing ref contributes its `✗` error
-    block and the rest still run; JSON becomes a list with `{"ref", "error"}`
-    items for failures. Exit 1 if any ref failed, or a `get versions --market`
-    row was not cached. With one ref the shape is
-    unchanged, including the single-error path (`fail()`: stderr text or a
-    JSON envelope). `collection`, `lists` and `wantlist` take no ref and
+    Several refs run in sequence, each costing what its noun costs, so
+    "compare these pressings" is one command; there is no cap on their
+    number, and a ref repeated is looked up again (a cache hit when the first
+    was cached). A ref that fails, a 429 included, does not stop the later
+    ones, which still send their uncached requests. Output is one block per
+    ref in ref order, blank-line separated, on stdout: a failing ref
+    contributes its `✗` error block and the rest still run; JSON becomes a
+    list with `{"ref", "error"}` items for failures. Exit 1 if any ref
+    failed, or a `get versions --market` row was not cached. With one ref the
+    shape is unchanged, including the single-error path (`fail()`: stderr
+    text or a JSON envelope). `collection`, `lists` and `wantlist` take no ref and
     `inventory` one username; each prints one document.
     """
     flag_error = _flag_error(noun, refs, options, mode)
     if flag_error:
         fail(ValueError(flag_error), json_output=mode.json)
-    if len(refs) > MAX_REFS:
-        fail(
-            ValueError(f"At most {MAX_REFS} refs per command ({len(refs)} given)."),
-            json_output=mode.json,
-        )
     feature = {
         "collection": "get collection",
         "lists": "get lists",
@@ -1443,7 +1438,10 @@ def get(
     or collection, lists and wantlist, your own collection, lists and
     wantlist, which take no REF.
     REF is a typed ref (@r123, @a456) or raw Discogs ID; a list is a raw ID
-    only. Several refs run in sequence (at most 10).
+    only. Several refs run in sequence, with no limit on their number: each
+    costs its own requests (1 for most nouns), and a ref that fails, a 429
+    included, does not stop the later ones, which still send their uncached
+    requests.
     """
     if not refs and noun not in REFLESS_NOUNS:
         ctx = click.get_current_context()
@@ -1466,7 +1464,10 @@ def _shortcut(noun: str, refs: tuple[str, ...], json_output: bool, full: bool) -
 @click.argument("refs", nargs=-1, required=True, metavar="REF...")
 @_json_options
 def tracks(refs: tuple[str, ...], json_output: bool, full: bool) -> None:
-    """Shortcut for: get tracklist REF..."""
+    """Shortcut for: get tracklist REF...
+
+    Several refs run in sequence, 1 request each (none when cached), with no
+    limit on their number; after a 429 the later refs still send theirs."""
     _shortcut("tracklist", refs, json_output, full)
 
 
@@ -1474,5 +1475,9 @@ def tracks(refs: tuple[str, ...], json_output: bool, full: bool) -> None:
 @click.argument("refs", nargs=-1, required=True, metavar="REF...")
 @_json_options
 def price(refs: tuple[str, ...], json_output: bool, full: bool) -> None:
-    """Shortcut for: get price REF..."""
+    """Shortcut for: get price REF...
+
+    Several refs run in sequence, 3 requests each (2 with --json --full, none
+    when cached), with no limit on their number; after a 429 the later refs
+    still send theirs."""
     _shortcut("price", refs, json_output, full)

@@ -11,7 +11,7 @@ This skill assumes you have read `agent-discogs skills get core` (setup, refs, b
 ## What each command answers
 
 - **What is this release worth?** `price @r...` (or `get price @r...`): Discogs' suggested price per condition, and the copies for sale now with the lowest price, each amount with its ISO code. Needs a token or OAuth *and* seller settings on that account.
-- **Which of these pressings is cheapest, and which do people own or want?** `get stats @r... @r...` (1-10 release refs): one line per release, `have N · want N · rating 4.43/5 (602 votes) · for sale: 45 from EUR 0.80`, the price with the currency Discogs priced it in (`--currency CODE` for another). 2 requests per ref; no seller settings or user needed.
+- **Which of these pressings is cheapest, and which do people own or want?** `get stats @r... @r...` (one or more release refs): one line per release, `have N · want N · rating 4.43/5 (602 votes) · for sale: 45 from EUR 0.80`, the price with the currency Discogs priced it in (`--currency CODE` for another). 2 requests per ref; no seller settings or user needed.
 - **Which pressing of an album is for sale, and for how little?** `get versions @m... --market` ends each version row with `· for sale: 6 from EUR 427.50` (`· for sale: 0` for none), after any `--owned`/`--wanted` mark; `--currency CODE` prices every row in it. 1 request per row on top of the listing, so narrow with `--format`/`--country` and `--limit`, and pass `--max-requests N`: the rows past the cap stay unchecked, with a `Market:` note. No user needed.
 - **What is on my wantlist?** `get wantlist`, 5 wants a page (`--limit` 1-100, `--page`). Needs a token or OAuth.
 - **Which of these rows are on my wantlist?** Add `--wanted` to a listing (`search`, `get versions`, `get releases @a...|@l...`): each release row ends `· wanted`, `· not wanted` or `· wanted ?` (undecided), after `owned` with `--owned`. `get versions` and `get releases` rows carry the answer (no extra request); `search` reads your whole wantlist once (1 request per 100 wants). Needs a token or OAuth. Not on `get inventory`: use `--in-wantlist` there.
@@ -33,7 +33,7 @@ The output of each, line by line and in JSON, is in [references/commands.md](ref
 | Goal | Commands |
 |------|----------|
 | Check price | `search release "<title>"` → `price @r...` |
-| Compare the market of several pressings | `get versions @m...` → `get stats @r... @r... --currency EUR` (up to 10 refs, 2 requests each) |
+| Compare the market of several pressings | `get versions @m...` → `get stats @r... @r... --currency EUR` (any number of refs, 2 requests each) |
 | Cheapest pressing of an album for sale | `get versions @m... --format Vinyl --market --currency EUR --limit 20 --max-requests 30` (1 request per row on top of the page); compare the `for sale:` tails yourself: Discogs cannot sort versions by price |
 | Is anything on my wantlist for sale under X? | `get wantlist --for-sale --max-price X --currency EUR --max-requests 60` (1 request per want checked; paste the printed `Continue scan:` for the rest). Count and lowest price only: condition, sleeve condition, seller location and shipping cannot be filtered (the API lists no copies), so point the user at the release's Marketplace page on discogs.com for those. Needs a token or OAuth |
 | What does seller X have from my wantlist? | `get inventory <seller> --in-wantlist --condition VG+ --max-requests 60` (1 request per 100 wants, then 1 per 100 listings scanned; an empty wantlist: 1 inventory page, not a scan; paste the printed `Continue scan:` for the rest). Other filters: `--sleeve`, `--ships-from`, `--max-price X --currency EUR`; for the seller's VG+-or-better stock, drop `--in-wantlist` (no user needed), and for everything, `get inventory <seller>` (server-side pages). `--in-wantlist` needs a token or OAuth |
@@ -85,7 +85,7 @@ agent-discogs get stats @r847868
 
 `for sale: 45 from EUR 0.80` (`--currency CODE` for another currency); no seller settings or user needed.
 
-Cost: 2 per release (up to 10 refs a command).
+Cost: 2 per release, any number of refs a command.
 
 ### C6 Which pressing of an album is cheapest right now?
 
@@ -119,7 +119,7 @@ agent-discogs get collection --json --limit 100
 agent-discogs get stats @r847868 @r352665
 ```
 
-`have N · want N` (also on every search, versions and releases row, at no extra cost). For the collection, list its releases, then pass them to `get stats` 10 at a time.
+`have N · want N` (also on every search, versions and releases row, at no extra cost). For the collection, list its releases, then pass them to `get stats`, as many a command as the minute's budget covers (2 requests each).
 
 Cost: 2 per release; the collection list adds 2 (the username and the folder list) + 1 per 100 copies.
 
