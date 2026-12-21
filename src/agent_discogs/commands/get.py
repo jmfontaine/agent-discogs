@@ -94,7 +94,7 @@ from agent_discogs.projections import (
     project_stats,
     project_tracklist,
 )
-from agent_discogs.refs import make_ref, parse_ref
+from agent_discogs.refs import BARE_REF, make_ref, names_label, parse_ref
 from agent_discogs.rows import iter_tracks, known_year
 from agent_discogs.wantlist import market_of
 
@@ -174,6 +174,19 @@ def _resolve_ref(ref_string: str, noun: str) -> tuple[str, int]:
             )
         return noun, int(ref_string)
 
+    if BARE_REF.fullmatch(ref_string):
+        # A typed ref without its `@` (m3719): suggest the ref, never read
+        # the number as the noun's own id.
+        typed = f"@{ref_string}"
+        try:
+            _resolve_ref(typed, noun)
+        except ValueError as exc:
+            msg = f"{ref_string} is missing the @ of a ref, and {exc}"
+            raise ValueError(msg) from exc
+        raise ValueError(
+            f"{ref_string} is missing the @ of a ref: use {typed} with 'get {noun}'."
+        )
+
     entity_type, entity_id = parse_ref(ref_string)
 
     expected = NOUN_EXPECTED_TYPE.get(noun)
@@ -194,10 +207,15 @@ def _resolve_ref(ref_string: str, noun: str) -> tuple[str, int]:
 
         accepted = _a(expected) + ("" if also is None else f" or {_a(also)}")
         kinds = expected + ("" if also is None else f" or {also}")
-        raise ValueError(
-            f"{ref_string} is {_a(entity_type)}, not {accepted}. "
-            f"Use {_a(kinds)} ref or ID with 'get {noun}'."
-        )
+        if entity_type == "master" and expected == "release":
+            # Never the master's number as a release id: its releases.
+            advice = (
+                f"List its releases with 'agent-discogs get versions "
+                f"{make_ref('master', entity_id)}' and pass one release ref."
+            )
+        else:
+            advice = f"Use {_a(kinds)} ref or ID with 'get {noun}'."
+        raise ValueError(f"{ref_string} is {_a(entity_type)}, not {accepted}. {advice}")
 
     return entity_type, entity_id
 
@@ -732,7 +750,9 @@ def _flag_error(
         options.after,
         options.max_requests,
     )
-    label_refs = noun == "releases" and any(r.startswith("@l") for r in refs)
+    # `l647` counts as the label it names, so it fails alone with its
+    # correction rather than fail a `--year` scan flag.
+    label_refs = noun == "releases" and any(names_label(r) for r in refs)
     inventory_filters = (
         options.condition,
         options.sleeve,
@@ -1438,10 +1458,11 @@ def get(
     or collection, lists and wantlist, your own collection, lists and
     wantlist, which take no REF.
     REF is a typed ref (@r123, @a456) or raw Discogs ID; a list is a raw ID
-    only. Several refs run in sequence, with no limit on their number: each
-    costs its own requests (1 for most nouns), and a ref that fails, a 429
-    included, does not stop the later ones, which still send their uncached
-    requests.
+    only. A ref missing its @ (m3719), or a master where a release is needed,
+    fails with the fix in the error. Several refs run in sequence, with no
+    limit on their number: each costs its own requests (1 for most nouns),
+    and a ref that fails, a 429 included, does not stop the later ones,
+    which still send their uncached requests.
     """
     if not refs and noun not in REFLESS_NOUNS:
         ctx = click.get_current_context()
@@ -1466,8 +1487,10 @@ def _shortcut(noun: str, refs: tuple[str, ...], json_output: bool, full: bool) -
 def tracks(refs: tuple[str, ...], json_output: bool, full: bool) -> None:
     """Shortcut for: get tracklist REF...
 
-    Several refs run in sequence, 1 request each (none when cached), with no
-    limit on their number; after a 429 the later refs still send theirs."""
+    REF is a release ref (@r123) or raw id; a master ref fails with how to
+    list its releases. Several refs run in sequence, 1 request each (none
+    when cached), with no limit on their number; after a 429 the later refs
+    still send theirs."""
     _shortcut("tracklist", refs, json_output, full)
 
 
@@ -1477,7 +1500,8 @@ def tracks(refs: tuple[str, ...], json_output: bool, full: bool) -> None:
 def price(refs: tuple[str, ...], json_output: bool, full: bool) -> None:
     """Shortcut for: get price REF...
 
-    Several refs run in sequence, 3 requests each (2 with --json --full, none
-    when cached), with no limit on their number; after a 429 the later refs
-    still send theirs."""
+    REF is a release ref (@r123) or raw id; a master ref fails with how to
+    list its releases. Several refs run in sequence, 3 requests each (2 with
+    --json --full, none when cached), with no limit on their number; after a
+    429 the later refs still send theirs."""
     _shortcut("price", refs, json_output, full)

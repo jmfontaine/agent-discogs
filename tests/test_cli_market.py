@@ -420,8 +420,8 @@ class TestGetStats:
         assert result.exit_code == 1
         first, second = result.stdout.rstrip("\n").split("\n\n")
         assert first == (
-            "✗ @m3719 is a master, not a release. Use a release ref or ID with "
-            "'get stats'."
+            "✗ @m3719 is a master, not a release. List its releases with "
+            "'agent-discogs get versions @m3719' and pass one release ref."
         )
         assert second == _FIRST
         assert _paths(sent) == ["/releases/847868", "/marketplace/stats/847868"]
