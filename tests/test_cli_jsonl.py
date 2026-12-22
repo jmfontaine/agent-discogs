@@ -137,6 +137,30 @@ class TestRecords:
         }
         assert [path for path, _ in api.sends] == [f"/releases/{n}" for n in (1, 2, 3)]
 
+    def test_progress_reports_only_the_lookups_that_finished(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The `interrupted` records of refs Ctrl-C left undone get no
+        progress line."""
+
+        def respond(path: str, params: dict[str, str]) -> object:
+            if path == "/releases/2":
+                raise KeyboardInterrupt
+            return _catalogue(path, params)
+
+        _FakeAPI(monkeypatch, respond)
+        result = _run("tracks", "@r1", "@r2", "@r3", "--jsonl", "--progress")
+        assert result.exit_code == 130
+        assert [r["kind"] for r in _records(result)] == [
+            "result",
+            "incomplete",
+            "incomplete",
+        ]
+        progress = [
+            line for line in result.stderr.splitlines() if line.startswith("progress")
+        ]
+        assert progress == ["progress 1/3 @r1: result"]
+
     def test_a_ctrl_c_while_writing_waits_for_the_record(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
