@@ -4,7 +4,7 @@ The commands every task uses: the global flags, `search`, the database nouns of 
 
 ## Global Flags
 
-Global flags precede the command (`agent-discogs --cached price @r847868`). After it, one (but `--help`, `--version`) is a usage error (exit 2, nothing sent) whose message says to put it before.
+Global flags precede the command (`agent-discogs --cached price @r847868`). After the command, each is a usage error (exit 2, nothing sent) that says to move it, except `--help` (the command's help) and `--version` (no move hint).
 
 | Flag | Description |
 |------|-------------|
@@ -12,7 +12,7 @@ Global flags precede the command (`agent-discogs --cached price @r847868`). Afte
 | `--fresh` | Bypass the cache for this command. Every request goes to the API and is not stored: a later run without it may still see the older cached entry (1h TTL). A read under it never opens the cache, so it works when others fail with `cache_error` (not `cache clear`). Mutually exclusive with `--cached` (exit 2). It re-reads the `--owned` collection and the `--for-sale` Marketplace stats too: use it when current numbers matter. |
 | `--debug` | Trace panel on stderr after the budget line: one row per response (path, status, timing or `cache`; a `--cached` miss or a failed connection has no row), scan statistics, cache size (or `unknown`), output size with a token estimate, plus the SDK's log lines, live. `AGENT_DISCOGS_DEBUG=1` does the same. stdout and the exit code are unchanged. |
 | `--budget-json` | Last stderr line `api-budget: {...}`: `requests` (failed sends included), `cache_hits`, `cache_misses`, `rate_limited` (429s), `remaining`/`limit` (last reported), `retry_after` (last 429's, s); `null`: unknown. None without a request. |
-| `--color auto\|always\|never` | Color the text output's framing (refs, section labels, the `✗` of an error, the `⚠` budget warning, page counts and the `Next page:` prefix), never a Discogs value. `auto` (the default) colors stdout and stderr separately, each only when it is a terminal, `NO_COLOR` is unset or empty, and `TERM` is not `dumb`; `always` and `never` override that. A pipe gets no color, so piped output is unchanged. In a pseudo-terminal harness, set `NO_COLOR=1` or `--color never`. A `--json` command is never colored, stderr included, and neither are `--help` and `skills`. |
+| `--color auto\|always\|never` | Color the text output's framing (refs, section labels, the `✗` of an error, the `⚠` budget warning, page counts and the `Next page:` prefix), never a Discogs value. `auto` (the default) colors stdout and stderr separately, each only when it is a terminal, `NO_COLOR` is unset or empty, and `TERM` is not `dumb`; `always` and `never` override that. A pipe gets no color. In a pseudo-terminal harness, set `NO_COLOR=1` or `--color never`. A `--json` command is never colored, stderr included, and neither are `--help` and `skills`. |
 | `--help` | Show help |
 | `--version` | Show version |
 
