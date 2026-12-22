@@ -394,7 +394,8 @@ class TestRejected:
         ("argv", "message"),
         [
             (["tracks", "@r1", "--progress"], "--progress requires --jsonl."),
-            (["get", "release", "@r1", "--full"], "--full requires --json or --jsonl."),
+            (["get", "release", "@r1", "--full"], "--full requires --json."),
+            (["tracks", "@r1", "--full"], "--full requires --json."),
             (["get", "wantlist", "--full"], "--full requires --json."),
             (
                 ["get", "collection", "--progress"],
