@@ -33,6 +33,8 @@ Errors under `--json` are a JSON document on stdout with exit code 1:
 {"error":{"code":"not_found","message":"Master @m... not found.","hint":"Try: agent-discogs search \"<title>\"","status":404}}
 ```
 
+Under `--jsonl`, an error of one ref is an `error` record holding the same object, and an error of the whole command (a rejected flag, a client that cannot be built, credentials that name no user for `get owned` or `--owned`) is this envelope, on one line ([JSON Lines](json-output.md#json-lines---jsonl)). Before any request, `invalid_argument` rejects `--json` with `--jsonl` (`--json and --jsonl are two output formats: pass one.`), `--jsonl` or `--progress` on a noun that takes no refs ([Flags per noun](commands.md#flags-per-noun): `--jsonl and --progress write one record per ref, and 'get collection' takes no ref: use --json.`), and `--progress` without `--jsonl` (`--progress requires --jsonl.`); `--full` without either is `--full requires --json or --jsonl.` (`--full requires --json.` on those nouns)
+
 Codes:
 
 - `not_found`: a `get release --master-year` whose master was deleted carries one in `master_year_error`, with the release printed and exit 0 (see [release](commands.md#release))

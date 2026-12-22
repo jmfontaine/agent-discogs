@@ -6,8 +6,11 @@ their own module, with the flag checks only they use."""
 
 from __future__ import annotations
 
+import contextlib
 import functools
+import signal
 import sys
+from collections.abc import Generator
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,7 +18,7 @@ import click
 from click.core import ParameterSource
 from discogs_sdk import CacheMissError, CurrencyCode, Discogs, NotFoundError
 
-from agent_discogs import account, style
+from agent_discogs import account, sanitize, style
 from agent_discogs.account import require_user
 from agent_discogs.client import get_client
 from agent_discogs.collection import (
@@ -71,7 +74,7 @@ from agent_discogs.formatting import (
     format_tracklist,
 )
 from agent_discogs.inventory import GRADES, grade
-from agent_discogs.json_output import Mode, dump, full_dump
+from agent_discogs.json_output import Mode, dump, dump_line, full_dump
 from agent_discogs.pagination import (
     DEFAULT_LIMIT,
     fetch_page,
@@ -477,7 +480,8 @@ def _complete_sort(
 
 
 # Which `get` options each noun takes, by click parameter name. Every other
-# noun takes only --json/--full. The per-ref nuances of `releases` (--role and
+# noun takes only the output flags (--json, --jsonl, --full, --progress, in
+# `_JSON_OPTIONS`). The per-ref nuances of `releases` (--role and
 # --sort need an artist, --year a label) are checked in _flag_error.
 NOUN_OPTIONS: dict[str, frozenset[str]] = {
     "collection": frozenset(
@@ -575,7 +579,7 @@ NOUN_SPECIFIC_OPTIONS: frozenset[str] = frozenset().union(*NOUN_OPTIONS.values()
 
 @dataclass(frozen=True)
 class GetOptions:
-    """Every option of `get` but `--json` and `--full`, under click's
+    """Every option of `get` but the output flags (`_JSON_OPTIONS`), under click's
     parameter names and with click's defaults, plus `explicit`, the
     noun-specific options the user supplied (`_explicit_options()`). `get`
     builds it once from what click hands over; the `tracks` and `price`
@@ -825,7 +829,7 @@ def _flag_error(
         takes = (
             ", ".join(sorted(option_flag(name) for name in accepted))
             if accepted
-            else "only --json and --full"
+            else "only --json, --jsonl, --full and --progress"
         )
         return (
             f"{', '.join(rejected)} {verb} not apply to 'get {noun}'. "
@@ -862,11 +866,32 @@ def _flag_error(
     return None
 
 
-def _mode(json_output: bool, full: bool) -> Mode:
-    """`--full` is a JSON shape switch, so it needs `--json`; say so up front."""
-    if full and not json_output:
-        fail(ValueError("--full requires --json."), json_output=False)
-    return Mode(json=json_output, full=full)
+def _mode(
+    noun: str, json_output: bool, full: bool, jsonl: bool, progress: bool
+) -> Mode:
+    """`--json` and `--jsonl` are two output formats; `--full` shapes either,
+    and `--progress` reports `--jsonl` records, so each needs its format.
+    `--jsonl` writes one record per ref, so the nouns that print one
+    document (no ref, or a seller's username) take neither it nor
+    `--progress`, and their `--full` needs `--json`. Say so up front, before
+    any request."""
+    streams = noun not in REFLESS_NOUNS and noun not in USERNAME_NOUNS
+    if (jsonl or progress) and not streams:
+        takes = "a seller's username" if noun in USERNAME_NOUNS else "no ref"
+        message = (
+            "--jsonl and --progress write one record per ref, and "
+            f"'get {noun}' takes {takes}: use --json."
+        )
+        fail(ValueError(message), json_output=json_output or jsonl)
+    if json_output and jsonl:
+        message = "--json and --jsonl are two output formats: pass one."
+        fail(ValueError(message), json_output=True)
+    if full and not (json_output or jsonl):
+        needs = "--json or --jsonl" if streams else "--json"
+        fail(ValueError(f"--full requires {needs}."), json_output=False)
+    if progress and not jsonl:
+        fail(ValueError("--progress requires --jsonl."), json_output=json_output)
+    return Mode(json=json_output or jsonl, full=full, lines=jsonl)
 
 
 def _run_one(
@@ -951,8 +976,172 @@ def _run_one(
     return _get_tracklist(client, entity_id, mode), False
 
 
+# The objects in which a ref noun's JSON document reports a read that
+# stopped short (`ScanStop.document()`), in the order they are read.
+_STOP_KEYS = {
+    "releases": ("pagination",),
+    "versions": ("pagination", "market_read"),
+    "owned": ("collection",),
+}
+
+
+def _stop_reason(noun: str, document: Any) -> str | None:
+    """Why the read behind a noun's JSON document stopped short, from the
+    objects the CLI itself adds (`_STOP_KEYS`), never from Discogs data.
+    Each of those nouns' documents is an object."""
+    for key in _STOP_KEYS.get(noun, ()):
+        value = document.get(key)
+        if isinstance(value, dict) and "stop_reason" in value:
+            return value["stop_reason"]
+    return None
+
+
+def _record(
+    client: Discogs,
+    noun: str,
+    ref: str,
+    position: int,
+    options: GetOptions,
+    mode: Mode,
+) -> tuple[dict[str, Any], bool]:
+    """The `--jsonl` record of one ref, and whether it fails the command:
+    `result` with the ref's `--json` document; `incomplete` with it when its
+    read stopped short (the document's own `stop_reason`, or `cache_miss`
+    for a `get versions --market` row not cached, which fails the command
+    as with `--json`); `error` with the error object of a `--json` list."""
+    record: dict[str, Any] = {"kind": "result", "position": position, "ref": ref}
+    try:
+        document, missed = _run_one(client, noun, ref, options, mode)
+    except Exception as e:  # noqa: BLE001
+        record.update(kind="error", error=error_document(e, f"{noun.title()} {ref}"))
+        return record, True
+    stop = _stop_reason(noun, document) or ("cache_miss" if missed else None)
+    if stop is not None:
+        record.update(kind="incomplete", stop_reason=stop)
+    record["result"] = document
+    return record, missed
+
+
+def _report(record: dict[str, Any], total: int) -> None:
+    """The `--progress` line of a record, on stderr: its position, its ref
+    as one display line, its kind and, for an error or a stop, why."""
+    why = record["error"]["code"] if "error" in record else record.get("stop_reason")
+    print(
+        f"progress {record['position']}/{total} {sanitize.line(record['ref'])}: "
+        + record["kind"]
+        + (f" ({why})" if why else ""),
+        file=sys.stderr,
+        flush=True,
+    )
+
+
+@contextlib.contextmanager
+def _interrupt_deferred() -> Generator[None]:
+    """Hold Ctrl-C (SIGINT) off until the block ends, so a `--jsonl` record
+    is written whole and counted as done, or not at all. A Ctrl-C during the
+    block is noted by a handler of its own, and handed to the handler it
+    replaced as the block ends (the default one raises KeyboardInterrupt).
+    A Python signal handler runs on every platform, where a signal mask
+    would not (Windows)."""
+    caught: list[bool] = []
+    previous = signal.signal(signal.SIGINT, lambda *_: caught.append(True))
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous)
+        if caught and callable(previous):
+            previous(signal.SIGINT, None)
+        elif caught and previous == signal.SIG_DFL:
+            signal.raise_signal(signal.SIGINT)
+
+
+def _write_interrupted(refs: tuple[str, ...], done: int) -> None:
+    """After a Ctrl-C, an `incomplete` record for each ref past the first
+    `done`, with `stop_reason` `interrupted`."""
+    with _interrupt_deferred():
+        for position, ref in enumerate(refs[done:], done + 1):
+            dump_line(
+                {
+                    "kind": "incomplete",
+                    "position": position,
+                    "ref": ref,
+                    "stop_reason": "interrupted",
+                }
+            )
+
+
+def _stream(
+    noun: str,
+    refs: tuple[str, ...],
+    options: GetOptions,
+    mode: Mode,
+    *,
+    progress: bool,
+) -> None:
+    """`--jsonl`: each ref's record (`_record()`), written and flushed as the
+    ref ends, the previous one released before the next lookup. An
+    interruption (Ctrl-C), from the credential check on, writes an
+    `incomplete` record with `stop_reason` `interrupted` for each ref not
+    done, then exits 130 as any interrupted command. A command-level error
+    is `fail()`'s envelope, never a record, printed outside the interrupt
+    handling, so no record follows it. Exit 1 if any ref failed, as with
+    `--json`."""
+    try:
+        client = _connect(noun, options)
+    except KeyboardInterrupt:
+        _write_interrupted(refs, 0)
+        raise
+    except Exception as e:  # noqa: BLE001
+        fail(e, json_output=True)
+    failed = False
+    done = 0
+    try:
+        for position, ref in enumerate(refs, 1):
+            record, ref_failed = _record(client, noun, ref, position, options, mode)
+            with _interrupt_deferred():
+                dump_line(record)
+                done = position
+            failed = failed or ref_failed
+            if progress:
+                _report(record, len(refs))
+            del record
+    except KeyboardInterrupt:
+        _write_interrupted(refs, done)
+        raise
+    if failed:
+        sys.exit(1)
+
+
+def _connect(noun: str, options: GetOptions) -> Discogs:
+    """The client, once the credentials name a user when the noun or a flag
+    reads the user's own data. Either check raises; the caller reports it
+    (`fail()`), inside its error boundary: the user check builds a throwaway
+    client, which can fail like `get_client()`, and `UserRequiredError` is
+    `auth_required`."""
+    feature = {
+        "collection": "get collection",
+        "lists": "get lists",
+        "owned": "get owned",
+        "wantlist": "get wantlist",
+    }.get(noun)
+    if feature is None and options.in_wantlist:
+        feature = "--in-wantlist"
+    elif feature is None and options.owned:
+        feature = "--owned"
+    elif feature is None and options.wanted:
+        feature = "--wanted"
+    if feature:
+        require_user(feature)
+    return get_client()
+
+
 def _dispatch(
-    noun: str, refs: tuple[str, ...], options: GetOptions, mode: Mode
+    noun: str,
+    refs: tuple[str, ...],
+    options: GetOptions,
+    mode: Mode,
+    *,
+    progress: bool = False,
 ) -> None:
     """Shared dispatch for get, tracks, and price: one or many refs.
 
@@ -967,33 +1156,19 @@ def _dispatch(
     failed, or a `get versions --market` row was not cached. With one ref the
     shape is unchanged, including the single-error path (`fail()`: stderr
     text or a JSON envelope). `collection`, `lists` and `wantlist` take no ref and
-    `inventory` one username; each prints one document.
+    `inventory` one username; each prints one document, so none takes
+    `--jsonl`, which `_stream()` serves with one record per ref, one ref
+    included. A command-level error (a flag, the user, the client) is the
+    JSON envelope under `--jsonl` too, never a record.
     """
     flag_error = _flag_error(noun, refs, options, mode)
     if flag_error:
         fail(ValueError(flag_error), json_output=mode.json)
-    feature = {
-        "collection": "get collection",
-        "lists": "get lists",
-        "owned": "get owned",
-        "wantlist": "get wantlist",
-    }.get(noun)
-    if feature is None and options.in_wantlist:
-        feature = "--in-wantlist"
-    elif feature is None and options.owned:
-        feature = "--owned"
-    elif feature is None and options.wanted:
-        feature = "--wanted"
-    if feature:
-        # Inside the boundary: the check builds a throwaway client, which can
-        # fail like get_client() below; UserRequiredError is auth_required.
-        try:
-            require_user(feature)
-        except Exception as e:  # noqa: BLE001
-            fail(e, json_output=mode.json)
-
+    if mode.lines:
+        _stream(noun, refs, options, mode, progress=progress)
+        return
     try:
-        client = get_client()
+        client = _connect(noun, options)
     # classify() maps every exception to a coded, recovery-oriented error, so
     # catching broadly is the point.
     except Exception as e:  # noqa: BLE001
@@ -1146,10 +1321,25 @@ _JSON_OPTIONS = [
         help="Output JSON (a compact projection of what the text view shows)",
     ),
     click.option(
+        "--jsonl",
+        is_flag=True,
+        default=False,
+        callback=style.off_for_json,
+        help="Output JSON Lines: one record per ref (kind, position, ref, and "
+        "its result or error), written as each ref ends",
+    ),
+    click.option(
         "--full",
         is_flag=True,
         default=False,
-        help="With --json: the complete, normalized record instead of the projection",
+        help="With --json or --jsonl: the complete, normalized record instead "
+        "of the projection",
+    ),
+    click.option(
+        "--progress",
+        is_flag=True,
+        default=False,
+        help="With --jsonl: one line on stderr as each ref ends",
     ),
 ]
 
@@ -1445,7 +1635,9 @@ def get(
     noun: str,
     refs: tuple[str, ...],
     json_output: bool,
+    jsonl: bool,
     full: bool,
+    progress: bool,
     **options: Any,
 ) -> None:
     """Get entity details for one or more refs.
@@ -1462,46 +1654,62 @@ def get(
     fails with the fix in the error. Several refs run in sequence, with no
     limit on their number: each costs its own requests (1 for most nouns),
     and a ref that fails, a 429 included, does not stop the later ones,
-    which still send their uncached requests.
+    which still send their uncached requests. --jsonl writes each ref's
+    record as it ends (not for collection, lists, wantlist or inventory).
     """
     if not refs and noun not in REFLESS_NOUNS:
         ctx = click.get_current_context()
         param = next(p for p in ctx.command.params if p.name == "refs")
         raise click.MissingParameter(ctx=ctx, param=param)
-    mode = _mode(json_output, full)
+    noun = NOUN_ALIASES.get(noun, noun)
+    mode = _mode(noun, json_output, full, jsonl, progress)
     _dispatch(
-        NOUN_ALIASES.get(noun, noun),
+        noun,
         refs,
         GetOptions(**options, explicit=_explicit_options()),
         mode,
+        progress=progress,
     )
 
 
-def _shortcut(noun: str, refs: tuple[str, ...], json_output: bool, full: bool) -> None:
-    _dispatch(noun, refs, GetOptions(), _mode(json_output, full))
+def _shortcut(
+    noun: str,
+    refs: tuple[str, ...],
+    json_output: bool,
+    jsonl: bool,
+    full: bool,
+    progress: bool,
+) -> None:
+    mode = _mode(noun, json_output, full, jsonl, progress)
+    _dispatch(noun, refs, GetOptions(), mode, progress=progress)
 
 
 @click.command()
 @click.argument("refs", nargs=-1, required=True, metavar="REF...")
 @_json_options
-def tracks(refs: tuple[str, ...], json_output: bool, full: bool) -> None:
+def tracks(
+    refs: tuple[str, ...], json_output: bool, jsonl: bool, full: bool, progress: bool
+) -> None:
     """Shortcut for: get tracklist REF...
 
     REF is a release ref (@r123) or raw id; a master ref fails with how to
     list its releases. Several refs run in sequence, 1 request each (none
     when cached), with no limit on their number; after a 429 the later refs
-    still send theirs."""
-    _shortcut("tracklist", refs, json_output, full)
+    still send theirs. --jsonl writes each ref's record as it ends."""
+    _shortcut("tracklist", refs, json_output, jsonl, full, progress)
 
 
 @click.command()
 @click.argument("refs", nargs=-1, required=True, metavar="REF...")
 @_json_options
-def price(refs: tuple[str, ...], json_output: bool, full: bool) -> None:
+def price(
+    refs: tuple[str, ...], json_output: bool, jsonl: bool, full: bool, progress: bool
+) -> None:
     """Shortcut for: get price REF...
 
     REF is a release ref (@r123) or raw id; a master ref fails with how to
-    list its releases. Several refs run in sequence, 3 requests each (2 with
-    --json --full, none when cached), with no limit on their number; after a
-    429 the later refs still send theirs."""
-    _shortcut("price", refs, json_output, full)
+    list its releases.     Several refs run in sequence, 3 requests each (2 with
+    --full, none when cached), with no limit on their number; after a 429
+    the later refs still send theirs. --jsonl writes each ref's record as it
+    ends."""
+    _shortcut("price", refs, json_output, jsonl, full, progress)

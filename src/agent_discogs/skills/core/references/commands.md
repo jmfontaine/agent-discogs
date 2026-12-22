@@ -172,7 +172,7 @@ Discogs writes links into artist and label profiles and release notes as markup,
 | Flag | Description |
 |------|-------------|
 | `--json` | JSON output: a compact projection of the text view, plus `url` on `release`, `master`, `artist`, `label`, `list` and each `lists` row: the absolute Discogs web page (never in text; `versions` and `releases` rows only when Discogs sends one, which it does not today; never on list items, `tracklist`, `price`, `stats`, `credits`, and `identifiers`: use `release` for the link). Errors become `{"error":{"code",...}}` on stdout |
-| `--full` | With `--json`: the complete record, normalized as for `search` (a track's `type` too) |
+| `--full` | With `--json`/`--jsonl`: the complete record, normalized as for `search` (a track's `type` too) |
 | `--limit` | `releases`, `versions`, `collection`, `lists`, `wantlist`, `inventory`: results per page, 1-100 (default: 5); with a `collection` filter, `wantlist --for-sale` or an `inventory` filter, how many matches to collect |
 | `--page` | Page number, from 1 (server-side pages: `versions` without a `--release-type` scan, `collection` without a filter, `lists`, `wantlist`, `inventory` without a filter, `releases` without `--role` / label `--year`); rejected with a `collection` filter, `wantlist --for-sale`, an `inventory` filter and `versions --release-type official` (or `unofficial --format ...`) |
 | `--after` | Continuation cursor copied from the previous `Next page:` / `Continue scan:` line (`releases --role`, `releases @l... --year`, `versions --release-type official` or `unofficial --format ...`, `collection` with a filter, `wantlist --for-sale`, and `inventory` with a filter, one ref only) |
@@ -213,7 +213,7 @@ A blank `--country`, `--format`, `--label`, `--year` or `--sort` is `invalid_arg
 
 Each flag applies only to the nouns below. Any other flag fails with `invalid_argument` before a request is made, even one set to its default value (`--limit 5`). `--after` and `--max-requests` also need exactly one ref: a cursor continues one listing, and a capped listing continues one ref at a time.
 
-| Noun | Flags besides `--json` / `--full` |
+| Noun | Flags besides `--json`, `--full`; with refs `--jsonl`, `--progress` |
 |------|-----------------------------------|
 | `release` | `-v, --verbose`, `-c, --compact`, `--master-year` |
 | `releases @a...` | `--limit`, `--page`, `--role`, `--sort`, `--desc`, `--owned`, `--wanted`, `--after` and `--max-requests` (with `--role`) |

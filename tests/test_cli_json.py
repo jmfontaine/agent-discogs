@@ -620,7 +620,7 @@ class TestJsonGet:
     def test_get_full_requires_json(self) -> None:
         self._set_client(fake_client())
         result = CliRunner().invoke(cli, ["get", "--full", "master", "@m3719"])
-        assert text_error(result) == "✗ --full requires --json.\n"
+        assert text_error(result) == "✗ --full requires --json or --jsonl.\n"
 
 
 class TestJsonShortcuts:
@@ -658,7 +658,7 @@ class TestJsonShortcuts:
         }
 
         result = CliRunner().invoke(cli, ["price", "--full", "@r123"])
-        assert text_error(result) == "✗ --full requires --json.\n"
+        assert text_error(result) == "✗ --full requires --json or --jsonl.\n"
 
 
 class TestReleaseMasterYear:

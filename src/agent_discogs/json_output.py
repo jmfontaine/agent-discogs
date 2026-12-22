@@ -37,10 +37,13 @@ Projector = Callable[[Any], Any]
 
 
 class Mode(NamedTuple):
-    """How a command should emit: text, projected JSON, or the full SDK record."""
+    """How a command should emit: text, projected JSON, or the full SDK
+    record; `lines` (`--jsonl`, which sets `json` too) writes one record per
+    ref instead of one document."""
 
     json: bool = False
     full: bool = False
+    lines: bool = False
 
     def entity(self, obj: Any, project: Projector) -> Any:
         """The JSON document for one entity under this mode."""
@@ -96,6 +99,14 @@ def full_dump(model: Any) -> dict[str, Any]:
 def dump(data: Any) -> None:
     """Print an already-projected document."""
     _emit(data)
+
+
+def dump_line(data: Any) -> None:
+    """Print one `--jsonl` record and flush it, so a reader has it before
+    the next one is built and keeps it when the run is interrupted. The
+    record and its newline go out in one write."""
+    sys.stdout.write(dumps(data) + "\n")
+    sys.stdout.flush()
 
 
 def page_document(
