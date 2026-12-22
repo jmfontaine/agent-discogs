@@ -871,16 +871,17 @@ def _mode(
 ) -> Mode:
     """`--json` and `--jsonl` are two output formats; `--full` shapes either,
     and `--progress` reports `--jsonl` records, so each needs its format.
-    `--jsonl` writes one record per ref, so the nouns that print one
-    document (no ref, or a seller's username) take neither it nor
-    `--progress`. Say so up front, before any request. `--full` alone keeps
-    the message it had before `--jsonl` existed, which its callers may match."""
+    `--jsonl` writes one record per ref of a noun that accepts several, so
+    the nouns that print one document (no ref, or a seller's username) take
+    neither it nor `--progress`. Say so up front, before any request.
+    `--full` alone keeps the message it had before `--jsonl` existed, which
+    its callers may match."""
     streams = noun not in REFLESS_NOUNS and noun not in USERNAME_NOUNS
     if (jsonl or progress) and not streams:
         takes = "a seller's username" if noun in USERNAME_NOUNS else "no ref"
         message = (
-            "--jsonl and --progress write one record per ref, and "
-            f"'get {noun}' takes {takes}: use --json."
+            "--jsonl and --progress need a command that accepts several refs, "
+            f"and 'get {noun}' takes {takes}: use --json."
         )
         fail(ValueError(message), json_output=json_output or jsonl)
     if json_output and jsonl:
@@ -1387,6 +1388,11 @@ class _GetCommand(click.Command):
     """`get`, whose `--random` count is optional (see `_negative_counts`)."""
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        return super().parse_args(ctx, self.normalize(args))
+
+    def normalize(self, args: list[str]) -> list[str]:
+        """`args` as click's parser must read them: a negative `--random`
+        count given a leading space (`_negative_counts()`)."""
         takes_value = frozenset(
             name
             for param in self.params
@@ -1395,7 +1401,7 @@ class _GetCommand(click.Command):
             and param.name != "random_"
             for name in param.opts
         )
-        return super().parse_args(ctx, _negative_counts(args, takes_value))
+        return _negative_counts(args, takes_value)
 
 
 @click.command(cls=_GetCommand)
