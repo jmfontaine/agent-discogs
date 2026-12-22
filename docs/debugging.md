@@ -4,7 +4,7 @@
 
 `--debug` (or `AGENT_DISCOGS_DEBUG=1`) prints a trace panel to stderr after the [budget line](caching-and-budget.md#budget): one row per response with status and timing (`cache` for cache hits; a `--cached` miss or a failed connection has no response and no row), scan statistics for client-side filters, cache size, and output size with a rough token estimate.
 
-The SDK's own log lines (`[sdk] HTTP request ...`, `[sdk] Cache hit ...`) stream to stderr in real time.
+The SDK's own log lines (`[sdk] HTTP request ...`, `[sdk] Cache hit ...`) stream to stderr in real time, and so do the `progress` lines of `--jsonl --progress` ([JSON Lines](json-output.md#json-lines---jsonl)), each after its ref's requests.
 
 `--debug` is a global flag: it goes before the command (`agent-discogs --debug get artist @a3857`); after it, it is [a usage error](errors.md#a-global-flag-after-the-command).
 
@@ -57,4 +57,4 @@ Only the CLI's own framing is colored, never a Discogs value: refs (`@r847868`) 
 
 The one exception is the markup Discogs writes into profiles and notes. A ref it links to (`[l647]`) prints as a ref, in cyan like any other, and its formatting tags become text attributes, never colors: `[b]` bold, `[i]` italic, `[u]` and a link's text underlined, `[s]` struck through. The CLI writes each of these codes itself and closes each one with a reset before the line ends, so a style cannot run into the next field or line.
 
-A `--json` command is never colored, on either stream: its stdout, the JSON error envelope, and the budget line and `--debug` panel on stderr stay plain even with `--color always`. `--help` and `skills` are never colored either.
+A `--json` or `--jsonl` command is never colored, on either stream: its stdout, the JSON error envelope, and the budget line and `--debug` panel on stderr stay plain even with `--color always`. `--help` and `skills` are never colored either.

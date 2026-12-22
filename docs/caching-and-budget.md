@@ -79,7 +79,7 @@ The line is on stderr and never inside `--json` output; commands that make no re
 
 ## What commands cost
 
-What commands cost (network requests; listing rows are per ref):
+What commands cost (network requests; listing rows are per ref). `--jsonl` costs what `--json` costs, and `--jsonl --full` what `--json --full` costs:
 
 | Command | Requests |
 |---|---|

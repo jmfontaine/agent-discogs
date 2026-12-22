@@ -71,6 +71,7 @@ Global options (before the command):
 
 Common options (after the command; <command> --help lists them all):
   --json           JSON projection of the text view; --json --full: the record
+  --jsonl          get, tracks, price: one JSON line per ref, as each ends
   --limit N        Results per page, 1-100
   --page N         A server-side page, from 1 (a client-side scan: --after)
   --after CURSOR   Continue a client-side scan, as its last line says
