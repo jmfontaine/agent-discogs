@@ -187,7 +187,7 @@ api: 0 requests · cached
 api: 4 requests · 6/60 left this minute ⚠ pause ~60s before uncached calls
 ```
 
-The count is what this command spent: every request sent, a failed connection included. The CLI never retries or sleeps: a 429, a 5xx or a connection failure is reported as that request's error without a retry (with several refs, the other refs still run), and whether to retry is your call. `43/60` is what Discogs reported after its last request. It is never part of `--json` output. Commands that make no request print nothing.
+The count is what this command spent: every request sent, a failed connection included. The CLI never retries or sleeps: a 429, a 5xx or a connection failure is reported as that request's error without a retry (with several refs, the other refs still run), and whether to retry is your call. `43/60` is what Discogs reported after its last request. It is never part of `--json` output; `--budget-json` adds it as JSON. Commands that make no request print nothing.
 
 What each database command costs: [Request costs](references/commands.md#request-costs).
 

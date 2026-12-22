@@ -22,7 +22,7 @@ from discogs_sdk import (
     RateLimitError,
 )
 
-from agent_discogs import keychain, sanitize, style
+from agent_discogs import keychain, sanitize, style, trace
 from agent_discogs.account import (
     CURRENCY_FIELD,
     UnknownFormatError,
@@ -332,6 +332,7 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
         # The SDK parses Retry-After (seconds or an HTTP date). Round a fraction
         # up, so the hint never suggests retrying before the server asked; 0 is
         # a real answer, not a missing one.
+        trace.note_rate_limit(exc)
         seconds = exc.retry_after_seconds
         retry_after = None if seconds is None else math.ceil(seconds)
         wait = (

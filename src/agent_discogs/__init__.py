@@ -17,6 +17,7 @@ from agent_discogs.commands.search import search
 from agent_discogs.commands.skills import skills
 from agent_discogs.commands.status import status
 from agent_discogs.errors import format_error
+from agent_discogs.json_output import dumps
 
 ALIASES: dict[str, str] = {
     "find": "search",
@@ -65,6 +66,7 @@ Global options (before the command):
                    auth login, which must reach Discogs, refuses it
   --fresh          Bypass the cache for this command
   --debug          Request trace and timings on stderr
+  --budget-json    Last on stderr, the budget as JSON: 'api-budget: {...}'
   --color WHEN     auto (default), always or never
   --version        Show version and exit
   --help           Show this message and exit
@@ -282,6 +284,7 @@ def _json_first(
 # the hint shows it before the command (`NoSuchOption` carries no value).
 _GLOBAL_OPTIONS = {
     "--debug": "--debug",
+    "--budget-json": "--budget-json",
     "--cached": "--cached",
     "--fresh": "--fresh",
     "--color": "--color never",
@@ -296,6 +299,14 @@ _GLOBAL_OPTIONS = {
     envvar="AGENT_DISCOGS_DEBUG",
     help="Print request trace and timings to stderr.",
 )
+@click.option(
+    "--budget-json",
+    is_flag=True,
+    help="End stderr with the request budget as one JSON line, prefixed "
+    "'api-budget: ' (requests, cache hits and misses, 429s, the allowance "
+    "left and the last Retry-After; null when unknown). None when no request "
+    "was made.",
+)
 @click.option("--cached", is_flag=True, help="Serve only from cache; fail on a miss.")
 @click.option("--fresh", is_flag=True, help="Bypass the cache for this command.")
 @click.option(
@@ -306,7 +317,12 @@ _GLOBAL_OPTIONS = {
 )
 @click.pass_context
 def cli(
-    ctx: click.Context, debug: bool, cached: bool, fresh: bool, color: style.Mode
+    ctx: click.Context,
+    debug: bool,
+    budget_json: bool,
+    cached: bool,
+    fresh: bool,
+    color: style.Mode,
 ) -> None:
     """Token-efficient Discogs CLI for AI agents."""
     style.configure(ctx, color)
@@ -315,7 +331,10 @@ def cli(
         raise click.UsageError(msg)
     # Close callbacks run last registered first: registered before begin(), the
     # closer runs after finish() has printed, so the --debug panel measures
-    # the cache before closing checkpoints its WAL away.
+    # the cache before closing checkpoints its WAL away. The budget summary,
+    # registered first, prints last, after the footer and the panel.
+    if budget_json:
+        ctx.call_on_close(_print_budget)
     ctx.call_on_close(functools.partial(client.close_client, ctx))
     trace.begin(ctx, debug=debug)
     if cached:
@@ -324,6 +343,15 @@ def cli(
         client.request_cache_scope(ctx, "no_cache")
     if ctx.invoked_subcommand is None:
         click.echo(ctx.get_help())
+
+
+def _print_budget() -> None:
+    """`--budget-json`: the invocation's budget (`trace.budget()`) as one
+    JSON line on stderr, after everything else, or nothing when no request
+    was made."""
+    summary = trace.budget()
+    if summary is not None:
+        print(f"api-budget: {dumps(summary)}", file=sys.stderr)
 
 
 cli.add_command(auth)

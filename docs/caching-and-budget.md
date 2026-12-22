@@ -77,6 +77,25 @@ The count is what this command spent: every HTTP request sent, including one who
 
 The line is on stderr and never inside `--json` output; commands that make no request (`status`, `skills`, `cache clear`, `completion`) print nothing.
 
+### --budget-json
+
+For a program deciding whether another lookup can run, the global flag `--budget-json` (before the command) ends stderr with one more line: `api-budget: ` and a JSON object, after the budget line and the `--debug` panel, so it is always the last line of stderr. stdout and the exit status are the same as without it.
+
+```
+api-budget: {"requests":3,"cache_hits":1,"cache_misses":0,"rate_limited":1,"remaining":43,"limit":60,"retry_after":30}
+```
+
+| Key | Value |
+|---|---|
+| `requests` | HTTP requests this command sent, one whose connection failed included (the budget line's count) |
+| `cache_hits` | Requests the cache answered |
+| `cache_misses` | Requests `--cached` refused (each a `cache_miss`) |
+| `rate_limited` | 429 responses |
+| `remaining`, `limit` | Requests left this minute and the per-minute limit, from the last response of this command that reported them; a later cache hit or a response without them never erases them |
+| `retry_after` | The `Retry-After` of the last 429, in whole seconds, rounded up (`0`: retry now), whether the 429 failed the command, failed one ref or stopped a scan early |
+
+A value is `null` when it is unknown, never `0`: `remaining` and `limit` when no response of this command reported them (a run served from the cache, a failed connection), `retry_after` when there was no 429 or the last one gave no usable `Retry-After`. Each command starts from nothing: what an earlier command learned is never carried over. The line holds no credentials and no request URLs. Like the budget line, it is left out when the command made no request, and it is never colored.
+
 ## What commands cost
 
 What commands cost (network requests; listing rows are per ref). `--jsonl` costs what `--json` costs, and `--jsonl --full` what `--json --full` costs:

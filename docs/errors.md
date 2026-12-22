@@ -157,7 +157,7 @@ agent-discogs --cached auth login   # error
 
 ## A global flag after the command
 
-`--cached`, `--fresh`, `--debug` and `--color` are options of `agent-discogs` itself and go before the command (`agent-discogs --fresh get collection --value`). Typed after it, click rejects them: exit 2, text on stderr (under `--json` too), and nothing is sent to Discogs. The error says where the flag goes, with the command's canonical name (`get` for `fetch` or `show`):
+`--cached`, `--fresh`, `--debug`, `--budget-json` and `--color` are options of `agent-discogs` itself and go before the command (`agent-discogs --fresh get collection --value`). Typed after it, click rejects them: exit 2, text on stderr (under `--json` too), and nothing is sent to Discogs. The error says where the flag goes, with the command's canonical name (`get` for `fetch` or `show`):
 
 ```
 Usage: agent-discogs get [OPTIONS] {artist|...|ids} REF...

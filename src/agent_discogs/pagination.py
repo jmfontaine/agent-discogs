@@ -277,6 +277,7 @@ def rate_limited_stop(exc: RateLimitError) -> ScanStop:
     """The stop for a 429, with Discogs' Retry-After in whole seconds, rounded
     up as the error envelope rounds it, so a retry is never suggested before
     the server asked."""
+    trace.note_rate_limit(exc)
     seconds = exc.retry_after_seconds
     return ScanStop(
         "rate_limited", retry_after=None if seconds is None else math.ceil(seconds)
