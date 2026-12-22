@@ -20,7 +20,12 @@ from tests.conftest import _FakeAPI, json_error, text_error
 
 def _catalogue(path: str, params: dict[str, str]) -> object:
     """Release N is titled `RN`, with one track and a price of N dollars;
-    release 404 does not exist. Artist 1 has 300 releases, none Main."""
+    release 404 does not exist. Artist 1 has 300 releases, none Main;
+    master 1 has two versions, releases 1 and 2."""
+    if path == "/masters/1/versions":
+        rows = [{"id": n, "title": f"R{n}", "status": "Accepted"} for n in (1, 2)]
+        pagination = {"page": 1, "pages": 1, "items": 2, "per_page": 5}
+        return {"pagination": pagination, "versions": rows}
     if path == "/artists/1/releases":
         page = int(params.get("page", 1))
         rows = [
@@ -267,27 +272,27 @@ class TestRecords:
         assert record["result"]["pagination"]["stop_reason"] == "max_requests"
         assert record["result"] == json.loads(_run(*argv, "--json").stdout)
 
-    @pytest.mark.usefixtures("api")
-    def test_a_cache_miss_on_a_row_is_incomplete(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A `get versions --market` row not cached reports its error in its
-        row and fails the command, as with --json."""
-        monkeypatch.setattr(
-            "agent_discogs.commands.get.get_versions",
-            lambda *_args, **_kwargs: ({"results": []}, True),
-        )
-        result = _run("get", "versions", "@m1", "--market", "--jsonl")
+    def test_a_cache_miss_on_a_row_is_incomplete(self, api: _FakeAPI) -> None:
+        """Under --cached, a `get versions --market` row whose stats are not
+        cached reports its error in its row and fails the command, as with
+        --json: only the versions page is cached here."""
+        argv = ["--cached", "get", "versions", "@m1", "--market"]
+        _run("get", "versions", "@m1", "--json")
+        sent = len(api.sends)
+        result = _run(*argv, "--jsonl")
+        assert len(api.sends) == sent
         assert result.exit_code == 1
-        assert _records(result) == [
-            {
-                "kind": "incomplete",
-                "position": 1,
-                "ref": "@m1",
-                "stop_reason": "cache_miss",
-                "result": {"results": []},
-            }
-        ]
+        (record,) = _records(result)
+        assert {k: v for k, v in record.items() if k != "result"} == {
+            "kind": "incomplete",
+            "position": 1,
+            "ref": "@m1",
+            "stop_reason": "cache_miss",
+        }
+        assert [row["error"]["code"] for row in record["result"]["results"]] == [
+            "cache_miss"
+        ] * 2
+        assert record["result"] == json.loads(_run(*argv, "--json").stdout)
 
     @pytest.mark.usefixtures("api")
     def test_full_records_hold_the_full_documents(self) -> None:
