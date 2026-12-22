@@ -12,7 +12,13 @@ from agent_discogs import client, style, trace
 from agent_discogs.commands.auth import auth
 from agent_discogs.commands.cache import cache
 from agent_discogs.commands.completion import completion
-from agent_discogs.commands.get import get, price, tracks
+from agent_discogs.commands.get import (
+    REFLESS_NOUNS,
+    USERNAME_NOUNS,
+    get,
+    price,
+    tracks,
+)
 from agent_discogs.commands.search import search
 from agent_discogs.commands.skills import skills
 from agent_discogs.commands.status import status
@@ -138,9 +144,10 @@ class AliasGroup(click.Group):
         formatter.write(_HELP_TEXT)
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
-        # `--json` typed before the command: say where it goes instead of
-        # click's did-you-mean, which offers --version. The parser consumes
-        # `args`, so the example is built from a copy.
+        # `--json`, `--jsonl` or `--progress` typed before the command: say
+        # where it goes instead of click's did-you-mean, which offers
+        # --version. The parser consumes `args`, so the example is built
+        # from a copy.
         typed = list(args)
         try:
             return super().parse_args(ctx, args)
@@ -149,9 +156,9 @@ class AliasGroup(click.Group):
             moved, rest = _split_global(self, ctx, typed)
             # `--full --json get ...` stops at --full; `--full` alone keeps
             # click's message.
-            if option not in _COMMAND_OPTIONS or "--json" not in moved:
+            if option not in _COMMAND_OPTIONS or not set(moved) & set(_OUTPUT_FLAGS):
                 raise
-            msg = _json_first(self, ctx, option, moved, rest)
+            msg = _output_first(self, ctx, option, moved, rest)
             raise click.NoSuchOption(option, message=msg, ctx=ctx) from error
 
     def main(self, *args: Any, **kwargs: Any) -> Any:
@@ -204,10 +211,13 @@ class AliasGroup(click.Group):
 
 
 # The options of a command that a caller may type before it, which
-# `_json_first()` explains.
-_COMMAND_OPTIONS = ("--json", "--full")
+# `_output_first()` explains, in the order its message names them. `--full`
+# is explained only with one of `_OUTPUT_FLAGS`.
+_COMMAND_OPTIONS = ("--json", "--jsonl", "--full", "--progress")
+_OUTPUT_FLAGS = ("--json", "--jsonl", "--progress")
 
-_JSON_EXAMPLE = "agent-discogs get release @r847868"
+# A command that takes every flag of `_COMMAND_OPTIONS`, one ref included.
+_EXAMPLE = "agent-discogs get release @r847868"
 
 
 def _split_global(
@@ -236,46 +246,78 @@ def _split_global(
     return moved, []
 
 
-def _json_first(
+def _output_first(
     group: click.Group,
     ctx: click.Context,
     option: str,
     moved: list[str],
     rest: list[str],
 ) -> str:
-    """The message for `--json` (and `--full`) typed before the command:
-    they are the command's options, with a fixed example that takes them,
-    and the command named when it takes no `--json` (or no `--full` typed
-    with it). The example never repeats the caller's arguments, so it never
-    shows a command line that fails another way, nor text from the caller,
-    and the command is named as registered, never as typed."""
-    flags = list(dict.fromkeys(("--json", *moved)))
+    """The message for `--json`, `--jsonl` or `--progress` (and `--full`)
+    typed before the command: they are the command's options, with a fixed
+    example that takes them, and the command named when it takes one of them
+    not (`get collection` takes `--json` but no `--jsonl`). `--json` with
+    `--jsonl` or `--progress` gets two examples, one per output format, since
+    no command takes both; `--progress` alone is shown with the `--jsonl` it
+    needs. An example never repeats the caller's arguments, so it never shows
+    a command line that fails another way, nor text from the caller, and the
+    command is named as registered, never as typed."""
+    flags = [flag for flag in _COMMAND_OPTIONS if flag in moved]
     them = "them" if len(flags) > 1 else "it"
-    head = (
-        f"No such option '{option}'. {' and '.join(flags)} "
-        + ("are options" if len(flags) > 1 else "is an option")
-        + " of the command, not of agent-discogs"
+    names = (
+        f"{', '.join(flags[:-1])} and {flags[-1]} are options"
+        if len(flags) > 1
+        else f"{flags[0]} is an option"
     )
-    example = " ".join([_JSON_EXAMPLE, *flags])
+    head = f"No such option '{option}'. {names} of the command, not of agent-discogs"
+    full = ["--full"] if "--full" in flags else []
+    progress = ["--progress"] if "--progress" in flags else []
+    formats = []
+    if "--json" in flags:
+        formats.append(["--json", *full])
+    if "--jsonl" in flags or progress:
+        formats.append(["--jsonl", *full, *progress])
+    example = " or ".join(f"'{_EXAMPLE} {' '.join(shown)}'" for shown in formats)
+    if len(formats) > 1:
+        what, them = "one output format", "it"
+    else:
+        what = them
+        if progress and "--jsonl" not in flags:
+            example += ", with the --jsonl it needs"
     name, args = (rest[0], rest[1:]) if rest else ("", [])
     command = None if name.startswith("-") else group.get_command(ctx, name)
     if command is None:
-        return (
-            f"{head}: put {them} after a command that takes {them}, as in '{example}'."
-        )
+        return f"{head}: put {what} after a command that takes {them}, as in {example}."
     path = [command.name or name]
     if isinstance(command, click.Group) and args:
         sub = command.get_command(ctx, args[0])
         if sub is not None:
             command, path = sub, [*path, sub.name or args[0]]
     takes = {opt for param in command.params for opt in param.opts}
+    # `get` takes --jsonl and --progress, but not for a noun with no refs.
+    noun = _noun(args) if path == ["get"] else None
+    if noun in (*REFLESS_NOUNS, *USERNAME_NOUNS):
+        path = [*path, noun]
+        takes -= {"--jsonl", "--progress"}
     lacking = next((flag for flag in flags if flag not in takes), None)
     if lacking is None:
-        return f"{head}: put {them} after the command, as in '{example}'."
+        return f"{head}: put {what} after the command, as in {example}."
     return (
         f"{head}, and 'agent-discogs {' '.join(path)}' takes no {lacking}: put "
-        f"{them} after a command that takes {them}, as in '{example}'."
+        f"{what} after a command that takes {them}, as in {example}."
     )
+
+
+def _noun(args: list[str]) -> str | None:
+    """The noun of `get` in its arguments, past any option and its value, as
+    click's own parser reads them; `None` when they do not parse."""
+    parser = get.make_parser(click.Context(get))
+    try:
+        values, _, _ = parser.parse_args(get.normalize(args))
+    except click.UsageError:
+        return None
+    noun = values.get("noun")
+    return noun if isinstance(noun, str) else None
 
 
 # The group's options that click rejects after a subcommand, each spelled as

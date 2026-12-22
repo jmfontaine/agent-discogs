@@ -236,6 +236,190 @@ class TestCLIBasics:
         )
 
     @pytest.mark.parametrize(
+        ("args", "names", "where", "example"),
+        [
+            (
+                ["--jsonl", "get", "release", "@r1"],
+                "--jsonl is an option",
+                "it after the command",
+                "'agent-discogs get release @r847868 --jsonl'",
+            ),
+            (
+                ["--progress", "tracks", "@r1", "--jsonl"],
+                "--progress is an option",
+                "it after the command",
+                (
+                    "'agent-discogs get release @r847868 --jsonl --progress',"
+                    " with the --jsonl it needs"
+                ),
+            ),
+            (
+                ["--progress", "--debug", "--jsonl", "price", "@r1"],
+                "--jsonl and --progress are options",
+                "them after the command",
+                "'agent-discogs get release @r847868 --jsonl --progress'",
+            ),
+            (
+                ["--jsonl", "--full", "--progress", "show", "release", "@r1"],
+                "--jsonl, --full and --progress are options",
+                "them after the command",
+                "'agent-discogs get release @r847868 --jsonl --full --progress'",
+            ),
+            (
+                ["--json", "--jsonl", "get", "release", "@r1"],
+                "--json and --jsonl are options",
+                "one output format after the command",
+                (
+                    "'agent-discogs get release @r847868 --json' or"
+                    " 'agent-discogs get release @r847868 --jsonl'"
+                ),
+            ),
+            (
+                ["--progress", "--full", "--json", "get", "release", "@r1"],
+                "--json, --full and --progress are options",
+                "one output format after the command",
+                (
+                    "'agent-discogs get release @r847868 --json --full' or"
+                    " 'agent-discogs get release @r847868 --jsonl --full --progress'"
+                ),
+            ),
+            (
+                ["--jsonl"],
+                "--jsonl is an option",
+                "it after a command that takes it",
+                "'agent-discogs get release @r847868 --jsonl'",
+            ),
+        ],
+    )
+    def test_jsonl_and_progress_before_the_command(
+        self, args: list[str], names: str, where: str, example: str
+    ) -> None:
+        """Every example works as shown: `--progress` with its `--jsonl`,
+        and one example per output format when both were typed."""
+        result = CliRunner().invoke(cli, args)
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert "Did you mean" not in result.stderr
+        assert result.stderr.endswith(
+            f"\n\nError: No such option '{args[0]}'. {names} of the command, not"
+            f" of agent-discogs: put {where}, as in {example}.\n"
+        )
+
+    @pytest.mark.parametrize(
+        ("args", "lacking", "where", "example"),
+        [
+            (
+                ["--jsonl", "search", "x"],
+                "search' takes no --jsonl",
+                "it after a command that takes it",
+                "'agent-discogs get release @r847868 --jsonl'",
+            ),
+            (
+                ["--progress", "status"],
+                "status' takes no --progress",
+                "it after a command that takes it",
+                (
+                    "'agent-discogs get release @r847868 --jsonl --progress',"
+                    " with the --jsonl it needs"
+                ),
+            ),
+            (
+                ["--jsonl", "fetch", "collection"],
+                "get collection' takes no --jsonl",
+                "it after a command that takes it",
+                "'agent-discogs get release @r847868 --jsonl'",
+            ),
+            (
+                ["--jsonl", "get", "--limit", "2", "collection"],
+                "get collection' takes no --jsonl",
+                "it after a command that takes it",
+                "'agent-discogs get release @r847868 --jsonl'",
+            ),
+            (
+                ["--jsonl", "get", "collection", "--random", "-1"],
+                "get collection' takes no --jsonl",
+                "it after a command that takes it",
+                "'agent-discogs get release @r847868 --jsonl'",
+            ),
+            (
+                ["--jsonl", "show", "--sort", "listed", "inventory", "seller"],
+                "get inventory' takes no --jsonl",
+                "it after a command that takes it",
+                "'agent-discogs get release @r847868 --jsonl'",
+            ),
+            (
+                ["--progress", "get", "inventory", "seller"],
+                "get inventory' takes no --progress",
+                "it after a command that takes it",
+                (
+                    "'agent-discogs get release @r847868 --jsonl --progress',"
+                    " with the --jsonl it needs"
+                ),
+            ),
+            (
+                ["--jsonl", "--json", "get", "wantlist"],
+                "get wantlist' takes no --jsonl",
+                "one output format after a command that takes it",
+                (
+                    "'agent-discogs get release @r847868 --json' or"
+                    " 'agent-discogs get release @r847868 --jsonl'"
+                ),
+            ),
+        ],
+    )
+    def test_jsonl_before_a_command_without_it(
+        self, args: list[str], lacking: str, where: str, example: str
+    ) -> None:
+        """A command, or a `get` noun, that takes no ref list is named, and
+        the example is one that takes the flags."""
+        result = CliRunner().invoke(cli, args)
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        flag = (
+            "--json and --jsonl are options"
+            if "--json" in args
+            else (f"{args[0]} is an option")
+        )
+        assert result.stderr.endswith(
+            f"\n\nError: No such option '{args[0]}'. {flag} of the command, not of"
+            f" agent-discogs, and 'agent-discogs {lacking}: put {where}, as in"
+            f" {example}.\n"
+        )
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["--jsonl", "get", "--limit", "2", "release", "@r1"],
+            ["--jsonl", "get", "--", "release", "@r1"],
+            ["--jsonl", "get", "--xyzzy", "collection"],
+            ["--jsonl", "get"],
+        ],
+    )
+    def test_jsonl_before_get_with_a_noun_that_takes_refs_or_none(
+        self, args: list[str]
+    ) -> None:
+        """The noun is read past `get`'s options; arguments that do not parse
+        name no noun, so only the command is judged."""
+        result = CliRunner().invoke(cli, args)
+        assert result.exit_code == 2
+        assert result.stderr.endswith(
+            "\n\nError: No such option '--jsonl'. --jsonl is an option of the"
+            " command, not of agent-discogs: put it after the command, as in"
+            " 'agent-discogs get release @r847868 --jsonl'.\n"
+        )
+
+    def test_json_before_get_collection_still_goes_after_it(self) -> None:
+        """`get collection` takes `--json`: only the ref-list flags are
+        missing from a noun with no refs."""
+        result = CliRunner().invoke(cli, ["--json", "get", "collection"])
+        assert result.exit_code == 2
+        assert result.stderr.endswith(
+            "\n\nError: No such option '--json'. --json is an option of the"
+            " command, not of agent-discogs: put it after the command, as in"
+            " 'agent-discogs get release @r847868 --json'.\n"
+        )
+
+    @pytest.mark.parametrize(
         ("option", "possibilities"),
         [
             ("--xyzzy", []),
