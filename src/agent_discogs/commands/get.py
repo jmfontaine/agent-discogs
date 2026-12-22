@@ -873,8 +873,8 @@ def _mode(
     and `--progress` reports `--jsonl` records, so each needs its format.
     `--jsonl` writes one record per ref, so the nouns that print one
     document (no ref, or a seller's username) take neither it nor
-    `--progress`, and their `--full` needs `--json`. Say so up front, before
-    any request."""
+    `--progress`. Say so up front, before any request. `--full` alone keeps
+    the message it had before `--jsonl` existed, which its callers may match."""
     streams = noun not in REFLESS_NOUNS and noun not in USERNAME_NOUNS
     if (jsonl or progress) and not streams:
         takes = "a seller's username" if noun in USERNAME_NOUNS else "no ref"
@@ -887,8 +887,7 @@ def _mode(
         message = "--json and --jsonl are two output formats: pass one."
         fail(ValueError(message), json_output=True)
     if full and not (json_output or jsonl):
-        needs = "--json or --jsonl" if streams else "--json"
-        fail(ValueError(f"--full requires {needs}."), json_output=False)
+        fail(ValueError("--full requires --json."), json_output=False)
     if progress and not jsonl:
         fail(ValueError("--progress requires --jsonl."), json_output=json_output)
     return Mode(json=json_output or jsonl, full=full, lines=jsonl)
