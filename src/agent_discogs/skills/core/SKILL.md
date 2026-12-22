@@ -102,7 +102,7 @@ Color is off when stdout is a pipe, and a `--json` command is never colored. If 
 | New entry or an old one? | `get release @r...` — `Added:` is when it joined Discogs (no extra request; add `-c` to several refs to compare) |
 | Original year of the work | `get release @r... --master-year` (+1 request) |
 | Link to the Discogs page for a person | `get release @r... --json` (or `master`/`artist`/`label`, or a `search --json` row) — `url` holds the absolute web address; text output omits it |
-| Machine-readable output | Add `--json` to `search`, `get`, `tracks`, `price`, `cache clear`, or `skills list` |
+| Machine-readable output | Add `--json` to `search`, `get`, `tracks`, `price`, `cache clear`, or `skills list`; many refs: `--jsonl`, a line per ref as it ends |
 
 ## Machine-Readable Output
 

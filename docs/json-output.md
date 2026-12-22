@@ -240,6 +240,31 @@ agent-discogs get credits @r352665 --json --full     # complete release credits,
 
 Fields the SDK does not model appear as Discogs sends them. Unlike the projection, `--full` keeps empty fields, as `null` when unset.
 
+## JSON Lines (--jsonl)
+
+`get` with refs, `tracks` and `price` accept `--jsonl` in place of `--json`: one JSON object per line, one line per ref in the order given, each written and flushed as soon as its ref ends. A caller reads the first result while the later refs are still being looked up, and the lines already written stay valid if the run is interrupted. One ref gets one line in the same format, success or failure.
+
+```bash
+agent-discogs tracks @r847868 999999999 --jsonl
+```
+
+```
+{"kind":"result","position":1,"ref":"@r847868","result":{"ref":"@r847868",...}}
+{"kind":"error","position":2,"ref":"999999999","error":{"code":"not_found","message":"Tracklist 999999999 not found.",...}}
+```
+
+Every record has `kind`, `position` (from 1, so a ref given twice has two positions) and `ref`, the argument as typed:
+
+- **`result`**: `result` holds the ref's `--json` document, exactly as `--json` prints it for that ref (with `--full`, the `--full` document: [--full](#--full)).
+- **`incomplete`**: work the command did not finish for this ref, with `stop_reason`. A listing that stopped short keeps its partial document in `result`, and `stop_reason` repeats the document's own (`max_requests`, `rate_limited` or `listing_changed`: [Pagination](#pagination)); a `get versions --market` row not in the cache under `--cached` gives `cache_miss` (the row carries its error, as with `--json`). An interruption (Ctrl-C) writes one record with `"stop_reason":"interrupted"` and no `result` for each ref not done, then exits 130.
+- **`error`**: `error` holds the error object a `--json` list gives the ref (`code`, `message`, `hint` ...: [Errors under --json](errors.md#errors-under---json)). The later refs still run.
+
+The exit status is the one `--json` gives: 1 when a ref failed (an `error` record, or a `cache_miss`), 0 otherwise, a stopped listing included. An error of the whole command, such as a rejected flag, is the usual `{"error":{...}}` envelope on one line, with no `kind`, and no record follows.
+
+`--progress` adds a line on stderr as each ref ends, off by default: `progress 2/5 @r...: error (not_found)`, `progress 1/1 @a...: incomplete (max_requests)`. stdout holds only the records, and the budget footer and the `--debug` panel stay on stderr.
+
+`--jsonl` costs what `--json` costs. It takes the place of `--json` (the two are rejected together), only on a noun that takes refs, and `--progress` needs it ([Flags per noun](commands.md#flags-per-noun); the messages are in [Errors under --json](errors.md#errors-under---json)). Like `--json`, it turns color off.
+
 ## Non-ASCII and control characters
 
 On a UTF-8 stdout, non-ASCII text is written as is (`"title":"無罪モラトリアム"`), which keeps Japanese, Cyrillic, or accented titles short. On any other stdout encoding, it is written as `\uXXXX` escapes so the document stays valid.
