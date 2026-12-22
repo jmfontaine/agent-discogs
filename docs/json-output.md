@@ -261,7 +261,7 @@ Every record has `kind`, `position` (from 1, so a ref given twice has two positi
 
 The exit status is the one `--json` gives: 1 when a ref failed (an `error` record, or a `cache_miss`), 0 otherwise, a stopped listing included. An error of the whole command, such as a rejected flag, is the usual `{"error":{...}}` envelope on one line, with no `kind`, and no record follows.
 
-`--progress` adds a line on stderr as each ref ends, off by default: `progress 2/5 @r...: error (not_found)`, `progress 1/1 @a...: incomplete (max_requests)`. stdout holds only the records, and the budget footer and the `--debug` panel stay on stderr.
+`--progress` adds a line on stderr after each record, off by default: `progress 2/5 @r...: error (not_found)`, `progress 1/1 @a...: incomplete (max_requests)`. The `interrupted` records get no line, and a Ctrl-C can also cut the line of the record written just before it. stdout holds only the records, and the budget footer and the `--debug` panel stay on stderr.
 
 `--jsonl` costs what `--json` costs. It takes the place of `--json` (the two are rejected together), only on a noun that takes refs, and `--progress` needs it ([Flags per noun](commands.md#flags-per-noun); the messages are in [Errors under --json](errors.md#errors-under---json)). Like `--json`, it turns color off.
 

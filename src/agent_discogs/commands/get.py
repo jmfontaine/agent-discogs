@@ -1338,7 +1338,8 @@ _JSON_OPTIONS = [
         "--progress",
         is_flag=True,
         default=False,
-        help="With --jsonl: one line on stderr as each ref ends",
+        help="With --jsonl: one line on stderr after each record but the "
+        "interrupted ones; a Ctrl-C can also cut the last one",
     ),
 ]
 
