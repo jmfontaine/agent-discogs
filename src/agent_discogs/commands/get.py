@@ -1707,7 +1707,7 @@ def price(
     """Shortcut for: get price REF...
 
     REF is a release ref (@r123) or raw id; a master ref fails with how to
-    list its releases.     Several refs run in sequence, 3 requests each (2 with
+    list its releases. Several refs run in sequence, 3 requests each (2 with
     --full, none when cached), with no limit on their number; after a 429
     the later refs still send theirs. --jsonl writes each ref's record as it
     ends."""
