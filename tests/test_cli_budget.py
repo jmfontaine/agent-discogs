@@ -212,6 +212,38 @@ class TestCounts:
             result = _run(*argv)
             assert _PREFIX not in result.stderr, argv
 
+    def test_one_ref_streams_with_its_summary(
+        self, discogs: tuple[_Discogs, _FakeAPI]
+    ) -> None:
+        _, api = discogs
+        result = _run("get", "release", "@r1", "--jsonl", "--progress")
+        assert result.exit_code == 0
+        assert [json.loads(line)["kind"] for line in result.stdout.splitlines()] == [
+            "result"
+        ]
+        assert "progress 1/1 @r1: result" in result.stderr.splitlines()
+        assert len(api.sends) == 1
+        assert _summary(result) == _expected(requests=1, remaining=59, limit=60)
+
+    @pytest.mark.parametrize(
+        "argv", [["--jsonl", "get"], ["--progress", "--jsonl", "tracks"]]
+    )
+    def test_output_flags_before_the_command_never_suggest_it(
+        self, discogs: tuple[_Discogs, _FakeAPI], argv: list[str]
+    ) -> None:
+        """`--budget-json` is valid where it was typed; the example names
+        only the flags that move."""
+        _, api = discogs
+        result = _run(*argv, "@r1")
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        error = result.stderr.splitlines()[-1]
+        assert error.startswith(f"Error: No such option '{argv[0]}'.")
+        assert "'agent-discogs get release @r847868 --jsonl" in error
+        assert "--budget-json" not in error
+        assert _PREFIX not in result.stderr
+        assert api.sends == []
+
     @pytest.mark.usefixtures("discogs")
     def test_after_the_command_it_is_a_usage_error(self) -> None:
         result = CliRunner().invoke(cli, ["get", "release", "@r1", "--budget-json"])
