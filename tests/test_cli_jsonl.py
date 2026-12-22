@@ -390,15 +390,15 @@ class TestRejected:
             (
                 ["get", "collection", "--jsonl"],
                 (
-                    "--jsonl and --progress write one record per ref, and "
-                    "'get collection' takes no ref: use --json."
+                    "--jsonl and --progress need a command that accepts several "
+                    "refs, and 'get collection' takes no ref: use --json."
                 ),
             ),
             (
                 ["get", "lists", "--json", "--progress"],
                 (
-                    "--jsonl and --progress write one record per ref, and "
-                    "'get lists' takes no ref: use --json."
+                    "--jsonl and --progress need a command that accepts several "
+                    "refs, and 'get lists' takes no ref: use --json."
                 ),
             ),
             (
@@ -408,8 +408,8 @@ class TestRejected:
             (
                 ["get", "inventory", "seller", "--jsonl"],
                 (
-                    "--jsonl and --progress write one record per ref, and "
-                    "'get inventory' takes a seller's username: use --json."
+                    "--jsonl and --progress need a command that accepts several "
+                    "refs, and 'get inventory' takes a seller's username: use --json."
                 ),
             ),
         ],
@@ -429,8 +429,8 @@ class TestRejected:
             (
                 ["get", "collection", "--progress"],
                 (
-                    "--jsonl and --progress write one record per ref, and "
-                    "'get collection' takes no ref: use --json."
+                    "--jsonl and --progress need a command that accepts several "
+                    "refs, and 'get collection' takes no ref: use --json."
                 ),
             ),
         ],
