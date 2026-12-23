@@ -115,7 +115,7 @@ Refs are stateless: `@r847868` is just the Discogs ID with a type prefix, so not
   the whole test suite there. Code or a test that needs a newer version raises
   the minimum in the same change; a test that pins a dependency's own wording
   (click's error messages) derives it from the installed dependency instead.
-- `discogs-sdk` is capped below its next minor (`>=0.9.0,<0.10`). It is
+- `discogs-sdk` is capped below its next minor (`>=0.12.0,<0.13`). It is
   pre-1.0, and a minor may rename or remove what the CLI imports: 0.9.0 did,
   and every fresh install of 0.5.0, which had no cap, stopped starting. Raise
   the cap in the change that adopts the next minor.

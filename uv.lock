@@ -35,7 +35,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "click", specifier = ">=8.3.1" },
-    { name = "discogs-sdk", specifier = ">=0.9.0,<0.10" },
+    { name = "discogs-sdk", specifier = ">=0.12.0,<0.13" },
     { name = "pydantic", specifier = ">=2.14" },
 ]
 
@@ -262,16 +262,16 @@ wheels = [
 
 [[package]]
 name = "discogs-sdk"
-version = "0.9.0"
+version = "0.12.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx2" },
     { name = "pydantic" },
     { name = "tzdata" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/3e/81/2698a5d2d72365a4d00f80826722f8909908aa39b553c4cb13f8fd685f9d/discogs_sdk-0.9.0.tar.gz", hash = "sha256:f450a5c0349f9b2ebc242634c070da55666993432b77326e87a601be97a5beb1", size = 120420, upload-time = "2026-12-06T01:05:21.963Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a2/6b/e2d10c241eb4f3a8c6c563b3b381f6ae989f99f79944a82e2cd265ee79c2/discogs_sdk-0.12.0.tar.gz", hash = "sha256:f4bc3af659df67233e25305b8e512782f2f6e66bfdb7802478d170ae42aaee44", size = 142354, upload-time = "2026-12-23T13:40:38.209Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/80/8c/a9a01da700ddb9cd449a65ab06d80cf7a1fdd3b3acd10922a6932551ddfd/discogs_sdk-0.9.0-py3-none-any.whl", hash = "sha256:a9352ce03daa9e8296da189d2ee6385ed370abccb1db06f8d923ade6de687e48", size = 151467, upload-time = "2026-12-06T01:05:20.39Z" },
+    { url = "https://files.pythonhosted.org/packages/64/1b/4084eb97c8cab41240e1760e226af733e09bad8ce41997dc7e2c6be6ca7e/discogs_sdk-0.12.0-py3-none-any.whl", hash = "sha256:55f08d14009cb1902bbf38f2ff2e7cc679ba0511e5406189673f72a15e93e4de", size = 173032, upload-time = "2026-12-23T13:40:36.998Z" },
 ]
 
 [[package]]
