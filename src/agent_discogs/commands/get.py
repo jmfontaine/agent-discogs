@@ -1115,8 +1115,8 @@ def _stream(
 def _connect(noun: str, options: GetOptions) -> Discogs:
     """The client, once the credentials name a user when the noun or a flag
     reads the user's own data. Either check raises; the caller reports it
-    (`fail()`), inside its error boundary: the user check builds a throwaway
-    client, which can fail like `get_client()`, and `UserRequiredError` is
+    (`fail()`), inside its error boundary: the user check may read the
+    Keychain, which can fail (`keychain_error`), and `UserRequiredError` is
     `auth_required`."""
     feature = {
         "collection": "get collection",

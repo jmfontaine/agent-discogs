@@ -17,7 +17,7 @@ import re
 import sys
 
 import click
-from discogs_sdk import AuthenticationError
+from discogs_sdk import AuthenticationError, resolve_auth_mode
 
 from agent_discogs import client, keychain, sanitize
 from agent_discogs.errors import fail
@@ -90,7 +90,7 @@ def _username(token: str) -> str:
 def _environment_note(ending: str) -> None:
     """Say when the shell's `DISCOGS_*` variables select credentials, which
     win over the stored token."""
-    mode = client.environment_mode()
+    mode = resolve_auth_mode()
     if mode != "none":
         print(f"Note: this shell's DISCOGS_* variables ({mode}) {ending}")
 
