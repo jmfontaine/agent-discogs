@@ -199,11 +199,12 @@ Client-side scans read 100 rows a request until the page is full or the list end
 
 At `⚠` (10 or fewer left): pause ~60s before uncached calls, or spend nothing with `--cached`. When Discogs reports the anonymous 25/min limit, the warning says to set `DISCOGS_TOKEN`; that is the fix there.
 
-**Try everything with `--cached` first, then spend only on the misses.** `agent-discogs --cached get release @r847868 @r...` serves what the cache has and reports each miss inline as `✗ Not cached: GET ...` (`error.code == "cache_miss"` under `--json`) without touching the API. It matters when several agents share one machine (one cache, one IP budget), and after a `⚠`. The flags precede the command:
+**When requests are allowed, run the command as is.** It serves what the cache holds and sends only the rest, so a `--cached` run first only adds a command. Keep `--cached` for when nothing may be sent: offline, no requests left, or reprocessing what you already fetched. A miss there, `✗ Not cached: GET ...` (`error.code == "cache_miss"` under `--json`), means nobody asked Discogs: never report it as not found, not owned or not for sale. Each of these, run when only `@r847868` is cached:
 
 ```bash
-agent-discogs --cached price @r847868     # zero spend; misses fail with cache_miss
-agent-discogs --fresh price @r847868      # bypass the cache; the response is not stored
+agent-discogs get release @r847868 @r352665            # sends 1 request, for @r352665, and caches it
+agent-discogs --cached get release @r847868 @r352665   # sends nothing; @r352665 is a cache_miss
+agent-discogs --fresh get release @r847868 @r352665    # sends 2, for current answers, and caches neither
 ```
 
 ## Reference Docs

@@ -223,6 +223,34 @@ class TestCacheLifetime:
         assert len(self.sdk.sends) == 2
 
 
+def test_a_normal_read_sends_only_what_the_cache_lacks(real_sdk: RealSdk) -> None:
+    def _release(request: httpx2.Request) -> httpx2.Response:
+        release_id = int(request.url.path.rsplit("/", 1)[-1])
+        return httpx2.Response(200, json={"id": release_id, "title": "Sides"})
+
+    real_sdk.respond = _release
+    assert CliRunner().invoke(cli, ["get", "release", "@r1"]).exit_code == 0
+    both = ["get", "release", "@r1", "@r2", "--json"]
+
+    # From the same cache, which holds @r1 only: --cached sends nothing.
+    cached = CliRunner().invoke(cli, ["--cached", *both])
+    assert cached.exit_code == 1
+    hit, miss = json.loads(cached.stdout)
+    assert (hit["ref"], miss["ref"]) == ("@r1", "@r2")
+    assert miss["error"]["code"] == "cache_miss"
+    assert real_sdk.sends == ["/releases/1"]
+
+    normal = CliRunner().invoke(cli, both)
+    assert normal.exit_code == 0, normal.output
+    assert [release["ref"] for release in json.loads(normal.stdout)] == ["@r1", "@r2"]
+    assert real_sdk.sends == ["/releases/1", "/releases/2"]
+
+    # What the normal read fetched is cached; --fresh sends both again.
+    assert CliRunner().invoke(cli, ["--cached", *both]).exit_code == 0
+    assert CliRunner().invoke(cli, ["--fresh", *both]).exit_code == 0
+    assert real_sdk.sends[2:] == ["/releases/1", "/releases/2"]
+
+
 _NOWHERE = (
     "Cache error: could not locate the cache: there is no home directory and "
     "XDG_CACHE_HOME is not an absolute path"
