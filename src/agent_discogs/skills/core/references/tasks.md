@@ -76,16 +76,22 @@ Would need: aggregate queries (Discogs API limit).
 
 Status: works, costly
 
-Cap each command at a minute of budget, then paste the printed continuation after the window:
+With no time limit on the command, let it wait for the allowance, a minute at a time:
+
+```bash
+agent-discogs --wait get releases @a20661 --role Producer --limit 100
+```
+
+Under a tool-call time limit, cap each command at a minute of budget, then paste the printed continuation after the window:
 
 ```bash
 agent-discogs get releases @a20661 --role Producer --max-requests 60 --limit 100
 agent-discogs get releases @a20661 --role Producer --max-requests 60 --limit 100 --after 2:5900
 ```
 
-The first stops with `scan stopped at --max-requests 60` and prints the second as its `Continue scan:`, with the cursor where it stopped; wait ~60s before pasting it. Pages whose responses are still cached (six hours from when each was stored) are free, so repeating a capped command spends its cap on the pages not read yet; `--cached` sends nothing at all.
+The first stops with `scan stopped at --max-requests 60` and prints the second as its `Continue scan:`, with the cursor where it stopped; wait ~60s before pasting it. Pages still cached are free, so repeating a capped command spends its cap on the pages not read yet.
 
-Cost: each run its cap at most; the header lookup is cached after the first.
+Cost: 1 (the name) + 1 per 100 rows scanned; a capped run its cap at most, the name cached after the first.
 
 Would need: a higher rate limit (Discogs API limit: 60 requests a minute).
 

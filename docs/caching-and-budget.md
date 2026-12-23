@@ -42,7 +42,7 @@ That includes client-side scans: under `--cached` a scan reads cached pages unti
 
 `--fresh` fetches every request from the API and does **not** store the response, so a later run without `--fresh` can still be served the older cached entry until its six hours are over.
 
-The `Next page:` / `Continue scan:` command printed under a list repeats `--cached` or `--fresh` (and `--max-requests`, `--owned`, `--wanted`, for `get versions` `--market` and `--currency`, for `get collection` and `get inventory` `--limit`, their filters, `--sort` and `--desc`, plus `--fields` for the collection, `--in-wantlist` for the inventory, and for `get lists` and `get wantlist` `--limit`, plus `--for-sale`, `--max-price`, `--currency` for the wantlist), so the next page is read under the same cache policy, cap and filter as the first.
+The `Next page:` / `Continue scan:` command printed under a list repeats `--cached` or `--fresh` (and `--wait`, `--max-requests`, `--owned`, `--wanted`, for `get versions` `--market` and `--currency`, for `get collection` and `get inventory` `--limit`, their filters, `--sort` and `--desc`, plus `--fields` for the collection, `--in-wantlist` for the inventory, and for `get lists` and `get wantlist` `--limit`, plus `--for-sale`, `--max-price`, `--currency` for the wantlist), so the next page is read under the same cache policy, cap and filter as the first.
 
 ### When to use --fresh
 
@@ -180,9 +180,27 @@ Each command below is described once here, for what the cap counts and, without 
 
 Agents whose tool calls have a time limit should pass `--max-requests`.
 
+## Waiting out the rate limit with --wait
+
+The global flag `--wait` (before the command) lets a long read finish without splitting it into batches of a minute:
+
+```bash
+agent-discogs --wait get stats @r847868 @r352665 --jsonl
+agent-discogs --wait get releases @a3857 --role Main --limit 100
+```
+
+- **When it waits.** After a response that says no request is left this minute, or a 429, the next request waits: as long as the 429's `Retry-After` says, 60 seconds at most, and 60 seconds when there is none. This covers every request of the command, across refs, scans, header and account lookups. Nothing waits before the first such response.
+- **What never waits.** A response served from the cache, a `--cached` miss, and a request `--max-requests` refuses. A wait is no request, so it costs none of the cap and does not count in the budget line.
+- **What it does not change.** No failed request is sent again. A 429 still fails the command or its ref, or keeps the part read where a command does so ([No retries](#no-retries)); only the next request is delayed, so the refs after it can succeed. A 5xx or a failed connection is that request's error, as without `--wait`.
+- **It covers one command.** Each command starts from nothing, so its first request is sent at once whatever the command before was told, and can still get a 429. The budget line's `⚠` says when to pause between commands. Other programs that use the same IP address spend the same allowance, so a 429 can also come between two waits.
+- **Continuations.** A printed `Next page:` or `Continue scan:` command keeps `--wait`.
+- **How long it can take.** About a minute for every 60 requests past the allowance left. Under a tool-call time limit, bound the command with `--max-requests`. `--debug` shows each wait on stderr as it starts. Ctrl-C ends a wait at once: nothing more is sent, exit 130.
+
+It applies to every command that reads Discogs, and changes nothing on `status`, `cache`, `skills` and `completion`, which send nothing, nor on `auth login`, which sends a single request to check the token.
+
 ## No retries
 
-The CLI reports; it never retries, sleeps, or throttles on your behalf. Each request is sent once: a 429, a 5xx, or a connection failure is reported as that request's error without a retry, and retrying is the caller's call. With several refs, the failing ref gets its error block and the rest still run (exit 1), each sending its own uncached requests: after a 429, the later refs most likely get a 429 each, every one a request sent ([Several refs](commands.md#several-refs)). What a 429 error says is in [Errors](errors.md#rate-limited-429).
+The CLI reports; it never retries on your behalf, and waits only under [`--wait`](#waiting-out-the-rate-limit-with---wait). Each request is sent once: a 429, a 5xx, or a connection failure is reported as that request's error without a retry, and retrying is the caller's call. With several refs, the failing ref gets its error block and the rest still run (exit 1), each sending its own uncached requests: after a 429 and without `--wait`, the later refs most likely get a 429 each, every one a request sent ([Several refs](commands.md#several-refs)). What a 429 error says is in [Errors](errors.md#rate-limited-429).
 
 One exception: a 429 partway through a client-side scan returns the rows read so far, exit 0, with a `Continue scan:` command and `stop_reason: "rate_limited"` (plus `retry_after` when Discogs sent one) under `--json`. A 429 on a scan's first page is the usual error.
 

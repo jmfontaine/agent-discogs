@@ -1,12 +1,13 @@
 # Commands
 
-Each command, its own flags and its text output. The global flags (`--cached`, `--fresh`, `--debug`, `--budget-json`, `--color`), the output modes (`--json`, `--jsonl`, `--full`), the `--max-requests` cap and errors are described on the pages that cover them:
+Each command, its own flags and its text output. The global flags (`--cached`, `--fresh`, `--debug`, `--budget-json`, `--wait`, `--color`), the output modes (`--json`, `--jsonl`, `--full`), the `--max-requests` cap and errors are described on the pages that cover them:
 
 - `--json` and `--full`: [JSON output](json-output.md) and its [--full](json-output.md#--full) section; `--jsonl`: [JSON Lines](json-output.md#json-lines---jsonl);
 - `--cached` and `--fresh`: [--cached and --fresh](caching-and-budget.md#--cached-and---fresh);
 - `--max-requests`: [Capping requests with --max-requests](caching-and-budget.md#capping-requests-with---max-requests), next to what each command costs;
 - `--debug`: [The --debug panel](debugging.md#the---debug-panel);
 - `--budget-json`: [--budget-json](caching-and-budget.md#--budget-json);
+- `--wait`: [Waiting out the rate limit with --wait](caching-and-budget.md#waiting-out-the-rate-limit-with---wait);
 - `--color`: [Color](debugging.md#color);
 - error messages: [Errors](errors.md);
 - questions no command can answer, because the Discogs API has no endpoint for them or the CLI only reads: [What the Discogs API cannot answer](api-limits.md).
@@ -113,7 +114,7 @@ It is complete only while Discogs keeps that order; when a looked-up date breaks
 - Each release the search matches in the window, before `--release-type` filtering, is looked up, on top of the search pages and the one release that ends the scan (counts in [What commands cost](caching-and-budget.md#what-commands-cost)); the lookups already made are free while their responses are cached (six hours from storage), so a repeat of a run that finished costs nothing and one that stopped at `--max-requests` or on a 429 continues past them.
 - There is no cap by default: `--max-requests N` stops it after N sends, and the result then ends with `Stopped at --max-requests N: the result may be incomplete` (JSON: `complete: false`; `total` counts the rows found). Pass `--max-requests` if your tool calls have a time limit.
 - `--json` is `{"complete","total","boundary","results"}` (`boundary` only when there is one), with no `pagination` and nothing to continue: see [JSON output](json-output.md#releases-added-since-a-date).
-- The CLI never waits out the rate limit: a 429 partway through fails the command with `rate_limited`, and a rerun after `retry_after` resends none of the lookups already made.
+- A 429 partway through fails the command with `rate_limited`, and a rerun after `retry_after` resends none of the lookups already made. With [`--wait`](caching-and-budget.md#waiting-out-the-rate-limit-with---wait) the lookups wait once the allowance is spent, which makes a 429 less likely.
 - The whole window comes back unless you pass `--limit`, which cuts the rows, not the requests.
 - `--release-type official` (the default) and `unofficial` with `--format` filter on the looked-up formats at no extra request; `unofficial` alone is filtered by Discogs (`format=Unofficial Release`), which saves the lookups of official releases.
 - It needs an explicit `search release ...` and rejects `--sort`, `--desc`, `--page` and `--after` (`invalid_argument`, before any request).
@@ -673,7 +674,7 @@ The `Market: 9 for sale from 9.36` line of `get release` and `get master` is a b
 
   What was read of that ref is kept, in the block before that line: a client-side scan its rows and its `Continue scan:` command, `--market` its page with the rows not checked and a note, `get owned` the copies found. `--json` and `--jsonl` give the position, the ref and `stop_reason: "max_requests"` ([A run stopped by --max-requests](json-output.md#a-run-stopped-by---max-requests)).
 - **A stop is not an error.** A failing ref prints a `✗` block (`error` under `--json`), the refs after it run, and the command exits 1. A stop has no `✗` and no `error`, nothing after it ran, and alone it exits 0: what to do is run the rest, not fix a ref.
-- **After a 429.** Nothing stops at a failed ref, a 429 included: each later ref still sends its uncached requests, which Discogs most likely answers with 429 too, so a list longer than the budget left this minute (the footer's `43/60 left`) ends in a run of `rate_limited` blocks, each one a request sent. A read that keeps a partial result on a 429 (`get owned @m...`, `get versions --market`) does so as its own section says ([No retries](caching-and-budget.md#no-retries)). Cap a long list at the budget left with `--max-requests`, or pause a minute and rerun it: without `--fresh`, the refs that succeeded are then served from the cache until they expire.
+- **After a 429.** Nothing stops at a failed ref, a 429 included: each later ref still sends its uncached requests (at once, without [`--wait`](caching-and-budget.md#waiting-out-the-rate-limit-with---wait)), which Discogs then most likely answers with 429 too, so a list longer than the budget left this minute (the footer's `43/60 left`) ends in a run of `rate_limited` blocks, each one a request sent. A read that keeps a partial result on a 429 (`get owned @m...`, `get versions --market`) does so as its own section says ([No retries](caching-and-budget.md#no-retries)). Run a long list with `--wait`, cap it at the budget left with `--max-requests`, or pause a minute and rerun it: without `--fresh`, the refs that succeeded are then served from the cache until they expire.
 
 ## auth
 

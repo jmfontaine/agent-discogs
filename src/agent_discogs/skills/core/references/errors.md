@@ -8,25 +8,15 @@ With `--json`, errors are a JSON document on stdout and exit code 1: `{"error":{
 
 ## auth_required
 
-**`auth_required` (401, exit 1):** the message names the credentials that were sent, in the mode `status` reports. The hint says what to check, then points at `agent-discogs status`, which shows the credentials in use. Relay it to the user, who fixes the credentials; retrying the same command will not help.
+**`auth_required` (401, exit 1):** the message names the credentials that were sent, in the mode `status` reports. The hint says what to check for them (the personal access token, the OAuth access token, or a consumer key, which names an app and no user) and points at `agent-discogs status`. Relay it to the user, who fixes the credentials; retrying the same command will not help.
 
-| Mode | Message | Hint (before the `status` pointer) |
-|------|---------|------------------------------------|
-| `token` | `Authentication failed with DISCOGS_TOKEN.` | Check the token, or generate a new one at discogs.com/settings/developers. |
-| `consumer` | `Authentication failed with the consumer key/secret (DISCOGS_CONSUMER_KEY, DISCOGS_CONSUMER_SECRET).` | Check both at discogs.com/settings/developers. They identify an app, not a user: price suggestions need DISCOGS_TOKEN or OAuth. |
-| `oauth` | `Authentication failed with OAuth (DISCOGS_CONSUMER_KEY, DISCOGS_CONSUMER_SECRET, DISCOGS_ACCESS_TOKEN, DISCOGS_ACCESS_TOKEN_SECRET).` | Check all four; the access token may have been revoked. |
-| `token`, stored by `auth login` | `Authentication failed with the token stored in the macOS Keychain.` | Store a new one with agent-discogs auth login (generate it at discogs.com/settings/developers). |
-| `none` | `Authentication failed: no credentials are set.` | Set token: export DISCOGS_TOKEN=<token> (discogs.com/settings/developers). |
-
-**`auth_required` before any request (`--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists`, `get wantlist`, `auth whoami`):** these read the user's own account, so they need `token` or `oauth` in `status`. Under `consumer` or `none` they fail without sending anything: message `--owned reads your own Discogs account, but no credentials are set.` (or `... but a consumer key/secret identifies an app, not a user.`; each names itself, as in `get owned reads ...`), hint `Set a token: export DISCOGS_TOKEN=<token> (discogs.com/settings/developers), or use OAuth (DISCOGS_CONSUMER_KEY, DISCOGS_CONSUMER_SECRET, DISCOGS_ACCESS_TOKEN, DISCOGS_ACCESS_TOKEN_SECRET). agent-discogs status shows the credentials in use.` No `status` field in the JSON envelope. A 403 stays the generic `forbidden`. `get list` needs no user: any credentials read a public list, and someone else's private list fails as Discogs answered (`not_found`, `auth_required` or `forbidden`). Neither does `get inventory` alone: Discogs shows anyone a seller's For Sale listings; an unknown seller is `not_found`, hinting to check the username.
-
-On macOS, where `auth login` can store a token, the `none` hint in the table and this hint start `Store a token: agent-discogs auth login, in your own terminal, or export DISCOGS_TOKEN=<token> (discogs.com/settings/developers)` instead.
+**`auth_required` before any request (`--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists`, `get wantlist`, `auth whoami`):** these read the user's own account, so they need `token` or `oauth` in `status`. Under `consumer` or `none` they fail without sending anything: message `--owned reads your own Discogs account, but no credentials are set.` (or `... but a consumer key/secret identifies an app, not a user.`; each names itself, as in `get owned reads ...`). The hint says how to set a token or OAuth credentials (on macOS, `agent-discogs auth login` first). No `status` field in the JSON envelope. A 403 stays the generic `forbidden`. `get list` needs no user: any credentials read a public list, and someone else's private list fails as Discogs answered (`not_found`, `auth_required` or `forbidden`). Neither does `get inventory` alone: Discogs shows anyone a seller's For Sale listings; an unknown seller is `not_found`, hinting to check the username.
 
 ## rate_limited
 
 **`rate_limited` (429, exit 1):** the message says what is left of the minute (`Rate limited: 0/60 requests left this minute.`; `Rate limit exceeded.` when Discogs sent no rate-limit headers), with `limit`/`remaining` in JSON when Discogs sends them. The hint starts with the wait (`Retry in 30s.`, `retry_after` in JSON; `Wait a moment and retry.` without a usable `Retry-After`), then the limit that applies:
 
-- With credentials, the limit Discogs reported for them, e.g. `Discogs reported 60 req/min for the credentials in use (oauth).`, or `Discogs allows 60 req/min for the credentials in use (oauth).` when the 429 carried no rate-limit headers. Setting `DISCOGS_TOKEN` is never suggested here: wait, or continue with `--cached`.
+- With credentials, the limit Discogs reported for them, e.g. `Discogs reported 60 req/min for the credentials in use (oauth).`, or `Discogs allows 60 req/min for the credentials in use (oauth).` when the 429 carried no rate-limit headers. Setting `DISCOGS_TOKEN` is never suggested here: wait, continue with `--cached`, or run a long read with [`--wait`](commands.md#global-flags).
 - Without any credentials, `No credentials are set, and Discogs rejects every request without them: export DISCOGS_TOKEN=<token>.`
 
 ## bad_response
