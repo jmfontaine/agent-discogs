@@ -4,15 +4,17 @@ and how long it lives."""
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
 
 import httpx2
 import pytest
 from click.testing import CliRunner
-from discogs_sdk import Discogs, DiscogsAPIError
+from discogs_sdk import AuthMode, Discogs, DiscogsAPIError
 
 import agent_discogs.client as client_module
 from agent_discogs import cli, trace
-from agent_discogs.client import get_client
+from agent_discogs.client import credentials, get_client
 from agent_discogs.config import CACHE_TTL
 from tests.conftest import (
     USER_AGENT,
@@ -23,6 +25,9 @@ from tests.conftest import (
 )
 
 _ALBUM = {"id": 1, "title": "Album"}
+
+_CONSUMER = {"DISCOGS_CONSUMER_KEY": "k", "DISCOGS_CONSUMER_SECRET": "s"}
+_ACCESS = {"DISCOGS_ACCESS_TOKEN": "a", "DISCOGS_ACCESS_TOKEN_SECRET": "b"}
 
 
 class TestGetClient:
@@ -95,6 +100,89 @@ class TestGetClient:
 def test_needs_a_click_context() -> None:
     with pytest.raises(RuntimeError, match="no active click context"):
         get_client()
+
+
+class TestCredentials:
+    """Which credentials `credentials()` selects, and what selecting them
+    costs."""
+
+    @pytest.mark.parametrize("stored", [None, "stored-token"])
+    @pytest.mark.parametrize(
+        ("env", "mode"),
+        [
+            ({}, "none"),
+            ({"DISCOGS_TOKEN": ""}, "none"),
+            ({"DISCOGS_TOKEN": "t"}, "token"),
+            ({"DISCOGS_TOKEN": "t", **_CONSUMER, **_ACCESS}, "token"),
+            ({**_CONSUMER, **_ACCESS}, "oauth"),
+            (_CONSUMER, "consumer"),
+            ({**_CONSUMER, "DISCOGS_ACCESS_TOKEN": "a"}, "consumer"),
+            ({"DISCOGS_CONSUMER_KEY": "k"}, "none"),
+            (_ACCESS, "none"),
+        ],
+        ids=[
+            "nothing",
+            "empty token",
+            "token",
+            "token over OAuth",
+            "OAuth",
+            "consumer",
+            "consumer with half an access token",
+            "half a consumer",
+            "access token alone",
+        ],
+    )
+    def test_the_environment_then_the_stored_token(
+        self,
+        env: dict[str, str],
+        mode: AuthMode,
+        stored: str | None,
+        fake_keychain: FakeKeychain,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+        if stored:
+            fake_keychain.stored = stored
+        found = credentials()
+        uses_stored = mode == "none" and stored is not None
+        assert found.mode == ("token" if uses_stored else mode)
+        assert found.stored_token == (stored if uses_stored else None)
+        # The Keychain is read only when the environment selects nothing.
+        assert len(fake_keychain.calls) == (1 if mode == "none" else 0)
+
+    @pytest.mark.parametrize(
+        ("argv", "built"), [(["status"], 0), (["get", "release", "@r1"], 1)]
+    )
+    @pytest.mark.parametrize("stored", [False, True])
+    def test_only_a_request_builds_an_http_client(
+        self,
+        argv: list[str],
+        built: int,
+        stored: bool,
+        fake_keychain: FakeKeychain,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        if stored:
+            fake_keychain.stored = "stored-token"
+        else:
+            monkeypatch.setenv("DISCOGS_TOKEN", "t")
+        monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+        clients: list[httpx2.Client] = []
+        build = httpx2.Client
+
+        def _spy(**kwargs: Any) -> httpx2.Client:
+            transport = httpx2.MockTransport(
+                lambda _request: httpx2.Response(200, json=_ALBUM)
+            )
+            clients.append(build(transport=transport, **kwargs))
+            return clients[-1]
+
+        monkeypatch.setattr(httpx2, "Client", _spy)
+        result = CliRunner().invoke(cli, argv)
+        assert result.exit_code == 0, result.output
+        assert len(clients) == built
 
 
 class TestInvocationLifetime:

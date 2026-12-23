@@ -681,8 +681,8 @@ class TestExceptionHandling:
     def test_user_preflight_is_inside_the_boundary(
         self, monkeypatch: pytest.MonkeyPatch, argv: list[str]
     ) -> None:
-        """The check that the credentials name a user builds a client too:
-        its failure is the coded error, an envelope under --json."""
+        """The check that the credentials name a user can fail too (a Keychain
+        it cannot read): that is the coded error, an envelope under --json."""
 
         def _raise() -> str:
             raise RuntimeError("boom")

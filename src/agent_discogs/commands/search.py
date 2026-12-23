@@ -552,8 +552,8 @@ def search(
         if on:
             try:
                 require_user(flag)
-            # Builds a throwaway client, which can fail like get_client()
-            # below; classify() codes UserRequiredError as auth_required.
+            # May read the Keychain, which can fail (keychain_error);
+            # classify() codes UserRequiredError as auth_required.
             except Exception as exc:  # noqa: BLE001
                 fail(exc, json_output=json_output)
 

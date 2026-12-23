@@ -8,7 +8,7 @@ from importlib.metadata import version
 from typing import Literal
 
 import click
-from discogs_sdk import AuthMode, CacheError, Discogs
+from discogs_sdk import AuthMode, CacheError, Discogs, resolve_auth_mode
 
 from agent_discogs import keychain, trace
 from agent_discogs.config import CACHE_TTL, cache_dir
@@ -75,21 +75,11 @@ class Credentials:
     stored_token: str | None = field(default=None, repr=False)
 
 
-def environment_mode() -> AuthMode:
-    """The auth mode the SDK selects from the `DISCOGS_*` environment
-    variables alone.
-
-    Read from a throwaway client built without a cache, so it sends nothing
-    and never opens or creates the cache dir.
-    """
-    with Discogs() as client:
-        return client.auth_mode
-
-
 def credentials() -> Credentials:
     """The credentials `get_client()` uses: the environment's, else the token
     `auth login` stored in the Keychain (read only when the environment
-    selects none, so `DISCOGS_*` variables always win).
+    selects none, so `DISCOGS_*` variables always win). The SDK's
+    `resolve_auth_mode()` reads the variables, so no client is built here.
 
     Looked up once per invocation (`ctx.meta`); outside a click context it is
     looked up on each call. A `KeychainError` is not remembered, so it
@@ -99,7 +89,7 @@ def credentials() -> Credentials:
     if ctx is not None and _CREDENTIALS in ctx.meta:
         found: Credentials = ctx.meta[_CREDENTIALS]
         return found
-    mode = environment_mode()
+    mode = resolve_auth_mode()
     token = keychain.read() if mode == "none" else None
     found = Credentials("token", token) if token else Credentials(mode)
     if ctx is not None:

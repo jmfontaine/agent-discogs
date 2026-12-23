@@ -1,10 +1,10 @@
 """Status command handler.
 
-It never calls `get_client()`: `client.credentials()` reads the mode from a
-throwaway client (and, when the environment selects none, the Keychain), so
-`status` never opens or creates the cache, and a cache with no location (no
-home directory) shows as unknown. A Keychain that cannot be read reaches the
-group's last-resort handler: `keychain_error`, exit 1."""
+It builds no client: `client.credentials()` reads the environment (and, when
+that selects no credentials, the Keychain), so `status` never opens or
+creates the cache, and a cache with no location (no home directory) shows as
+unknown. A Keychain that cannot be read reaches the group's last-resort
+handler: `keychain_error`, exit 1."""
 
 from __future__ import annotations
 
