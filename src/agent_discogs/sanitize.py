@@ -24,6 +24,8 @@ _CONTROLS = re.compile(
     "[\x00-\x1f\x7f-\x9f\u061c\u200b\u200e\u200f\u202a-\u202e\u2028\u2029"
     "\u2060-\u206f\ufeff\U000e0000-\U000e007f]"
 )
+# The text of a transport error that quotes the value of a header.
+_HEADER_VALUE = re.compile(r"(header value) .*")
 _ONE_BYTE = 0x100
 _BMP_END = 0x10000
 
@@ -52,3 +54,10 @@ def summary(text: str, limit: int = 200) -> str:
     error messages: whitespace runs collapse, the rest is `line()`."""
     text = line(" ".join(text.split()))
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def hide_header(text: str) -> str:
+    """`text` without the header value a transport error quotes when it
+    cannot send it, which is the one with the credentials: a token that ends
+    in a line break, say."""
+    return _HEADER_VALUE.sub(r"\1 (hidden)", text)

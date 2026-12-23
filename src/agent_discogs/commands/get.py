@@ -7,11 +7,13 @@ their own module, with the flag checks only they use."""
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import functools
 import signal
 import sys
 from collections.abc import Generator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import click
@@ -107,6 +109,7 @@ from agent_discogs.projections import (
 )
 from agent_discogs.refs import BARE_REF, make_ref, names_label, parse_ref
 from agent_discogs.rows import iter_tracks, known_year
+from agent_discogs.runfile import Run, RunFileError, open_run
 from agent_discogs.wantlist import market_of
 
 # Which entity type each noun expects
@@ -874,10 +877,16 @@ def _flag_error(
 
 
 def _mode(
-    noun: str, json_output: bool, full: bool, jsonl: bool, progress: bool
+    noun: str,
+    json_output: bool,
+    full: bool,
+    jsonl: bool,
+    progress: bool,
+    resume: Path | None,
 ) -> Mode:
     """`--json` and `--jsonl` are two output formats; `--full` shapes either,
-    and `--progress` reports `--jsonl` records, so each needs its format.
+    `--progress` reports `--jsonl` records and `--resume` keeps them, so each
+    needs its format.
     `--jsonl` writes one record per ref of a noun that accepts several, so
     the nouns that print one document (no ref, or a seller's username) take
     neither it nor `--progress`. Say so up front, before any request.
@@ -898,6 +907,8 @@ def _mode(
         fail(ValueError("--full requires --json."), json_output=False)
     if progress and not jsonl:
         fail(ValueError("--progress requires --jsonl."), json_output=json_output)
+    if resume and not jsonl:
+        fail(ValueError("--resume requires --jsonl."), json_output=json_output)
     return Mode(json=json_output or jsonl, full=full, lines=jsonl)
 
 
@@ -1087,11 +1098,11 @@ def _interrupt_deferred() -> Generator[None]:
             signal.raise_signal(signal.SIGINT)
 
 
-def _write_interrupted(refs: tuple[str, ...], done: int) -> None:
-    """After a Ctrl-C, an `incomplete` record for each ref past the first
-    `done`, with `stop_reason` `interrupted`."""
+def _write_interrupted(pending: list[tuple[int, str]]) -> None:
+    """After a Ctrl-C, an `incomplete` record for each input not done, with
+    `stop_reason` `interrupted`."""
     with _interrupt_deferred():
-        for position, ref in enumerate(refs[done:], done + 1):
+        for position, ref in pending:
             dump_line(
                 {
                     "kind": "incomplete",
@@ -1102,6 +1113,51 @@ def _write_interrupted(refs: tuple[str, ...], done: int) -> None:
             )
 
 
+def _run_options(options: GetOptions, mode: Mode) -> dict[str, Any]:
+    """The options that change what a ref's result holds, by flag, for the
+    file of `--resume`: every one not at its default but `--max-requests`,
+    `--full`, and the cache flags, under which a ref may fail or be read
+    anew."""
+    changed = {
+        option_flag(f.name): getattr(options, f.name)
+        for f in dataclasses.fields(options)
+        if f.name not in ("explicit", "max_requests")
+        and getattr(options, f.name) != f.default
+    }
+    if options.currency:
+        changed["--currency"] = options.currency_code
+    given = click.get_current_context().find_root().params
+    flags = {
+        "--full": mode.full,
+        "--cached": given["cached"],
+        "--fresh": given["fresh"],
+    }
+    return changed | {flag: True for flag, on in flags.items() if on}
+
+
+def _resumed(run: Run, pending: list[tuple[int, str]], total: int) -> None:
+    """On stderr, what a run that already holds records leaves to do."""
+    if run.cut_short:
+        note = "the last line was cut short, so its input runs again"
+        print(f"resume: {note}", file=sys.stderr)
+    if not run.done:
+        return
+    done = f"{len(run.done)} of {total}" if pending else f"all {total}"
+    failed = sum(run.done.values())
+    then = (
+        f"continuing at input {pending[0][0]}, {sanitize.line(pending[0][1])}"
+        if pending
+        else "nothing left to run"
+    )
+    print(
+        f"resume: {done} inputs done"
+        + (f", {failed} of them failed" if failed else "")
+        + f"; {then}",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
 def _stream(
     noun: str,
     refs: tuple[str, ...],
@@ -1109,44 +1165,85 @@ def _stream(
     mode: Mode,
     *,
     progress: bool,
+    resume: Path | None,
 ) -> None:
-    """`--jsonl`: each ref's record (`_record()`), written and flushed as the
-    ref ends, the previous one released before the next lookup. The record
-    of the ref at which `--max-requests` ran out is the last one. An
-    interruption (Ctrl-C), from the credential check on, writes an
-    `incomplete` record with `stop_reason` `interrupted` for each ref not
-    done, then exits 130 as any interrupted command. A command-level error
-    is `fail()`'s envelope, never a record, printed outside the interrupt
-    handling, so no record follows it. Exit 1 if any ref failed, as with
-    `--json`."""
+    """`--jsonl`: a record per ref (`_stream_refs()`). `--resume` leaves out
+    the inputs its file has a `result` or an `error` for, at their original
+    positions, and keeps each new record there; with none left, no client is
+    built. A file it cannot use is a command-level error before any request.
+    Exit 1 if any ref of the run failed, as with `--json`, one that failed
+    in an earlier command of the run included."""
+    pending = list(enumerate(refs, 1))
+    if resume is None:
+        failed = _stream_refs(
+            noun, pending, len(refs), options, mode, progress=progress
+        )
+    else:
+        try:
+            with open_run(resume, noun, refs, _run_options(options, mode)) as run:
+                pending = [entry for entry in pending if entry[0] not in run.done]
+                _resumed(run, pending, len(refs))
+                failed = any(run.done.values())
+                if pending and _stream_refs(
+                    noun, pending, len(refs), options, mode, progress=progress, run=run
+                ):
+                    failed = True
+        except RunFileError as e:
+            fail(e, json_output=True)
+    if failed:
+        sys.exit(1)
+
+
+def _stream_refs(
+    noun: str,
+    pending: list[tuple[int, str]],
+    total: int,
+    options: GetOptions,
+    mode: Mode,
+    *,
+    progress: bool,
+    run: Run | None = None,
+) -> bool:
+    """Each input's record (`_record()`), written and flushed as the ref
+    ends, the previous one released before the next lookup, and whether a
+    ref failed. The record of the ref at which `--max-requests` ran out is
+    the last one. An interruption (Ctrl-C), from the credential check on,
+    writes an `incomplete` record with `stop_reason` `interrupted` for each
+    input not done, then exits 130 as any interrupted command. A
+    command-level error is `fail()`'s envelope, never a record, printed
+    outside the interrupt handling, so no record follows it. `run` keeps
+    each record before stdout has it, but for the interrupted ones. `total`
+    counts the inputs of the whole command."""
     try:
         client = _connect(noun, options)
     except KeyboardInterrupt:
-        _write_interrupted(refs, 0)
+        _write_interrupted(pending)
         raise
     except Exception as e:  # noqa: BLE001
         fail(e, json_output=True)
     failed = False
     done = 0
     try:
+        if run is not None:
+            with _interrupt_deferred():
+                run.begin()
         with _budget(client, options.max_requests):
-            for position, ref in enumerate(refs, 1):
+            for position, ref in pending:
                 record, ref_failed = _record(client, noun, ref, position, options, mode)
                 with _interrupt_deferred():
-                    dump_line(record)
+                    dump_line(record, None if run is None else run.write)
                     # Nothing follows a budget stop, an interruption included.
-                    done = len(refs) if trace.budget_spent() else position
+                    done = len(pending) if trace.budget_spent() else done + 1
                 failed = failed or ref_failed
                 if progress:
-                    _report(record, len(refs))
+                    _report(record, total)
                 del record
                 if trace.budget_spent():
                     break
     except KeyboardInterrupt:
-        _write_interrupted(refs, done)
+        _write_interrupted(pending[done:])
         raise
-    if failed:
-        sys.exit(1)
+    return failed
 
 
 def _connect(noun: str, options: GetOptions) -> Discogs:
@@ -1179,6 +1276,7 @@ def _dispatch(
     mode: Mode,
     *,
     progress: bool = False,
+    resume: Path | None = None,
 ) -> None:
     """Shared dispatch for get, tracks, and price: one or many refs.
 
@@ -1204,7 +1302,7 @@ def _dispatch(
     if flag_error:
         fail(ValueError(flag_error), json_output=mode.json)
     if mode.lines:
-        _stream(noun, refs, options, mode, progress=progress)
+        _stream(noun, refs, options, mode, progress=progress, resume=resume)
         return
     try:
         client = _connect(noun, options)
@@ -1415,6 +1513,15 @@ _JSON_OPTIONS = [
         default=False,
         help="With --jsonl: one line on stderr after each record but the "
         "interrupted ones; a Ctrl-C can also cut the last one",
+    ),
+    click.option(
+        "--resume",
+        type=click.Path(readable=False, path_type=Path),
+        metavar="FILE",
+        help="With --jsonl: keep the run in FILE, and run only the refs FILE has "
+        "no result or error for. Repeat the same command after an interruption "
+        "or a --max-requests stop, until stderr says nothing is left to run; raise "
+        "the cap when it stops twice at the same ref",
     ),
 ]
 
@@ -1727,6 +1834,7 @@ def get(
     jsonl: bool,
     full: bool,
     progress: bool,
+    resume: Path | None,
     **options: Any,
 ) -> None:
     """Get entity details for one or more refs.
@@ -1746,20 +1854,23 @@ def get(
     which still send their uncached requests. --max-requests bounds them all
     together: it stops at the first ref it cannot finish, names it and its
     position, and exits 0 unless a ref failed. --jsonl writes each ref's
-    record as it ends (not for collection, lists, wantlist or inventory).
+    record as it ends (not for collection, lists, wantlist or inventory);
+    with --resume FILE, the same command run again finishes the run, each
+    record at its original position.
     """
     if not refs and noun not in REFLESS_NOUNS:
         ctx = click.get_current_context()
         param = next(p for p in ctx.command.params if p.name == "refs")
         raise click.MissingParameter(ctx=ctx, param=param)
     noun = NOUN_ALIASES.get(noun, noun)
-    mode = _mode(noun, json_output, full, jsonl, progress)
+    mode = _mode(noun, json_output, full, jsonl, progress, resume)
     _dispatch(
         noun,
         refs,
         GetOptions(**options, explicit=_explicit_options()),
         mode,
         progress=progress,
+        resume=resume,
     )
 
 
@@ -1770,11 +1881,12 @@ def _shortcut(
     jsonl: bool,
     full: bool,
     progress: bool,
+    resume: Path | None,
     max_requests: int | None,
 ) -> None:
-    mode = _mode(noun, json_output, full, jsonl, progress)
+    mode = _mode(noun, json_output, full, jsonl, progress, resume)
     options = GetOptions(max_requests=max_requests, explicit=_explicit_options())
-    _dispatch(noun, refs, options, mode, progress=progress)
+    _dispatch(noun, refs, options, mode, progress=progress, resume=resume)
 
 
 @click.command()
@@ -1787,6 +1899,7 @@ def tracks(
     jsonl: bool,
     full: bool,
     progress: bool,
+    resume: Path | None,
     max_requests: int | None,
 ) -> None:
     """Shortcut for: get tracklist REF...
@@ -1795,8 +1908,12 @@ def tracks(
     list its releases. Several refs run in sequence, 1 request each (none
     when cached), with no limit on their number; after a 429 the later refs
     still send theirs. --max-requests bounds them all together and names the
-    first ref it cannot finish. --jsonl writes each ref's record as it ends."""
-    _shortcut("tracklist", refs, json_output, jsonl, full, progress, max_requests)
+    first ref it cannot finish. --jsonl writes each ref's record as it ends;
+    with --resume FILE, the same command run again finishes the run, each
+    record at its original position."""
+    _shortcut(
+        "tracklist", refs, json_output, jsonl, full, progress, resume, max_requests
+    )
 
 
 @click.command()
@@ -1809,6 +1926,7 @@ def price(
     jsonl: bool,
     full: bool,
     progress: bool,
+    resume: Path | None,
     max_requests: int | None,
 ) -> None:
     """Shortcut for: get price REF...
@@ -1818,5 +1936,6 @@ def price(
     --full, none when cached), with no limit on their number; after a 429
     the later refs still send theirs. --max-requests bounds them all together
     and names the first ref it cannot finish. --jsonl writes each ref's record
-    as it ends."""
-    _shortcut("price", refs, json_output, jsonl, full, progress, max_requests)
+    as it ends; with --resume FILE, the same command run again finishes the
+    run, each record at its original position."""
+    _shortcut("price", refs, json_output, jsonl, full, progress, resume, max_requests)

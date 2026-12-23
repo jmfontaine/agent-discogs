@@ -33,7 +33,7 @@ Errors under `--json` are a JSON document on stdout with exit code 1:
 {"error":{"code":"not_found","message":"Master @m... not found.","hint":"Try: agent-discogs search \"<title>\"","status":404}}
 ```
 
-Running out of `--max-requests` is no error: [A run stopped by --max-requests](json-output.md#a-run-stopped-by---max-requests) tells the two apart. Under `--jsonl`, an error of one ref is an `error` record holding the same object, and an error of the whole command (a rejected flag, a client that cannot be built, credentials that name no user for `get owned` or `--owned`) is this envelope, on one line ([JSON Lines](json-output.md#json-lines---jsonl)). Before any request, `invalid_argument` rejects `--json` with `--jsonl` (`--json and --jsonl are two output formats: pass one.`), `--jsonl` or `--progress` on a noun that takes no refs ([Flags per noun](commands.md#flags-per-noun): `--jsonl and --progress need a command that accepts several refs, and 'get collection' takes no ref: use --json.`), and `--progress` without `--jsonl` (`--progress requires --jsonl.`); `--full` without either keeps its message, `--full requires --json.`
+Running out of `--max-requests` is no error: [A run stopped by --max-requests](json-output.md#a-run-stopped-by---max-requests) tells the two apart. Under `--jsonl`, an error of one ref is an `error` record holding the same object, and an error of the whole command (a rejected flag, a client that cannot be built, credentials that name no user for `get owned` or `--owned`) is this envelope, on one line ([JSON Lines](json-output.md#json-lines---jsonl)). Before any request, `invalid_argument` rejects `--json` with `--jsonl` (`--json and --jsonl are two output formats: pass one.`), `--jsonl` or `--progress` on a noun that takes no refs ([Flags per noun](commands.md#flags-per-noun): `--jsonl and --progress need a command that accepts several refs, and 'get collection' takes no ref: use --json.`), and `--progress` or `--resume` without `--jsonl` (`--progress requires --jsonl.`, `--resume requires --jsonl.`); `--full` without either keeps its message, `--full requires --json.` It also rejects a `--resume` file it cannot use, as [below](#a---resume-file-that-cannot-be-used).
 
 Codes:
 
@@ -51,6 +51,17 @@ Codes:
 - `collection_changed`: an unfiltered `get collection --random` read a page holding fewer records than page 1's total puts on it, as when the collection changed after page 1 was cached; no record prints, and the hint says to rerun with `--fresh` (see [--random](commands.md#--random))
 - `invalid_argument`
 - `unexpected`: the message names the exception class
+
+## A --resume file that cannot be used
+
+`--resume FILE` ([Resuming a run](json-output.md#resuming-a-run---resume)) fails with `invalid_argument` when the file is not the run of this command. All but a failed write come before any request and leave the file unchanged:
+
+- another command: `run.jsonl holds the run of another command: its input 2 is @r352665, not @r847868. Repeat the command that started it, or pass another file.` It names the first difference: the noun (`it runs 'get stats', not 'get price'`), the number of inputs (`it has 3 inputs, not 2`), an input, or the options (`its options differ (--fresh, --limit)`);
+- a damaged line: `run.jsonl: line 3 is not a record. Delete the line to run its input again, or pass another file to start over.` A line that is a record can also name the wrong input or repeat a finished one, and the message says so;
+- no run at all, or a damaged first line: `run.jsonl is not a run --resume can continue: its first line is not the one this version writes. Pass another file, or delete this one to start over.`;
+- a path it cannot open or write: `--resume cannot use run.jsonl: Permission denied.` When a write fails during the run, as on a full disk, this ends the command after the records already printed, and the last line may be cut short. Free some space and run it again.
+
+A last line cut short is no error: the command drops it and runs its input again.
 
 ## Authentication failed (401)
 

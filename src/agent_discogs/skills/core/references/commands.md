@@ -192,7 +192,7 @@ Artist and label profiles (cut to about 300 characters, never inside a ref), rel
 
 Each flag applies only to the nouns below. Any other flag fails with `invalid_argument` before a request is made, even one set to its default value (`--limit 5`). `--after` continues one listing: several refs are rejected.
 
-| Noun | Flags besides `--json`, `--full`; with refs `--jsonl`, `--progress` |
+| Noun | Flags besides `--json`, `--full`; with refs `--jsonl`, `--progress`, `--resume` |
 |------|-----------------------------------|
 | `release` | `-v, --verbose`, `-c, --compact`, `--master-year`, `--max-requests` |
 | `releases @a...` | `--limit`, `--page`, `--role`, `--sort`, `--desc`, `--owned`, `--wanted`, `--max-requests`, `--after` (with `--role`) |
