@@ -39,7 +39,7 @@ To continue, paste the `Next page:` command printed under the results: the defau
 
 `--release-type unofficial` is filtered by Discogs itself (`format=Unofficial Release`), so it shows an exact total and pages with `--page`; combined with `--format` it falls back to the client-side scan, because Discogs cannot reliably combine two format filters. `--page` (from 1) works with those server-side pages, `--release-type all`, and artist/label searches.
 
-Discogs' "Unofficial Release" covers bootlegs, counterfeits and pirate copies alike, and no field tells them apart, so `--release-type unofficial` returns all three. To keep bootlegs only, check each row's master: the bundled pressings guide (`agent-discogs skills get pressings --full`, section "Unofficial Releases: Bootlegs, Counterfeits, Pirates") describes how.
+Discogs' "Unofficial Release" covers bootlegs, counterfeits and pirate copies alike, and no field tells them apart, so `--release-type unofficial` returns all three. To keep bootlegs only, check each row's master: the bundled pressings skill (`references/discogs-domain.md` under the directory `agent-discogs skills path pressings` prints, section "Unofficial Releases: Bootlegs, Counterfeits, Pirates") describes how.
 
 A search needs a query or at least one non-blank filter; an out-of-range `--limit`/`--page` or an empty search fails with `invalid_argument` before any request.
 
@@ -717,9 +717,11 @@ agent-discogs skills get pressings       # telling pressings apart: versions, id
 agent-discogs skills path [name]         # directory holding the bundled skill files
 ```
 
-`--full` appends only that skill's own references. An unknown name exits 1 and lists the available ones.
+An agent loads `core` once, before its first command that reads Discogs, and each other skill when a task first needs it. A loaded guide stays valid until the installation changes, or until its text is no longer in the agent's context.
 
-Each skill also carries Tasks: recipes for recurring requests ("do I own any pressing of this album?", "is anything on my wantlist under €25?"), each under a stable ID with its status (`works`, `works, costly` or `not possible`), the commands, their request cost and, when it is costly or not possible, what would change that. `skills get core` lists every task ID under the skill that holds it; the core tasks themselves are in its `--full`.
+To read one reference, open its file under the directory `skills path` prints: `agent-discogs skills path core`, then `<directory>/references/errors.md`. `--full` is for an agent that cannot read files: it appends all of that skill's own references, and no other skill's. An unknown name exits 1 and lists the available ones.
+
+Each skill also carries Tasks: recipes for recurring requests ("do I own any pressing of this album?", "is anything on my wantlist under €25?"), each under a stable ID with its status (`works`, `works, costly` or `not possible`), the commands, their request cost and, when it is costly or not possible, what would change that. `skills get core` lists every task ID under the skill that holds it; the core tasks themselves are in its `references/tasks.md`.
 
 ## Shell completion
 

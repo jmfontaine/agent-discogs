@@ -121,6 +121,15 @@ class TestSkillsCommand:
             argv = ["skills", "path", name]
             assert CliRunner().invoke(cli, argv).stdout.strip() == f"{root}/{name}"
 
+    def test_cores_example_reference_resolves_under_the_printed_directory(self) -> None:
+        core = _get("core")
+        assert "agent-discogs skills path core" in core
+        example = re.search(r"`<directory>/(references/[\w-]+\.md)`", core)
+        assert example
+        printed = CliRunner().invoke(cli, ["skills", "path", "core"]).stdout.strip()
+        reference = (Path(printed) / example[1]).read_text(encoding="utf-8")
+        assert reference in _get("core", "--full")
+
     def test_unknown_skill(self) -> None:
         available = ", ".join(SKILLS)
         for argv in (["skills", "get", "nope"], ["skills", "path", "nope"]):

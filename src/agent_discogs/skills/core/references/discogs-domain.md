@@ -1,6 +1,6 @@
 # Discogs Domain Knowledge
 
-How Discogs structures and categorizes music data. Use this to interpret search results, choose filters, and understand what fields mean. Formats, track positions, unofficial releases, identifiers (rights society hints included) and what makes releases unique are in the pressings skill (`agent-discogs skills get pressings --full`), condition grading in the marketplace skill.
+How Discogs structures and categorizes music data. Use this to interpret search results, choose filters, and understand what fields mean. Formats, track positions, unofficial releases, identifiers (rights society hints included) and what makes releases unique are in the pressings skill, condition grading in the marketplace skill.
 
 ## Contents
 
@@ -102,7 +102,7 @@ A label is a brand or imprint used to identify releases. The main label is usual
 
 Self-released, white labels, unofficial releases (bootlegs, counterfeits, pirates), and other releases with no discernible label use "Not On Label". Common patterns:
 - `Not On Label (Artist Name Self-released)` for artist self-releases.
-- `Not On Label (Artist Name)` for unofficial releases of that artist's music, of any of the three kinds (see Unofficial Releases in the pressings skill, `agent-discogs skills get pressings --full`).
+- `Not On Label (Artist Name)` for unofficial releases of that artist's music, of any of the three kinds (see Unofficial Releases in the pressings skill).
 
 ### Catalog numbers
 

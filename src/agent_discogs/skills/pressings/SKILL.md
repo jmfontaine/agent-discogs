@@ -6,7 +6,7 @@ allowed-tools: Bash(agent-discogs:*)
 
 # agent-discogs: pressings
 
-This skill assumes you have read `agent-discogs skills get core` (setup, refs, budget, errors). It names the commands for pressing research; their flags and output are in `agent-discogs skills get core --full`.
+This skill assumes you have read `agent-discogs skills get core` (setup, refs, budget, errors). It names the commands for pressing research; their flags and output are in core's `references/commands.md`.
 
 ## Masters, releases, versions
 
@@ -42,7 +42,7 @@ Bootlegs, counterfeits and pirate copies all carry the format description "Unoff
 | Identify the disc in hand (same catno, several pressings) | `get identifiers @r... @r...` and compare Matrix / Runout |
 | Bootlegs only (not counterfeits) | `search release --artist "<name>" --release-type unofficial`, then drop rows whose `→ @m...` master has official versions (`get versions @m... --release-type official --limit 5 --json`: any row whose format does not list "Partially Unofficial"; if every row shown lists it, continue with `--after <next_cursor>`). Keep the rest (no master, or a master with no official versions), but check each against the traps in [Unofficial Releases](references/discogs-domain.md#unofficial-releases-bootlegs-counterfeits-pirates): a counterfeit or pirate can lack a master, and a compilation of officially released tracks is a pirate. Not a flag: a judgement call |
 
-`agent-discogs skills get pressings --full` adds the pressings guide and the Discogs data on formats, unofficial releases and identifiers.
+The pressings guide and the Discogs data on formats, unofficial releases and identifiers are under the directory `agent-discogs skills path pressings` prints.
 
 ## Tasks
 

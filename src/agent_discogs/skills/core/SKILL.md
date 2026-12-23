@@ -1,6 +1,6 @@
 ---
 name: core
-description: Core agent-discogs usage guide. Read this before running any agent-discogs command. Covers setup, refs, search and navigation between releases/masters/artists/labels, output conventions, budget, and troubleshooting, and names the skills for collections, the marketplace and pressings.
+description: Core agent-discogs usage guide. Load it once, before the first command that reads Discogs, and reuse it. Covers setup, refs, search and navigation between releases/masters/artists/labels, output conventions, budget, and troubleshooting, and names the skills for collections, the marketplace and pressings.
 allowed-tools: Bash(agent-discogs:*)
 ---
 
@@ -8,9 +8,9 @@ allowed-tools: Bash(agent-discogs:*)
 
 CLI for searching and exploring the Discogs music database. Returns compact text output with a ref system for chaining commands.
 
-## Specialized Skills
+## Loading Guides
 
-This guide covers what every task needs. When the task goes further, load the skill it needs as well:
+Load this guide once, before the first command that reads Discogs (`search`, `get`, `tracks`, `price`). Load each skill below only when a task first needs it:
 
 ```bash
 agent-discogs skills get collection    # the user's own collection, lists, ownership marks
@@ -18,13 +18,21 @@ agent-discogs skills get marketplace   # prices, the wantlist's copies for sale,
 agent-discogs skills get pressings     # telling pressings apart: versions, identifiers, unofficial releases
 ```
 
-Add `--full` to a skill for its command reference and background notes.
+Reuse a loaded guide for every later question. Load it again only after an upgrade you saw, a switch to another installation, or when the instructions you need are no longer in your context. Do not check the version before each command: when a command contradicts a guide, run `agent-discogs skills list`, which prints the installed version and its guides, then reload the guide concerned.
+
+To read one reference, print the skill's directory and open only that file:
+
+```bash
+agent-discogs skills path core         # the errors reference is `<directory>/references/errors.md`
+```
+
+Links to `references/...` in a guide are paths under its own skill's directory. Without direct file access, `agent-discogs skills get core --full` prints the guide and all its references.
 
 ## Tasks
 
 Each skill holds recipes for recurring requests, by stable ID: the commands, what they cost, and a status, `works` (one command, small output), `works, costly` (the cost is stated) or `not possible` (with why), one per part of the request when its parts differ. A `works, costly` or `not possible` entry ends with what would make it cheaper or possible. Load the skill that holds the task:
 
-- core (`skills get core --full`): names, tracks, credits, label catalogues, big jobs: F3, F4, G1, G2, G3, H1, I1, I2
+- core ([references/tasks.md](references/tasks.md)): names, tracks, credits, label catalogues, big jobs: F3, F4, G1, G2, G3, H1, I1, I2
 - collection: what I own, where, how many, and its value: A4, B1, B2, B3, B4, B5, B6, B7, B8, B9, B10, B11, B12, C1, C2, C3, D6, F5, G4
 - marketplace: prices, copies for sale, the wantlist, inventories: C4, C5, C6, C7, C8, D1, D2, D3, D4, D5, E1, E2, E3, E5, H2
 - pressings: barcodes, runouts, catalog numbers, originals, matching files: A1, A2, A3, A5, A6, E4, F1, F2
@@ -73,7 +81,7 @@ Check status: `agent-discogs status`. Its `Auth:` line names the credentials req
 
 ## Output Conventions
 
-What each database command prints, noun by noun, is in [references/commands.md](references/commands.md) (`agent-discogs skills get core --full`); the collection and marketplace commands, in the `--full` of their skills. These conventions hold for every command:
+What each database command prints, noun by noun, is in [references/commands.md](references/commands.md); the collection and marketplace commands, in the same file of their skills. These conventions hold for every command:
 
 - **Currency** — amounts are never shown with a symbol. `price` and `get stats` name the ISO code Discogs returns (`EUR 20.00`); the `Market: 9 for sale from 9.36` line of `get release` and `get master` is a bare amount in a currency Discogs does not name. Details: [Currency](references/commands.md#currency).
 - **Dates** — unknown parts are left out in text and `--json`: Discogs' year `0` is omitted rather than printed, and a release date drops a zero month or day (`1994-05-00` → `1994-05`, `1994-00-00` → `1994`; the text view prints no `Released:` when that equals the header year).
@@ -135,7 +143,7 @@ The Discogs API has no endpoint or field for the first seven, and agent-discogs 
 ## Anti-Patterns
 
 - **Don't search without a type filter** when you know the entity type.
-- **Don't fetch full release details just to check price.** Use `get stats @r...` (count for sale, lowest price, have/want, rating) or `price @r...` (per condition) directly.
+- **Don't fetch a full release for one fact.** `tracks @r...` gives the tracklist, `get stats @r...` the count for sale, lowest price, have/want and rating, `price @r...` the price per condition.
 - **Don't paginate through all results.** Narrow with filters first.
 - **Don't compute page numbers.** Paste the `Next page:` / `Continue scan:` command printed under a list, unchanged: it repeats the cache flag, `--max-requests`, `--owned`/`--wanted` and the listing's own flags (the full list: [Global Flags](references/commands.md#global-flags)), and puts a search's type and query (or an inventory username starting with `-`) after `--`. Filtered lists ([client-side scans](references/commands.md#client-side-scans)) continue with an `--after` cursor; `--page` is rejected there and the error says what to use. Exception: if a value you passed holds a control, bidi or invisible character (a tab, a line break), the footer is a note naming the `--page N` or `--after CURSOR` to add to the command you ran, before any `--`.
 - **Don't run an uncapped scan, `--added-since`, `--owned`/`--wanted` on a search, `--owned` on inventory, `get wantlist --for-sale`, `get versions --market` or a `get inventory` filter under a tool-call time limit.** A sparse filter scans until it fills `--limit` or the list ends, `--added-since` looks up every release in its window, and the others read the user's collection or wantlist, every want's or row's Marketplace stats or a seller's listings (their skills give the costs); any can take many requests, and past the per-minute budget a 429 ends the command. Pass `--max-requests N` to cap the command's HTTP sends (header lookups included, cache hits free); a capped scan ends in `Continue scan:`, a capped `--added-since` in its incomplete note. Accepted only with these (a listing scan: one ref).
@@ -173,10 +181,6 @@ Refs encode entity type and Discogs ID: `@a3857` (artist), `@r847868` (release),
 
 **Genres** (`;`-separated in text), **country**, **artists**, **labels** and other Discogs-specific data conventions are documented in [references/discogs-domain.md](references/discogs-domain.md); formats and identifiers in the pressings skill.
 
-## Token Efficiency
-
-Prefer the most specific command: `tracks @r...` over `get release @r...` when you only need the tracklist, and `get stats @r...` or `price @r...` over `get release @r...` when you only need the market or community numbers.
-
 ## Budget
 
 Discogs allows 60 requests per minute, as a moving 60s window shared by every process on this machine. After any command that talks to the API, stderr ends with one line:
@@ -204,13 +208,13 @@ agent-discogs --fresh price @r847868      # bypass the cache; the response is no
 
 ## Reference Docs
 
-`agent-discogs skills get core --full` appends these:
+Read one at a time, as [Loading Guides](#loading-guides) shows:
 
 | Document | Content |
 |----------|---------|
-| [references/commands.md](references/commands.md) | Command reference: global flags, client-side scans, text encoding, request costs, `search`, the database nouns of `get`, `status`, `cache`, `skills`, aliases |
-| [references/errors.md](references/errors.md) | Every error, its message and hint, and how to recover |
+| [references/commands.md](references/commands.md) | Global flags, client-side scans, request costs, `search`, the database nouns of `get`, `status`, `cache`, `skills`, aliases |
+| [references/errors.md](references/errors.md) | Every error and how to recover |
 | [references/json-output.md](references/json-output.md) | `--json` and `--full` documents |
 | [references/search-patterns.md](references/search-patterns.md) | Effective search strategies |
-| [references/discogs-domain.md](references/discogs-domain.md) | Discogs data model: genres, country, artists, titles, labels, release dates |
-| [references/tasks.md](references/tasks.md) | The core tasks (F3, F4, G1, G2, G3, H1, I1, I2): recipes, costs and limits |
+| [references/discogs-domain.md](references/discogs-domain.md) | Genres, country, artists, titles, labels, release dates |
+| [references/tasks.md](references/tasks.md) | The core tasks: recipes, costs and limits |

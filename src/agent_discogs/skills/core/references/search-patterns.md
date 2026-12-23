@@ -59,7 +59,7 @@ Effective filter combinations for narrowing results:
 
 ## Catalog Number, Barcode and Runout Searches
 
-`search release --catno "INT-92346"` and `search release --barcode "606949235024"` are the most precise searches. `--barcode` matches identifier text, runout etchings included: how to type it and confirm a match is in `agent-discogs skills get pressings --full`, section Catalog Number, Barcode and Runout Searches.
+`search release --catno "INT-92346"` and `search release --barcode "606949235024"` are the most precise searches. `--barcode` matches identifier text, runout etchings included: how to type it and confirm a match is in the pressings skill's `references/pressings-guide.md`.
 
 ## Credit, Track and Title Searches
 

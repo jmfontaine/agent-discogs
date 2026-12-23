@@ -20,7 +20,7 @@ This skill assumes you have read `agent-discogs skills get core` (setup, refs, b
 - **What is my collection worth?** `get collection --value`: Discogs' estimate of the whole collection (min, median, max) in your profile's currency. It takes no other flag.
 - **What is on my lists?** `get lists` gives each list's id; `get list <id>` its items, with refs to pass to `get`. `get list` needs no user for a public list: any credentials do, a consumer key/secret included.
 
-The output of each, line by line and in JSON, is in [references/commands.md](references/commands.md) (`agent-discogs skills get collection --full`).
+The output of each, line by line and in JSON, is in [references/commands.md](references/commands.md), under the directory `agent-discogs skills path collection` prints.
 
 ## Common Patterns
 
