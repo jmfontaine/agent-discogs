@@ -46,18 +46,17 @@ agent-discogs auth login           # macOS: asks for the token, input hidden, an
 export DISCOGS_TOKEN=<your-token>  # anywhere; the environment wins over the stored token
 ```
 
-Never ask for the token in the conversation and never run `auth login` yourself: it waits for a person.
+Never ask for the token in the conversation and never run `auth login` or `auth logout` yourself: they are for the user.
 
 Without credentials every command that sends a request fails with `auth_required`: Discogs rejects it (401).
 
-`price` additionally requires that the account behind the token (or OAuth
-credentials) has filled out its seller settings (discogs.com/settings/seller) —
-Discogs returns 404 for price suggestions otherwise. A token alone covers every
-other command.
+`price` also needs the account's seller settings filled out (discogs.com/settings/seller).
 
-`--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists` and `get wantlist` read your own Discogs collection, lists and wantlist, so they need a user: `token` or `oauth` in `status`. With `consumer` (an app key names no user) or `none` they fail with `auth_required` before any request. `get list <id>` needs no user for a public list, and `get inventory <seller>` alone needs none either (Discogs shows anyone a seller's For Sale listings).
+`--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists`, `get wantlist` and `auth whoami` read the user's own account, so they need `token` or `oauth` in `status`. With `consumer` or `none` they fail with `auth_required` before any request. `get list <id>` needs no user for a public list, nor does `get inventory <seller>` alone.
 
 `agent-discogs status` sends no request and names the credentials in use: `token` or `oauth` (a user), `consumer` (an app key: 60 req/min, but no user, so no price suggestions) or `none`. [Which one wins](references/commands.md#status) when several are set.
+
+`agent-discogs auth whoami` names the account (username), its auth mode and whether the credentials come from the environment or the Keychain. It only reads, on any system: run it yourself when it matters whose collection you read. 1 request, then cached.
 
 ## Core Workflow
 
@@ -110,7 +109,7 @@ Color is off when stdout is a pipe, and a `--json` command is never colored. If 
 
 ## Machine-Readable Output
 
-`search`, `get`, `tracks`, and `price` support `--json`, and so do `cache clear` (`{"cleared":true}`, or the error envelope) and `skills list` (`[{"name","description","version"}]`); `status` and the rest of `skills` are text-only. The JSON is a compact projection of what the text view shows, with refs as strings you can pass straight back, and each release, master, artist, label, and search result carries `url`, its Discogs web page. Empty fields are omitted: test for the key, not for null. For many refs, `--jsonl` prints a line per ref as it ends. Shapes, `--full` and escaping: [references/json-output.md](references/json-output.md).
+`search`, `get`, `tracks`, and `price` support `--json`, and so do `auth whoami`, `cache clear` and `skills list`; `status` and the rest of `skills` are text-only. The JSON is a compact projection of what the text view shows, with refs as strings you can pass straight back, and each release, master, artist, label, and search result carries `url`, its Discogs web page. Empty fields are omitted: test for the key, not for null. For many refs, `--jsonl` prints a line per ref as it ends. Shapes, `--full` and escaping: [references/json-output.md](references/json-output.md).
 
 ```bash
 agent-discogs search release "The Downward Spiral" --year 1994 --country US --json
@@ -221,7 +220,7 @@ Read one at a time, as [Loading Guides](#loading-guides) shows:
 
 | Document | Content |
 |----------|---------|
-| [references/commands.md](references/commands.md) | Global flags, client-side scans, request costs, `search`, the database nouns of `get`, `status`, `cache`, `skills`, aliases |
+| [references/commands.md](references/commands.md) | Global flags, client-side scans, request costs, `search`, the database nouns of `get`, `auth`, `status`, `cache`, `skills`, aliases |
 | [references/errors.md](references/errors.md) | Every error and how to recover |
 | [references/json-output.md](references/json-output.md) | `--json` and `--full` documents |
 | [references/search-patterns.md](references/search-patterns.md) | Effective search strategies |

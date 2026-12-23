@@ -97,6 +97,6 @@ Status: works
 agent-discogs get wantlist
 ```
 
-`get collection`, `get wantlist`, `get lists`, `get owned`, `--owned` and `--wanted` read the account behind the token (`Wantlist: me`) and take no username. `get inventory` is the exception: it takes a seller's username, yours for your own listings.
+`get collection`, `get wantlist`, `get lists`, `get owned`, `--owned` and `--wanted` read the account behind the token (`Wantlist: me`) and take no username; `agent-discogs auth whoami` names it (1 request). `get inventory` is the exception: it takes a seller's username, yours for your own listings.
 
 Cost: 1 (the username) + 1 per page.

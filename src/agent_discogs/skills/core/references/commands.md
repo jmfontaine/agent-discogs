@@ -1,6 +1,6 @@
 # Command Reference
 
-The commands every task uses: the global flags, `search`, the database nouns of `get`, `status`, `cache` and `skills`. The nouns that read the user's own collection and lists are in `references/commands.md` of the collection skill, the Marketplace ones (`price`, `get wantlist`, `get inventory`) in that of the marketplace skill.
+The commands every task uses: the global flags, `search`, the database nouns of `get`, `auth`, `status`, `cache` and `skills`. The nouns that read the user's own collection and lists are in `references/commands.md` of the collection skill, the Marketplace ones (`price`, `get wantlist`, `get inventory`) in that of the marketplace skill.
 
 ## Global Flags
 
@@ -45,6 +45,7 @@ Text output is UTF-8 when the terminal or pipe is. On a stdout that is not (`PYT
 | `search artist\|label`, `search --release-type all`, `search --release-type unofficial` (filtered by Discogs, without `--format`) | 1 |
 | Other searches (`--release-type official`, the default, or `unofficial` with `--format`): client-side scan | 1 per 100 rows scanned |
 | `search release ... --added-since` (experimental) | 1 per release the search matches in the window (before `--release-type` filtering), plus 1 per 100 search results and 1 to end the scan |
+| `auth whoami` | 1 (the username, shared with `get collection`) |
 | Repeating a command | only the requests whose responses left the cache (each kept 6h from storage; a hit does not renew it): 0 after a complete run while all are cached. After a stop at `--max-requests` or a 429 it sends the pages not reached (under a cap, reading further); `get collection --random` draws again; `--fresh` resends all |
 
 The collection and marketplace commands, `--owned` and `get wantlist --for-sale` included, list their costs in the Budget section of their skills.
@@ -236,12 +237,9 @@ agent-discogs get versions @m3719 --release-type unofficial   # filtered by Disc
 
 ## auth
 
-For the user, in their own terminal, on macOS only: never run it yourself. `auth login` asks for a personal access token (hidden input; with stdin not a terminal it reads one line from it), checks it with 1 request (`GET /oauth/identity`, not cached) and stores it in the macOS login Keychain only if Discogs accepts it; under `--cached` it fails with `invalid_argument` before asking, since the check must reach Discogs. `auth logout` removes it (it does not revoke the token at Discogs). Later commands use the stored token only when no `DISCOGS_*` variable selects credentials: the environment wins. Elsewhere, both commands fail with `invalid_argument` and `DISCOGS_TOKEN` is the only way.
+**`auth whoami`** (read-only, any system: run it yourself) names the account behind the credentials in use: `User: vinyl_fan`, then `Auth: token (from the environment)`, or `oauth`, or `(from the macOS Keychain)`. `--json`: `{"username":"vinyl_fan","auth_mode":"token","source":"environment"}`, or `source` `keychain`. The answer is cached 6h per credentials: after a token was revoked or the user renamed, `agent-discogs --fresh auth whoami` asks Discogs again. Rejected credentials fail with `auth_required`; no other account is tried.
 
-```bash
-agent-discogs auth login
-agent-discogs auth logout
-```
+**`auth login`** and **`auth logout`** are for the user, in their own terminal, on macOS only: never run them yourself. `auth login` asks for a personal access token, checks it with 1 uncached request and stores it in the login Keychain only if Discogs accepts it; under `--cached` it fails with `invalid_argument` before asking. `auth logout` removes it, without revoking it at Discogs. Elsewhere, both fail with `invalid_argument` and `DISCOGS_TOKEN` is the only way.
 
 ## status
 

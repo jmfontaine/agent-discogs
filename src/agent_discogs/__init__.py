@@ -52,6 +52,8 @@ Commands:
   cache clear [--json]        Clear the HTTP cache
   skills [list|get|path]      Print the bundled agent guides
   status                      Show version, auth mode and cache location
+  auth whoami [--json]        Show the username behind the credentials in use
+                              (read-only)
   auth login|logout           Store or remove a Discogs token in the macOS
                               Keychain (for a person at a terminal)
   completion bash|zsh|fish    Print the Tab-completion script for a shell

@@ -1,7 +1,10 @@
-"""Tests for `auth login` and `auth logout`, against the fake Keychain and the
-real SDK client over a mock transport."""
+"""Tests for `auth login`, `auth logout` and `auth whoami`, against the fake
+Keychain and the real SDK client over a mock transport."""
 
 from __future__ import annotations
+
+import json
+import re
 
 import click
 import httpx2
@@ -10,7 +13,7 @@ from click.testing import CliRunner, Result
 
 from agent_discogs import cli
 from agent_discogs.commands import auth
-from tests.conftest import USER_AGENT, FakeKeychain, RealSdk
+from tests.conftest import USER_AGENT, FakeKeychain, RealSdk, json_error, text_error
 
 _ENTERED = "s3cr3t-T0k3n"
 _STORED = "Logged in as vinyl_fan: token stored in the macOS Keychain."
@@ -275,3 +278,181 @@ def test_refuses_under_cached_before_looking_for_the_keychain(
     assert result.exit_code == 1
     assert result.stderr == _UNDER_CACHED
     assert real_sdk.sends == []
+
+
+_APP = {"DISCOGS_CONSUMER_KEY": "app-key", "DISCOGS_CONSUMER_SECRET": "app-s3cr3t"}
+_OAUTH = {
+    **_APP,
+    "DISCOGS_ACCESS_TOKEN": "0auth-T0k3n",
+    "DISCOGS_ACCESS_TOKEN_SECRET": "0auth-s3cr3t",
+}
+_TOKEN = {"DISCOGS_TOKEN": "env-T0k3n"}
+_STORED_TOKEN = "stored-T0k3n"  # noqa: S105  # placeholder, never reaches Discogs
+_OTHER_TOKEN = {"DISCOGS_TOKEN": "other-T0k3n"}
+_REVOKED = {"DISCOGS_TOKEN": "revoked-T0k3n"}
+_SECRETS = (
+    _STORED_TOKEN,
+    *(v for env in (_OAUTH, _TOKEN, _OTHER_TOKEN, _REVOKED) for v in env.values()),
+)
+# The account behind each token Discogs accepts, by the credential it is sent.
+_ACCOUNTS = {
+    "env-T0k3n": "env_fan",
+    "other-T0k3n": "other_fan",
+    "0auth-T0k3n": "oauth_fan",
+    _STORED_TOKEN: "stored_fan",
+}
+_IDENTITY = "/oauth/identity"
+
+
+class TestWhoami:
+    @pytest.fixture(autouse=True)
+    def _real_client(
+        self,
+        real_sdk: RealSdk,
+        fake_keychain: FakeKeychain,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        self.sdk = real_sdk
+        self.keychain = fake_keychain
+        self.monkeypatch = monkeypatch
+        monkeypatch.delenv("DISCOGS_TOKEN")
+
+        def _identity(request: httpx2.Request) -> httpx2.Response:
+            sent = request.headers["Authorization"]
+            found = re.search(r'token="?([\w-]+)', sent)
+            assert found
+            username = _ACCOUNTS.get(found[1])
+            if username is None:
+                return httpx2.Response(401, json={"message": "Invalid token."})
+            return httpx2.Response(200, json={"id": 1, "username": username})
+
+        real_sdk.respond = _identity
+
+    def _set(self, env: dict[str, str]) -> None:
+        for name, value in env.items():
+            self.monkeypatch.setenv(name, value)
+
+    def _whoami(self, *flags: str, json_output: bool = False) -> Result:
+        """Run it, checking that neither stream shows a credential."""
+        argv = [*flags, "auth", "whoami", *(["--json"] if json_output else [])]
+        result = CliRunner().invoke(cli, argv)
+        for secret in _SECRETS:
+            assert secret not in result.stdout
+            assert secret not in result.stderr
+        return result
+
+    @pytest.mark.parametrize("debug", [False, True])
+    @pytest.mark.parametrize(
+        ("env", "text", "document"),
+        [
+            (
+                _TOKEN,
+                "User: env_fan\nAuth: token (from the environment)\n",
+                {"username": "env_fan", "auth_mode": "token", "source": "environment"},
+            ),
+            (
+                _OAUTH,
+                "User: oauth_fan\nAuth: oauth (from the environment)\n",
+                {
+                    "username": "oauth_fan",
+                    "auth_mode": "oauth",
+                    "source": "environment",
+                },
+            ),
+            (
+                {},
+                "User: stored_fan\nAuth: token (from the macOS Keychain)\n",
+                {"username": "stored_fan", "auth_mode": "token", "source": "keychain"},
+            ),
+        ],
+        ids=["token", "oauth", "stored"],
+    )
+    def test_names_the_account_requests_use(
+        self, env: dict[str, str], text: str, document: dict[str, str], debug: bool
+    ) -> None:
+        """The environment wins over the stored token, which it never reads;
+        one identity request, then none while its response is cached."""
+        self.keychain.stored = _STORED_TOKEN
+        self._set(env)
+        flags = ["--debug"] if debug else []
+        cold = self._whoami(*flags)
+        assert cold.exit_code == 0, cold.output
+        assert cold.stdout == text
+        assert "api: 1 request\n" in cold.stderr
+        warm = self._whoami(*flags, json_output=True)
+        assert warm.exit_code == 0, warm.output
+        assert json.loads(warm.stdout) == document
+        assert "api: 0 requests · cached\n" in warm.stderr
+        assert self.sdk.sends == [_IDENTITY]
+        assert len(self.keychain.calls) == (0 if env else 2)
+
+    def test_works_without_the_keychain(self) -> None:
+        """As on any system but macOS."""
+        self.monkeypatch.setattr("agent_discogs.keychain.available", lambda: False)
+        self._set(_TOKEN)
+        result = self._whoami()
+        assert result.exit_code == 0, result.output
+        assert result.stdout.startswith("User: env_fan\n")
+
+    @pytest.mark.parametrize(
+        ("env", "problem"),
+        [
+            ({}, "no credentials are set"),
+            (_APP, "a consumer key/secret identifies an app, not a user"),
+        ],
+        ids=["none", "consumer"],
+    )
+    def test_credentials_without_a_user_send_nothing(
+        self, env: dict[str, str], problem: str
+    ) -> None:
+        self._set(env)
+        message = f"auth whoami reads your own Discogs account, but {problem}."
+        assert text_error(self._whoami()).startswith(f"✗ {message}\n")
+        error = json_error(self._whoami(json_output=True))
+        assert (error["code"], error["message"]) == ("auth_required", message)
+        assert self.sdk.sends == []
+
+    def test_a_rejected_token_never_falls_back_to_the_stored_one(self) -> None:
+        self.keychain.stored = _STORED_TOKEN
+        self._set(_REVOKED)
+        assert text_error(self._whoami()).startswith(
+            "✗ Authentication failed with DISCOGS_TOKEN.\n"
+        )
+        error = json_error(self._whoami(json_output=True))
+        assert (error["code"], error["status"]) == ("auth_required", 401)
+        assert self.sdk.sends == [_IDENTITY] * 2
+        assert self.keychain.calls == []
+
+    def test_a_token_never_gets_another_accounts_answer(self) -> None:
+        """A cached answer belongs to the credentials that fetched it."""
+        for env, username in (
+            (_TOKEN, "env_fan"),
+            (_OTHER_TOKEN, "other_fan"),
+            (_TOKEN, "env_fan"),
+        ):
+            self._set(env)
+            assert self._whoami().stdout.startswith(f"User: {username}\n")
+        assert self.sdk.sends == [_IDENTITY] * 2
+
+    def test_cached_and_fresh(self) -> None:
+        self._set(_TOKEN)
+        miss = json_error(self._whoami("--cached", json_output=True))
+        assert miss["code"] == "cache_miss"
+        assert self.sdk.sends == []
+        assert self._whoami().exit_code == 0
+        self.monkeypatch.setitem(_ACCOUNTS, "env-T0k3n", "renamed_fan")
+        assert self._whoami("--cached").stdout.startswith("User: env_fan\n")
+        assert self.sdk.sends == [_IDENTITY]
+        assert self._whoami("--fresh").stdout.startswith("User: renamed_fan\n")
+        assert self.sdk.sends == [_IDENTITY] * 2
+
+    def test_a_keychain_that_cannot_be_read(self) -> None:
+        self.keychain.fail("security: User interaction is not allowed.")
+        message = (
+            "macOS Keychain error: could not read the stored token: security: "
+            "User interaction is not allowed."
+        )
+        assert text_error(self._whoami()).startswith(f"✗ {message}\n")
+        error = json_error(self._whoami(json_output=True))
+        assert (error["code"], error["message"]) == ("keychain_error", message)
+        assert self.sdk.sends == []

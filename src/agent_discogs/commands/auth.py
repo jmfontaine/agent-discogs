@@ -1,15 +1,20 @@
-"""Auth command handlers: store or remove the Discogs token in the macOS
-Keychain.
+"""Auth command handlers: name the account in use, and store or remove the
+Discogs token in the macOS Keychain.
 
-Both commands are for a person at a terminal, so they have no `--json`.
-`login` reads the token from a hidden prompt, or one line of stdin when stdin
-is not a terminal, checks it with one request (`GET /oauth/identity`, without
-the cache) and stores it only when Discogs accepts it. The token is never a
-command-line argument and never printed. `logout` removes the stored token; it
-does not revoke it at Discogs. Refusals are `ValueError`s raised before any
-request, reported by `fail()` as `invalid_argument`. `login` refuses to run
-under `--cached` first of all: its check must reach Discogs, and its client
-has no cache, so the flag could not keep its promise to send nothing."""
+`whoami` is read-only and for anyone, agents included, on any system: it
+looks up the username as `get collection` does (`account`), and never
+prompts, changes credentials or prints one.
+
+`login` and `logout` are for a person at a terminal, on macOS only, so they
+have no `--json`. `login` reads the token from a hidden prompt, or one line of
+stdin when stdin is not a terminal, checks it with one request (`GET
+/oauth/identity`, without the cache) and stores it only when Discogs accepts
+it. The token is never a command-line argument and never printed. `logout`
+removes the stored token; it does not revoke it at Discogs. Refusals are
+`ValueError`s raised before any request, reported by `fail()` as
+`invalid_argument`. `login` refuses to run under `--cached` first of all: its
+check must reach Discogs, and its client has no cache, so the flag could not
+keep its promise to send nothing."""
 
 from __future__ import annotations
 
@@ -19,8 +24,11 @@ import sys
 import click
 from discogs_sdk import AuthenticationError, resolve_auth_mode
 
-from agent_discogs import client, keychain, sanitize
+from agent_discogs import account, client, keychain, sanitize
 from agent_discogs.errors import fail
+from agent_discogs.formatting import format_whoami
+from agent_discogs.json_output import dumps
+from agent_discogs.style import off_for_json
 
 _TOKEN = re.compile(r"[!-~]+")  # printable ASCII, no space
 
@@ -97,14 +105,56 @@ def _environment_note(ending: str) -> None:
 
 @click.group()
 def auth() -> None:
-    """Store or remove the Discogs token in the macOS Keychain."""
+    """Show whose account is in use, or manage the stored token.
+
+    whoami only reads, and works on any system. login and logout are for a
+    person at a terminal, on macOS."""
+
+
+@auth.command()
+@click.option(
+    "--json",
+    "json_output",
+    is_flag=True,
+    callback=off_for_json,
+    help="Output as JSON: username, auth_mode and source.",
+)
+def whoami(json_output: bool) -> None:
+    """Show the Discogs user behind the credentials in use.
+
+    Names the username, the auth mode, and whether the credentials come from
+    the environment or the macOS Keychain. One request, then served from the
+    cache for up to six hours: put --fresh before the command to ask Discogs
+    again."""
+    try:
+        account.require_user("auth whoami")
+        username = account.username(client.get_client())
+        found = client.credentials()
+        stored = found.stored_token is not None
+        output = (
+            dumps(
+                {
+                    "username": username,
+                    "auth_mode": found.mode,
+                    "source": "keychain" if stored else "environment",
+                }
+            )
+            if json_output
+            else format_whoami(username, found.mode, stored=stored)
+        )
+    # classify() maps every exception to a coded error: credentials that name
+    # no user are auth_required, a failed lookup its own code.
+    except Exception as e:  # noqa: BLE001
+        fail(e, json_output=json_output)
+    print(output)
 
 
 @auth.command()
 def login() -> None:
-    """Ask for a Discogs token, check it and store it in the macOS Keychain.
+    """Ask for a Discogs token and store it in the macOS Keychain.
 
-    The check must reach Discogs, so it refuses to run under --cached."""
+    For a person at a terminal. It checks the token with Discogs first, so
+    it refuses to run under --cached."""
     try:
         _refuse_cached()
         _require_keychain("auth login")
@@ -126,7 +176,9 @@ def login() -> None:
 
 @auth.command()
 def logout() -> None:
-    """Remove the stored Discogs token from the macOS Keychain."""
+    """Remove the stored Discogs token from the macOS Keychain.
+
+    For a person at a terminal."""
     try:
         _require_keychain("auth logout")
         removed = keychain.delete()

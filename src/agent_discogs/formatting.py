@@ -1809,6 +1809,18 @@ def format_status(
     )
 
 
+def format_whoami(username: str, auth_mode: AuthMode, *, stored: bool) -> str:
+    """`auth whoami`: the user behind the credentials, their mode and where
+    they come from. `stored`: the token came from the Keychain."""
+    source = keychain.NAME if stored else "environment"
+    return _text(
+        [
+            [_label("User"), f" {username}"],
+            [_label("Auth"), f" {auth_mode} (from the {source})"],
+        ]
+    )
+
+
 def format_tracklist(release: Any) -> str:
     """Format just the tracklist from a release."""
     artists = _artist_parts(getattr(release, "artists", None))
