@@ -1,6 +1,6 @@
 # Discogs Domain Knowledge: Pressings
 
-How Discogs describes formats, track positions, unofficial releases and identifiers, and what makes two releases different. Genres, country, artists, labels and dates are in `agent-discogs skills get core --full`; condition grades in the marketplace skill.
+How Discogs describes formats, track positions, unofficial releases and identifiers, and what makes two releases different. Genres, country, artists, labels and dates are in core's `references/discogs-domain.md`; condition grades in the marketplace skill.
 
 ## Contents
 

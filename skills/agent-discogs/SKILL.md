@@ -23,7 +23,7 @@ Install: `pip install agent-discogs` (or `uv tool install agent-discogs`, or `br
 
 ## Start here
 
-This file is a discovery stub, not the usage guide. Before running any `agent-discogs` command, load the core guide from the CLI itself so the instructions match the installed version, then the skill the task needs:
+This file is a discovery stub, not the usage guide. Load the core guide from the CLI itself, so the instructions match the installed version, once, before the first command that reads Discogs:
 
 ```bash
 agent-discogs skills get core          # setup, refs, search and navigation, output, budget, troubleshooting
@@ -31,14 +31,16 @@ agent-discogs skills get core          # setup, refs, search and navigation, out
 
 ## Specialized skills
 
+Load each one only when a task first needs it:
+
 ```bash
 agent-discogs skills get collection    # the user's own collection, lists, ownership marks
 agent-discogs skills get marketplace   # prices, the wantlist's copies for sale, a seller's inventory
 agent-discogs skills get pressings     # telling pressings apart: versions, identifiers, unofficial releases
 ```
 
-Add `--full` to a skill only when you need its command reference. `agent-discogs skills` lists everything the installed version ships.
+Reuse a loaded guide for later questions. Load it again only after an upgrade you saw, a switch to another installation, or when its instructions are no longer in your context. No version check is needed before a command: when one contradicts a guide, `agent-discogs skills list` prints the installed version and the guides it ships. To read a single reference, open its file in `references/` under the directory `agent-discogs skills path core` prints (or that of another skill).
 
 Do not guess commands or flags from memory or from this file; they change between releases.
 
-If a skill named here is not in `agent-discogs skills`, the installed agent-discogs is older than this file: use the skills it lists, run `agent-discogs --help`, invent nothing, and tell the user that upgrading restores the full guide.
+If a skill named here is not in `agent-discogs skills list`, the installed agent-discogs is older than this file: use the skills it lists, run `agent-discogs --help`, invent nothing, and tell the user that upgrading restores the full guide.

@@ -1,6 +1,6 @@
 # Command Reference
 
-The commands every task uses: the global flags, `search`, the database nouns of `get`, `status`, `cache` and `skills`. The nouns that read the user's own collection and lists are in `agent-discogs skills get collection --full`, the Marketplace ones (`price`, `get wantlist`, `get inventory`) in `agent-discogs skills get marketplace --full`.
+The commands every task uses: the global flags, `search`, the database nouns of `get`, `status`, `cache` and `skills`. The nouns that read the user's own collection and lists are in `references/commands.md` of the collection skill, the Marketplace ones (`price`, `get wantlist`, `get inventory`) in that of the marketplace skill.
 
 ## Global Flags
 
@@ -91,7 +91,7 @@ agent-discogs search [type] <query> [--flags]
 | `--added-since` | `search release` only, experimental: releases added on or after `YYYY-MM-DD`, newest first, the whole window. See `--added-since` above. |
 | `--page` | Page number, from 1. Only for server-side pages: `--release-type all`, `--release-type unofficial` (without `--format`), or artist/label searches. Rejected on the client-side filtered path. |
 | `--after` | Continuation cursor copied from the previous `Next page:` / `Continue scan:` line (client-side filtered searches only: `--release-type official`, or `unofficial` with `--format`) |
-| `--release-type` | `official` (default): client-side scan, `≤N` total, continues with `--after`. `unofficial`: filtered by Discogs (`format=Unofficial Release`), exact total, pages with `--page`; with `--format` it falls back to the client-side scan. It returns every unofficial release: bootlegs, counterfeits and pirates alike; for bootlegs only, see Unofficial Releases in the pressings skill (`agent-discogs skills get pressings --full`). `all`: no filter. |
+| `--release-type` | `official` (default): client-side scan, `≤N` total, continues with `--after`. `unofficial`: filtered by Discogs (`format=Unofficial Release`), exact total, pages with `--page`; with `--format` it falls back to the client-side scan. It returns every unofficial release: bootlegs, counterfeits and pirates alike; for bootlegs only, see Unofficial Releases in the pressings skill's `references/discogs-domain.md`. `all`: no filter. |
 | `--sort` | `date_added` only, and only on `search release ...`: order by when releases were added to Discogs (ascending; add `--desc` for newest first). Undocumented by Discogs and only seen working on release searches, so any other search, or `--desc` without `--sort`, fails with `invalid_argument` before any request. If Discogs drops it, results most likely come back in relevance order with no error. The filtered (default) path keeps the server's order. |
 | `--style` | Filter by style |
 | `--title` | Match release titles, sent as `release_title` (`search artist\|label`: the name) |
@@ -162,8 +162,6 @@ Artist and label profiles (cut to about 300 characters, never inside a ref), rel
 | `[b]`, `[i]`, `[u]`, `[s]` | their text (bold, italic, underlined, struck through when colored) |
 | anything else in brackets, uppercase tags included, and a ref tag whose id has more than 18 digits | unchanged |
 
-Discogs writes links into artist and label profiles and release notes as markup, and the CLI converts it in text and `--json`: a linked artist, label, release or master prints as a real ref (`founder of @l647.`), ready to pass back to `get`. A link by name (`[a=Name]`) prints only the name, with no ref: `search artist "<name>"` finds it. A web link prints as `text (host)`. `--json --full` keeps the markup as Discogs sent it.
-
 ### Currency
 
 `price` and `stats` print amounts as `EUR 20.00`, the ISO code Discogs returns, never a symbol; under `--json` each suggestion is `{"value":20.0,"currency":"EUR"}` and `market` carries `lowest` and `currency`. The `Market: N for sale from 9.36` line of `release` and `master` is a bare amount in the token account's buyer currency (USD when the credentials name no account, such as a consumer key/secret): Discogs does not name it, so its JSON `market` has no `currency` key. Use `get stats @r...` (the count for sale and lowest price with their currency, plus `have`/`want` and the rating; no seller settings needed) or `price @r...` when the currency matters.
@@ -205,7 +203,7 @@ A blank value (empty, or only spaces) of any of these is `invalid_argument` befo
 | `--year` | Filter versions by release year |
 | `--sort` | `released`, `title`, `format`, `label`, `catno`, or `country` (server-side) |
 | `--desc` | With `--sort`: descending |
-| `--release-type` | `all` (default, unlike `search`, whose default is `official`): every version, unofficial ones included. `unofficial`: the versions whose format lists "Unofficial Release", filtered by Discogs (`format=Unofficial Release`), exact total, pages with `--page`; with `--format` a client-side scan instead. `official`: drops them in a client-side scan, `≤N` total, continues via `--after`, takes `--max-requests` (`--page` is `invalid_argument`). The match is on the whole description, so "Partially Unofficial" counts as official. Bootlegs, counterfeits and pirates all carry it: see Unofficial Releases in the pressings skill (`agent-discogs skills get pressings --full`). |
+| `--release-type` | `all` (default, unlike `search`, whose default is `official`): every version, unofficial ones included. `unofficial`: the versions whose format lists "Unofficial Release", filtered by Discogs (`format=Unofficial Release`), exact total, pages with `--page`; with `--format` a client-side scan instead. `official`: drops them in a client-side scan, `≤N` total, continues via `--after`, takes `--max-requests` (`--page` is `invalid_argument`). The match is on the whole description, so "Partially Unofficial" counts as official. Bootlegs, counterfeits and pirates all carry it: see Unofficial Releases in the pressings skill. |
 | `--market` | Each row ends in its Marketplace numbers, `· for sale: 6 from EUR 427.50` or `· for sale: 0`: 1 request per row on top of the listing, no user needed; `--currency CODE` (only with `--market`) prices them. Takes `--max-requests` (rows past the cap stay unchecked). Details: `agent-discogs skills get marketplace`. |
 
 A blank `--country`, `--format`, `--label`, `--year` or `--sort` is `invalid_argument` before any request, not ignored (`--country needs a country, as Discogs names it ('' given).`).
@@ -297,7 +295,7 @@ agent-discogs skills get core            # this guide's SKILL.md
 agent-discogs skills get core --full     # SKILL.md followed by every references/*.md
 agent-discogs skills get marketplace     # another skill: collection, marketplace or pressings
 agent-discogs skills path                # directory holding the bundled skills
-agent-discogs skills path core           # directory of one skill
+agent-discogs skills path core           # directory of one skill: open references/<name>.md under it
 ```
 
 `skills get <name> --full` appends only that skill's own references. An unknown skill name prints `✗ Unknown skill '<name>'. Available: collection, core, marketplace, pressings` on stderr and exits 1.
