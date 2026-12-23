@@ -100,6 +100,7 @@ Color is off when stdout is a pipe, and a `--json` command is never colored. If 
 | Band → member → solo work | `get artist @a...` → copy a `[@a...]` from `Members:` → `get releases @a...` |
 | Newest additions first | `search release --artist "<name>" --sort date_added --desc` (release searches only; undocumented by Discogs) |
 | Recently added releases / unofficial releases | `search release --artist "<name>" --release-type all --added-since YYYY-MM-DD --max-requests 60` (experimental; one request per release in the window); `--release-type unofficial`: [search patterns](references/search-patterns.md#releases-or-unofficial-releases-added-since-a-date) |
+| Which are bootlegs, how many? | First follow Unofficial releases in `agent-discogs skills get pressings`: `--release-type unofficial` lists counterfeits and pirates too |
 | Release notes, credits, identifiers, companies (pressing plant) | `get release @r... -v` (`--json`: image URLs too) |
 | Who produced / engineered / played on this? | `get credits @r...` → follow a `[@a...]` into `get releases @a...` |
 | What did this engineer work on? | `search release --credit "<name>" --artist "<artist>"`, not `get releases @a... --role` |
