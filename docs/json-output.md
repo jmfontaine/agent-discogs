@@ -324,7 +324,7 @@ jq -c 'select(.error.code != "rate_limited")' run.jsonl > retry.jsonl
 agent-discogs --wait get stats @r847868 @r352665 @r847868 --jsonl --resume retry.jsonl
 ```
 
-**A damaged file.** A kill or a full disk can cut the last line short. The next command drops that part and runs its input again, and says so on stderr. Any other line that is not a record of this run is refused by number, before any request and with `FILE` unchanged: delete the line to run its input again. A `FILE` whose first line is damaged, or that is no run at all, cannot be continued: delete it, or pass another one.
+**A damaged file.** A kill or a full disk can cut the last line short. The next command drops that part and runs its input again, and says so on stderr. Any other line that is not a record of this run, one with a key given twice in an object or a bare `NaN`, `Infinity` or `-Infinity` included, is refused by number, before any request and with `FILE` unchanged: delete the line to run its input again. A `FILE` whose first line is damaged, or that is no run at all, cannot be continued: delete it, or pass another one.
 
 ## Non-ASCII and control characters
 

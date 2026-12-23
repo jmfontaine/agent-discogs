@@ -1521,7 +1521,9 @@ _JSON_OPTIONS = [
         help="With --jsonl: keep the run in FILE, and run only the refs FILE has "
         "no result or error for. Repeat the same command after an interruption "
         "or a --max-requests stop, until stderr says nothing is left to run; raise "
-        "the cap when it no longer gets further",
+        "the cap when it no longer gets further. A FILE that holds another "
+        "command's run or an invalid complete line (a key given twice in an "
+        "object, a bare NaN) is refused before any request, unchanged",
     ),
 ]
 
