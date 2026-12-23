@@ -213,7 +213,7 @@ Index tracks (a suite or medley split into parts) list their sub-tracks indented
 
 ### Companies and images
 
-`release -v` ends with the companies the release names, one line per role in Discogs' order: the role, the company, its label ref and its catalog number when Discogs has one. A company in two roles has two lines.
+`release -v` ends with the companies the release names, one line per role in Discogs' order: the role, the company, its label ref and its catalog number when Discogs has one. A company in two roles has two lines. An excerpt, two of this release's 16 lines:
 
 ```
 Companies: @r847868 "The Downward Spiral"
