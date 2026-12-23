@@ -128,14 +128,30 @@ def _read(path: Path, header: dict[str, Any]) -> _Saved:
 
 def _parse(line: bytes) -> Any:
     """The JSON value of a whole line, None (which no line holds) for
-    anything else."""
+    anything else. That includes what `json.loads` accepts by default: a key
+    given twice in an object, whose last value would win, and a bare `NaN`,
+    `Infinity` or `-Infinity`."""
     if not line.endswith(b"\n"):
         return None
     try:
-        return json.loads(line)
+        return json.loads(
+            line, object_pairs_hook=_unique, parse_constant=_refuse_constant
+        )
     # ValueError covers bytes that are not UTF-8 and absurdly long integers.
     except (ValueError, RecursionError):
         return None
+
+
+def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """The object of these pairs, unless it gives a key twice."""
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError("duplicate key")
+    return value
+
+
+def _refuse_constant(name: str) -> None:
+    raise ValueError(f"{name} is not JSON")
 
 
 def _check_header(path: Path, saved: Any, header: dict[str, Any]) -> None:

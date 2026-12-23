@@ -363,16 +363,26 @@ class TestDamage:
             '{"kind":"incomplete","position":2,"ref":"@r2","stop_reason":1}',
             '{"kind":"incomplete","position":2,"ref":"@r2"}',
             '{"kind":"run","position":2,"ref":"@r2"}',
+            # Python keeps the last value of a key given twice.
+            '{"kind":"incomplete","kind":"result","position":2,"ref":"@r2","result":{}}',
+            '{"kind":"result","position":3,"position":2,"ref":"@r2","result":{}}',
+            '{"kind":"result","position":2,"ref":"@r2","result":{},"\\u006bind":"result"}',
+            '{"kind":"result","position":2,"ref":"@r2","result":{"a":[{"b":1,"b":1}]}}',
+            '{"kind":"result","position":2,"ref":"@r2","result":{"a":NaN}}',
+            '{"kind":"result","position":2,"ref":"@r2","result":{"a":[Infinity]}}',
+            '{"kind":"result","position":2,"ref":"@r2","result":{"a":{"b":-Infinity}}}',
             "[" * 100_000,
             "\udcff",
         ],
     )
     def test_a_bad_line_is_refused_by_number(self, world: World, line: str) -> None:
+        """Input 3 is neither done nor cached: accepting the line sends."""
         world.run("tracks @r1 @r2 @r3")
-        kept = world.file.read_bytes().splitlines()
+        kept = world.file.read_bytes().splitlines()[:3]
         kept[2] = line.encode("utf-8", "surrogateescape")
         world.file.write_bytes(b"\n".join(kept) + b"\n")
         saved = world.file.read_bytes()
+        world.empty_cache()
         error = json_error(world.run("tracks @r1 @r2 @r3"))
         assert error["code"] == "invalid_argument"
         assert "line 3 " in error["message"]
@@ -391,6 +401,18 @@ class TestDamage:
             '{"kind":"run","version":1,"noun":"tracklist","refs":"@r1","options":{}}\n',
             '{"kind":"run","version":1,"noun":"tracklist","refs":["@r1"]}\n',
             '{"kind":"run","version":1,"noun":"","refs":["@r1"],"options":{},"x":1}\n',
+            (
+                '{"kind":"run","version":1,"noun":"tracklist",'
+                '"refs":["@r2"],"refs":["@r1"],"options":{}}\n'
+            ),
+            (
+                '{"kind":"run","version":1,"noun":"tracklist","refs":["@r1"],'
+                '"options":{"--full":false,"--full":true}}\n'
+            ),
+            (
+                '{"kind":"run","version":1,"noun":"tracklist","refs":["@r1"],'
+                '"options":{"--limit":NaN}}\n'
+            ),
             '{"kind":"run","version":1,"noun":"tracklist","refs":["@r1"],"opt',
         ],
     )
@@ -399,9 +421,29 @@ class TestDamage:
     ) -> None:
         world.file.write_text(content)
         error = json_error(world.run("tracks @r1"))
+        assert error["code"] == "invalid_argument"
         assert "is not a run --resume can continue" in error["message"]
         assert world.sent == []
         assert world.file.read_text() == content
+
+    def test_what_only_looks_damaged_is_accepted(self, world: World) -> None:
+        """A constant's name in a string, a key in two objects of a line, a
+        ref at two positions."""
+        world.run("tracks @r1 @r1 @r2")
+        header = world.file.read_bytes().splitlines(keepends=True)[0]
+        result = '{"title":"NaN","a":[{"b":"Infinity"},{"b":"-Infinity"}]}'
+        done = "".join(
+            f'{{"kind":"result","position":{n},"ref":"@r1","result":{result}}}\n'
+            for n in (1, 2)
+        )
+        saved = header + done.encode()
+        world.file.write_bytes(saved)
+        world.empty_cache()
+        resumed = world.run("tracks @r1 @r1 @r2")
+        assert resumed.exit_code == 0
+        assert _shape(_records(resumed)) == [("result", 3, "@r2")]
+        assert world.sent == ["/releases/2"]
+        assert world.file.read_bytes() == saved + resumed.stdout.encode()
 
     def test_an_empty_file_starts_a_run(self, world: World) -> None:
         world.file.touch()
