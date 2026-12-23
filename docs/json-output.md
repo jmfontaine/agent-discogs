@@ -20,7 +20,7 @@ Errors under `--json` are described in [Errors](errors.md#errors-under---json).
 
 ## Companies and images
 
-`get release -v --json` adds `companies` and `images`, both from the release's own response and in Discogs' order:
+`get release -v --json` adds `companies` and `images`, both from the release's own response and in Discogs' order. An excerpt, with two adjacent entries of this release's 16 under `companies`, and one image:
 
 ```json
 {"ref":"@r847868",...,"companies":[{"role":"Glass Mastered At","ref":"@l27576","name":"Specialty Records Corporation"},{"role":"Pressed By","ref":"@l27576","name":"Specialty Records Corporation"}],"images":[{"type":"primary","uri":"https://i.discogs.com/...","width":600,"height":534}]}

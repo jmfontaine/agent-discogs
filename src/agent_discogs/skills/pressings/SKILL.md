@@ -24,7 +24,10 @@ A master groups every version of one album; each version is a release, one produ
 
 ## Unofficial releases
 
-Bootlegs, counterfeits and pirate copies all carry the format description "Unofficial Release", so `--release-type unofficial` returns the three kinds together and no field tells them apart. Deciding which kind a release is takes the master check and the traps in [Unofficial Releases](references/discogs-domain.md#unofficial-releases-bootlegs-counterfeits-pirates).
+Bootlegs, counterfeits and pirate copies all carry the format description "Unofficial Release", so `--release-type unofficial` returns the three kinds together and no field tells them apart.
+
+- **"All unofficial releases"**: that list is the answer.
+- **"Bootlegs"**, unreleased live or studio material: that list only holds the candidates. No master, a stopped scan or a format description does not confirm one. Open [Unofficial Releases](references/discogs-domain.md#unofficial-releases-bootlegs-counterfeits-pirates), check each candidate and report confirmed, probable and unresolved ones apart, without the counterfeits and pirates.
 
 ## Common Patterns
 
@@ -41,7 +44,7 @@ Bootlegs, counterfeits and pirate copies all carry the format description "Unoff
 | Find by barcode or runout | `search release --barcode "606949235024"` (digits, no spaces); `search release --artist "Human League" --barcode "A3 TOWNHOUSE" --country UK --format LP --release-type all` (runout etching; try `TOWN HOUSE` too) → `get identifiers @r...` |
 | Compare several pressings cheaply | `get release @r... @r... @r... -c` in one command; `tracks @r...` only when the tracklist matters |
 | Identify the disc in hand (same catno, several pressings) | `get identifiers @r... @r...` and compare Matrix / Runout |
-| Bootlegs only (not counterfeits) | `search release --artist "<name>" --release-type unofficial`, then drop rows whose `→ @m...` master has official versions (`get versions @m... --release-type official --limit 5 --json`: any row whose format does not list "Partially Unofficial"; if every row shown lists it, continue with `--after <next_cursor>`). Keep the rest (no master, or a master with no official versions), but check each against the traps in [Unofficial Releases](references/discogs-domain.md#unofficial-releases-bootlegs-counterfeits-pirates): a counterfeit or pirate can lack a master, and a compilation of officially released tracks is a pirate. Not a flag: a judgement call |
+| Which of these are bootlegs? | `search release --artist "<name>" --release-type unofficial` lists the candidates, counterfeits and pirates included. Follow [Unofficial Releases](references/discogs-domain.md#unofficial-releases-bootlegs-counterfeits-pirates) for each before you report a result or a total. Not a flag: a judgement call |
 
 The pressings guide and the Discogs data on formats, unofficial releases and identifiers are under the directory `agent-discogs skills path pressings` prints.
 
