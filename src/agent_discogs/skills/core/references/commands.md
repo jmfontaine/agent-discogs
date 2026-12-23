@@ -128,7 +128,7 @@ Get entity details or paginated lists.
 agent-discogs get <noun> <ref-or-id>... [--flags]
 ```
 
-One or more refs (at most 10), run in sequence. Text blocks are separated by a blank line; a failing ref reports inline and the others still run (exit 1 if any failed). `--json` with several refs returns a list, with `{"ref": ..., "error": {...}}` items for failures; with one ref the shape is the single document.
+Any number of refs, run in sequence. Text blocks are blank-line separated; a failing ref reports inline and the others still run and send, so after a 429 most of a long list fails too (exit 1 if any failed). `--json` gives a list, with `{"ref","error"}` items for failures; one ref, the single document.
 
 `collection`, `lists` and `wantlist` are the exceptions: they take no ref (`agent-discogs get collection [--flags]`, `agent-discogs get lists [--flags]`, `agent-discogs get wantlist [--flags]`; a ref is `invalid_argument`) and print one document for your own collection, lists or wantlist. `list` takes list ids, plain numbers only: lists have no ref prefix, so a typed ref such as `@r123` is `invalid_argument`.
 

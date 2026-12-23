@@ -143,6 +143,29 @@ class TestRealSdk:
         assert self.sends == ["/releases/1"]
         assert self.sleeps == []
 
+    def test_429_on_many_refs_fails_each_later_ref_once(self) -> None:
+        """A 429 stops nothing: each later ref is sent once, gets its own
+        error, and nothing waits or retries."""
+
+        def respond(request: httpx2.Request) -> httpx2.Response:
+            release_id = int(request.url.path.rsplit("/", 1)[1])
+            if release_id < 6:
+                return httpx2.Response(200, json={"id": release_id, "title": "R"})
+            return httpx2.Response(429, json={}, headers={"Retry-After": "30"})
+
+        self.sdk.respond = respond
+        refs = [f"@r{n}" for n in range(1, 13)]
+        result = CliRunner().invoke(cli, ["get", "release", *refs, "--json"])
+        assert result.exit_code == 1
+        assert self.sends == [f"/releases/{n}" for n in range(1, 13)]
+        documents = json.loads(result.stdout)
+        assert [d["ref"] for d in documents] == refs
+        assert all("error" not in d for d in documents[:5])
+        assert [d["error"]["code"] for d in documents[5:]] == ["rate_limited"] * 7
+        assert [d["error"]["retry_after"] for d in documents[5:]] == [30] * 7
+        assert result.stderr.startswith("api: 12 requests")
+        assert self.sleeps == []
+
     def _use_credentials(self, mode: str, monkeypatch: pytest.MonkeyPatch) -> None:
         """Leave only `mode`'s credentials in the environment. No client exists
         yet, so the one `get_client()` builds selects that mode."""

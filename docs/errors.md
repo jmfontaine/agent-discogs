@@ -123,7 +123,7 @@ Under `--for-sale`, a 429 on a stats request ends the scan with the rows kept in
 
 ## get stats argument errors
 
-Before any request, `get stats` rejects with `invalid_argument` (no budget footer): an unknown `--currency` code (`--currency must be one of USD, GBP, EUR, CAD, AUD, JPY, CHF, MXN, BRL, NZD, SEK, ZAR ('xyz' given).`), any other flag (`--limit does not apply to 'get stats'. 'get stats' takes --currency.`; [Flags per noun](commands.md#flags-per-noun)), and more than 10 refs (`At most 10 refs per command (11 given).`). A ref that is not a release fails that ref only, with no request for it: `@m3719 is a master, not a release. Use a release ref or ID with 'get stats'.` A 404, a 429 or a `--cached` miss on a ref's release or Marketplace stats fails that ref too, never printing half its numbers; the other refs still run, and the command exits 1 (see [stats](commands.md#stats)).
+Before any request, `get stats` rejects with `invalid_argument` (no budget footer): an unknown `--currency` code (`--currency must be one of USD, GBP, EUR, CAD, AUD, JPY, CHF, MXN, BRL, NZD, SEK, ZAR ('xyz' given).`), and any other flag (`--limit does not apply to 'get stats'. 'get stats' takes --currency.`; [Flags per noun](commands.md#flags-per-noun)). A ref that is not a release fails that ref only, with no request for it: `@m3719 is a master, not a release. Use a release ref or ID with 'get stats'.` A 404, a 429 or a `--cached` miss on a ref's release or Marketplace stats fails that ref too, never printing half its numbers; the other refs still run, and the command exits 1 (see [stats](commands.md#stats)).
 
 ## get releases and get versions argument errors
 
@@ -169,6 +169,8 @@ Error: No such option '--fresh'. It is a global option: put it before the comman
 ## Rate limited (429)
 
 When Discogs answers 429, the error says how much of the minute is left (`Rate limited: 0/60 requests left this minute.`), and under `--json` the envelope carries `retry_after`, `limit`, and `remaining`.
+
+With several refs, a 429 on a ref's own request fails that ref only: the later refs still run and send their uncached requests, which most likely fail the same way ([Several refs](commands.md#several-refs)). A read that keeps its partial result on a 429, such as the collection read several `get owned @m...` refs share, stays as its command's section describes ([No retries](caching-and-budget.md#no-retries)).
 
 Without credentials, the hint adds `No credentials are set, and Discogs rejects every request without them: export DISCOGS_TOKEN=<token>.`; with any credentials it states the limit Discogs reported for them instead (`Discogs reported 60 req/min for the credentials in use (oauth).`), or the 60 req/min Discogs allows when the 429 carried no rate-limit headers.
 
