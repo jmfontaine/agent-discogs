@@ -11,21 +11,20 @@ agent-discogs search release "The Downward Spiral" --year 1994 --country US   # 
 
 ### Finding the newest additions
 ```bash
-# Release searches only; newest-added first
+# Newest-added first
 agent-discogs search release --artist "Nine Inch Nails" --sort date_added --desc
 ```
 
-`date_added` is undocumented (Discogs lists no sort keys for search): the `--sort` row under [search](commands.md#search) says which searches take it and what happens if Discogs drops it. Check the dates before trusting the order.
+`date_added` is undocumented: see the `--sort` row under [search](commands.md#search), and check the dates before trusting the order.
 
 ### Releases (or unofficial releases) added since a date
+Every release: task I3 in [tasks.md](tasks.md). Unofficial ones only (Discogs filters them, so no other is looked up):
+
 ```bash
-# Everything added in the last 3 months, newest first
-agent-discogs search release --artist "Nine Inch Nails" --release-type all --added-since 2026-07-08 --max-requests 60
-# Unofficial releases (bootlegs, counterfeits, pirates) added in the last 12 months: Discogs filters them, so only unofficial releases are looked up
 agent-discogs search release --artist "Nine Inch Nails" --release-type unofficial --added-since 2025-10-09
 ```
 
-`--added-since` is experimental; its cost, the `--max-requests` cap and its failures are under [`--added-since`](commands.md#search). It is complete only while Discogs keeps the order it walks. It misses releases where the artist has only track-level or secondary credits (`artist=` does not match them) and, under `--release-type unofficial`, unofficial releases not tagged "Unofficial Release"; for bootlegs only, see the `--release-type` row there.
+The cap and failures: [`--added-since`](commands.md#search). It is complete only while Discogs keeps the order it walks. It misses releases where the artist has only track-level or secondary credits (`artist=` does not match them) and, under `--release-type unofficial`, unofficial releases not tagged "Unofficial Release"; for bootlegs only, see the `--release-type` row there.
 
 ## Filter Combinations
 
@@ -62,7 +61,7 @@ agent-discogs search artist --anv "Trane"   # artists credited under that name v
 | Every row of a list Discogs pages: `search artist` or `label`, `search` with `--release-type all`, or with `unofficial` and no `--format`, and a `get` listing without a client-side filter | `100`: each page is a request, so 32 matches take 1 request instead of 7 |
 | Every match of a [client-side scan](commands.md#client-side-scans), the default `--release-type official` included | `100` saves commands, not requests: the scan reads 100 rows a request at any `--limit`. 32 official matches on one such page take 7 commands at 5 and 1 at 100, 1 request either way |
 | `get versions --market`, `get wantlist --for-sale` | only the rows needed: each row shown, or want checked, is its own request, at any page size |
-| `--added-since` | leave it out: the whole window is read whatever it is, and `--limit` only cuts the rows shown |
+| `--added-since` | leave it out: it cuts the rows shown, not the requests |
 
 **Read on until the list ends.** Run the printed `Next page:` / `Continue scan:` command until none is printed; with `--json`, until `page` reaches `total_pages`, or on a filtered list until `next_cursor` is `null`. The number of rows says nothing:
 
@@ -71,8 +70,8 @@ agent-discogs search artist --anv "Trane"   # artists credited under that name v
 | Few or no rows, and a command to continue | Unfinished: a scan stopped by `--max-requests` or a 429 (`stop_reason` in JSON), or a page that lost repeated rows. Continue; it is no "none found". When the header asks for a higher `--max-requests` (`--fresh` repeats its first requests), raise it or drop `--fresh`: the same command would stop at the same place |
 | A stop note (`stop_reason`) and nothing to continue | Unfinished too: a list read before the scan changed meanwhile. Do what the note says |
 | Nothing to continue, no stop note | Finished. Nothing matches only if no page had a row: the last page of a scan can be empty after pages with matches |
-| `--added-since` with `complete: true` (text: no `Stopped at` note) | Finished: `total` counts every match in the window, and `0` is the answer for those filters and that `--release-type` (`official` when not given). Running it again to check adds nothing. `boundary` names the older release that ended it; without one, the search ran out of results. `results` shorter than `total` was cut by `--limit`: rerun without it for the rest, read from the cache |
-| `--added-since` with `complete: false` | Unfinished, even with `total: 0`: run it again, the lookups already made being cached, or raise `--max-requests` (the only way under `--fresh`, which repeats the same lookups). A 429 fails the command instead |
+| `--added-since` with `complete: true` (text: no `Stopped at` note) | Finished: `total` counts every match in the window, and `0` is the answer for those filters and that `--release-type` (`official` when not given). Running it again to check adds nothing. `results` shorter than `total` was cut by `--limit`: rerun without it for the rest (cached) |
+| `--added-since` with `complete: false` | Unfinished, even with `total: 0`: run it again, or raise `--max-requests` (the only way under `--fresh`, which repeats the same lookups) |
 
 **Look wider only on purpose.** After a finished empty search, simplify the query, drop one filter (`--country`, then `--year`), pass `--release-type all`, or move `--added-since` back when the question allows it, and name the change in the answer: "none from the US; without the country, 3".
 
