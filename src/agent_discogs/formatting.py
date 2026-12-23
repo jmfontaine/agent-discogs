@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from discogs_sdk import AuthMode
+    from discogs_sdk.helpers import ReleaseBoundary
 
     from agent_discogs.collection import (
         CollectionRead,
@@ -1730,12 +1731,15 @@ def format_added_releases(
     since: str,
     total: int,
     complete: bool,
+    boundary: ReleaseBoundary | None,
     max_requests: int | None,
 ) -> str:
     """`search release ... --added-since`: looked-up releases, newest first,
     each row ending in its added day. `total` counts the window before an
-    explicit `--limit` cut it to `releases`; an incomplete window ends with
-    a note naming the cap that stopped it."""
+    explicit `--limit` cut it to `releases`. Below the rows comes `boundary`,
+    the first release before the cutoff, with its timestamp in UTC like the
+    rows' days; an incomplete window has none and ends with a note naming the
+    cap that stopped it."""
     shown = len(releases)
     count = f"{total:,}" if shown == total else f"{shown} of {total:,}"
     head = _search_head(query, "release", filters)
@@ -1762,6 +1766,21 @@ def format_added_releases(
                 added=added_day(rel),
                 master_ref=_ref("master", master_id) if master_id else None,
             )
+        )
+    if boundary is not None:
+        added = boundary.date_added.astimezone(UTC).isoformat().replace("+00:00", "Z")
+        if releases:
+            lines.append("")
+        note = (
+            "first release before the cutoff (no local --release-type filter applied)"
+        )
+        lines.append(
+            [
+                _label("Boundary"),
+                " ",
+                _ref("release", boundary.id),
+                f" · added {added} · {note}",
+            ]
         )
     if not complete:
         lines += [

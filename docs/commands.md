@@ -103,9 +103,16 @@ It is **experimental**: Discogs has no date filter and search results carry no a
 
 It is complete only while Discogs keeps that order; when a looked-up date breaks it, the command fails with `bad_response` rather than return a doubtful list (the responses are cached, so a plain retry repeats the error for up to six hours; `--fresh` asks Discogs again).
 
+- **The boundary** is that first older release, shown below the rows, and also when there are none, so an empty result shows that Discogs did return older releases:
+
+  ```
+  Boundary: @r352665 · added 2005-01-04T07:17:26Z · first release before the cutoff (no local --release-type filter applied)
+  ```
+
+  It is not one of the matches: the count, `total` and `--limit` leave it out, and it is the first older release of the scan before any local `--release-type` filtering, so it may be of another release type. It bounds the window only as far as Discogs kept the `date_added` order. There is none when the search ran out of results before the cutoff or stopped at `--max-requests`. It costs nothing: the scan already looked it up.
 - Each release the search matches in the window, before `--release-type` filtering, is looked up, on top of the search pages and the one release that ends the scan (counts in [What commands cost](caching-and-budget.md#what-commands-cost)); the lookups already made are free while their responses are cached (six hours from storage), so a repeat of a run that finished costs nothing and one that stopped at `--max-requests` or on a 429 continues past them.
 - There is no cap by default: `--max-requests N` stops it after N sends, and the result then ends with `Stopped at --max-requests N: the result may be incomplete` (JSON: `complete: false`; `total` counts the rows found). Pass `--max-requests` if your tool calls have a time limit.
-- `--json` is `{"complete","total","results"}`, with no `pagination` and nothing to continue: see [JSON output](json-output.md#releases-added-since-a-date).
+- `--json` is `{"complete","total","boundary","results"}` (`boundary` only when there is one), with no `pagination` and nothing to continue: see [JSON output](json-output.md#releases-added-since-a-date).
 - The CLI never waits out the rate limit: a 429 partway through fails the command with `rate_limited`, and a rerun after `retry_after` resends none of the lookups already made.
 - The whole window comes back unless you pass `--limit`, which cuts the rows, not the requests.
 - `--release-type official` (the default) and `unofficial` with `--format` filter on the looked-up formats at no extra request; `unofficial` alone is filtered by Discogs (`format=Unofficial Release`), which saves the lookups of official releases.
