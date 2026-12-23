@@ -217,10 +217,10 @@ Status: works (a thumbnail per listing); works, costly (full-size images)
 
 ```bash
 agent-discogs get inventory <your username> --json --full --limit 100
-agent-discogs get release @r847868 --json --full
+agent-discogs get release @r847868 --json -c -v
 ```
 
-Each `--full` listing carries `release.thumbnail`; full-size images are the release's `images`, one `get release --json --full` per release.
+Each `--full` listing carries `release.thumbnail`; full-size images are the `images` of the release's `-v` document (`uri`, `type`, `width`, `height`), about a third of the size of its `--full` record. The CLI prints URLs and downloads nothing.
 
 Cost: 1 per 100 listings; full-size images 1 per release.
 

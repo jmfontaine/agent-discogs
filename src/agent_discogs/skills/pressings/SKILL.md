@@ -17,7 +17,8 @@ A master groups every version of one album; each version is a release, one produ
 - **Versions** — `get versions @m...` lists one row per pressing, with Discogs' community counts (`have N · want N`); `--sort released` puts the earliest first, and `--country`, `--format`, `--label` and `--year` narrow it. Unlike `search`, its `--release-type` defaults to `all`, so unofficial versions are listed too: pass `--release-type official` to drop them. `--owned` and `--wanted` mark each row with the user's own copies and wantlist at no extra request (`· owned ×2 · not wanted`; needs a token or OAuth): see `agent-discogs skills get collection` and `skills get marketplace`. `--market` ends each row with its Marketplace numbers (`· for sale: 6 from EUR 427.50`, `· for sale: 0`; `--currency CODE` for another currency), at 1 request per row: keep `--limit` small or pass `--max-requests` (details: `agent-discogs skills get marketplace`).
 - **Catalog number and barcode** — `search release --catno ...` and `search release --barcode ...` are the most precise searches. Several rows with the same catalog number are variants of one pressing: compare them with `get release` and `get identifiers`.
 - **Identifiers** — `get identifiers @r...` prints barcodes, matrix/runout etchings, label codes and rights societies. The matrix and runout are what usually tells apart pressings that share a catalog number. To find a pressing from its runout etching, see "Find by barcode or runout" below.
-- **Several at once** — `get release @r... @r... -c` compares formats, labels, countries and dates without the tracklists; add `-v` for notes, credits and identifiers.
+- **Several at once** — `get release @r... @r... -c` compares formats, labels, countries and dates without the tracklists; add `-v` for notes, credits, identifiers and companies.
+- **Companies** — `get release @r... -v` ends with who made the record, one line per role (`Pressed By: Specialty Records Corporation [@l27576]`, `Glass Mastered At:`, `Manufactured By:`). Compare them when pressings share a barcode and a catalog number: [Same Barcode, Different Plant](references/pressings-guide.md#same-barcode-different-plant).
 - **Credits** — `get credits @r...` groups the people by role (Producer, Engineer, Mastered By, ...), with the tracks each worked on.
 - **What makes a release unique**, and how formats, descriptions and identifiers are written on Discogs: [references/discogs-domain.md](references/discogs-domain.md).
 
@@ -83,18 +84,18 @@ Would need: an exact identifier search (Discogs API limit).
 
 Status: works, costly
 
-List the versions earliest first, then read the candidates' notes, credits (Mastered By, Lacquer Cut By) and runouts side by side:
+List the versions earliest first, then read the candidates' notes, credits (Mastered By, Lacquer Cut By), runouts and companies (Mastered At, Pressed By) side by side:
 
 ```bash
 agent-discogs get versions @m3719 --sort released --limit 20
 agent-discogs get release @r847868 @r352665 -c -v
 ```
 
-The best sound is a judgement: Discogs holds no ratings of it, only the credits, identifiers and notes to base one on.
+The best sound is a judgement: Discogs holds no ratings of it, only the credits, identifiers, companies and notes to base one on.
 
 Cost: 2 (the master's title and the versions page; 1 with `--json`) + 1 per release compared.
 
-Would need: credits and identifiers on version rows (Discogs API limit).
+Would need: credits, identifiers and companies on version rows (Discogs API limit).
 
 ### A5 What is catalog number X on label Y?
 
@@ -116,7 +117,7 @@ Status: works
 agent-discogs get release @r847868 -v
 ```
 
-`-v` adds `Notes:`, the credits and the identifiers (barcodes, matrix/runout, label codes); `get identifiers @r...` prints the identifiers alone.
+`-v` adds `Notes:`, the credits, the identifiers (barcodes, matrix/runout, label codes) and the companies; `get identifiers @r...` prints the identifiers alone.
 
 Cost: 1.
 

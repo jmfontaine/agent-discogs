@@ -315,6 +315,14 @@ def _release(release_id: int) -> dict[str, Any]:
             for i in range(1, 15)
         ],
         "community": {"have": 7618, "want": 1355},
+        "companies": [
+            {
+                "id": 265644,
+                "name": "Future Disc",
+                "catno": "",
+                "entity_type_name": "Mastered At",
+            }
+        ],
         "images": [{"type": "primary", "uri": f"https://img/{release_id}.jpg"}],
     }
 
@@ -622,7 +630,12 @@ def test_a3_versions_then_credits_and_runouts(discogs: World) -> None:
     assert run.stdout.count(" · have ") == len(VERSIONS)
     run = discogs.run(compare)
     assert len(run.sent) == 2  # 1 per release
-    for line in ("Notes:", "Mastered By: Tom Baker (2)", "Matrix / Runout:"):
+    for line in (
+        "Notes:",
+        "Mastered By: Tom Baker (2)",
+        "Matrix / Runout:",
+        "Mastered At: Future Disc [@l265644]",
+    ):
         assert run.stdout.count(line) == 2
 
 
@@ -642,6 +655,7 @@ def test_a6_identifiers_and_notes(discogs: World) -> None:
     assert len(run.sent) == 1
     assert "Notes: Mastered at Future Disc." in run.stdout
     assert "Barcode: 606949235024" in run.stdout
+    assert "Mastered At: Future Disc [@l265644]" in run.stdout
 
 
 @recipe("E4", "works, costly")

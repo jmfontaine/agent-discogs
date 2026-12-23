@@ -60,9 +60,24 @@ agent-discogs search release --artist "Human League" --barcode "A3 TOWNHOUSE" --
 
 A catalog number or barcode usually returns very few results; a runout can match several pressings, so compare `get identifiers @r...` of each with the disc before calling one confirmed.
 
+## Same Barcode, Different Plant
+
+Two pressings can share a barcode, a catalog number and a country and still come from different plants. One command, 1 request per release, reads the evidence (these two refs only show the syntax: their catalog numbers differ):
+
+```bash
+agent-discogs get release @r847868 @r352665 -c -v
+agent-discogs get release @r847868 @r352665 -c -v --json    # the same, plus the image URLs
+```
+
+1. Compare the `Companies:` lines: `Pressed By`, `Glass Mastered At`, `Manufactured By`, `Made By`, `Lacquer Cut At`. The same company under another role is another fact, not a repeat.
+2. Compare the `Matrix / Runout:` lines: a plant often leaves its own mark there.
+3. When the text does not decide, take the `images` of the `--json` document: each `uri` is a full-size photo (`type` `primary` or `secondary`), often of a label or a runout. Discogs does not say what an image shows, so give the user the links, or open them if you can.
+
+A company Discogs does not list is unknown, not different: `(no companies listed)` proves nothing. Match the plant with the disc in hand before calling a pressing confirmed. `-v` holds the companies, identifiers and full-size image URLs, so this comparison does not need `--json --full`.
+
 ## Common Pressing Attributes
 
-- **Country**: The distribution/sales market (not the manufacturing location)
+- **Country**: The distribution/sales market, not the manufacturing location (for that, compare the companies: [Same Barcode, Different Plant](#same-barcode-different-plant))
 - **Catalog Number (catno)**: Label's identifier for this pressing
 - **Format**: Physical format and descriptions (Vinyl, LP, CD, 180g, Reissue, etc.). `get release` prints one entry per physical format, separated by `;`: the quantity when above one, the name, then descriptions and free text in parentheses, e.g. `2×Vinyl (LP, Album, 180g, Gatefold); CD (Album)`. Search, releases and versions rows keep Discogs' flat list (`Vinyl, LP, Album`).
 - **Label**: The label that released this pressing

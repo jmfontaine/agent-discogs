@@ -36,6 +36,7 @@ KNOWN_REFS: dict[str, tuple[str, str]] = {
     "@m3719": ("master", "The Downward Spiral"),
     "@a3857": ("artist", "Nine Inch Nails"),
     "@l647": ("label", "Nothing Records"),
+    "@l27576": ("label", "Specialty Records Corporation"),
     "@a20661": ("artist", "Flood"),
     "@m563536": ("master", "Woodstock 94"),
     "@l281": ("label", "Blue Note"),
