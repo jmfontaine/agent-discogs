@@ -43,7 +43,7 @@ Bootlegs, counterfeits and pirate copies all carry the format description "Unoff
 | Identify by catalog number | `search release --catno "INT-92346"` → `get release @r...` |
 | Find by barcode or runout | `search release --barcode "606949235024"` (digits, no spaces); `search release --artist "Human League" --barcode "A3 TOWNHOUSE" --country UK --format LP --release-type all` (runout etching; try `TOWN HOUSE` too) → `get identifiers @r...` |
 | Compare several pressings cheaply | `get release @r... @r... @r... -c` in one command; `tracks @r...` only when the tracklist matters |
-| Identify the disc in hand (same catno, several pressings) | `get identifiers @r... @r...` and compare Matrix / Runout |
+| Identify the disc in hand (same catno, several pressings) | `get identifiers @r... @r...` and compare Matrix / Runout; when the sleeve disagrees with the runout, A7 |
 | Which of these are bootlegs? | `search release --artist "<name>" --release-type unofficial` lists the candidates, counterfeits and pirates included. Follow [Unofficial Releases](references/discogs-domain.md#unofficial-releases-bootlegs-counterfeits-pirates) for each before you report a result or a total. Not a flag: a judgement call |
 
 The pressings guide and the Discogs data on formats, unofficial releases and identifiers are under the directory `agent-discogs skills path pressings` prints.
@@ -62,9 +62,18 @@ Search the barcode with every release type (a counterfeit copies it), marking ea
 agent-discogs search release --barcode "606949235024" --release-type all --owned --wanted
 ```
 
-Each row ends `· owned ×2 · not wanted` (`owned ?` or `wanted ?` when undecided) and names its album as `→ @m...`. Several rows: the barcode alone leaves the pressing *unresolved* (Reporting Results in `agent-discogs skills get core` defines the terms); an `owned` mark says which release the user filed, not which disc is in hand. With `@r847868` and another edition both listed, say "Your barcode is on two editions, @r847868 and ...; the matrix / runout on the disc may tell which is yours", not "You have @r847868". A2 compares runouts: one read off the disc that only one edition carries makes it *confirmed*. A detail that favors one without ruling out the other, such as the country, makes it *probable*. When the editions share a runout or list none, it stays unresolved.
+Each row ends `· owned ×2 · not wanted` (`owned ?` or `wanted ?` when undecided) and names its album as `→ @m...`. Several rows: the barcode alone leaves the pressing *unresolved* (Reporting Results in `agent-discogs skills get core` defines the terms); an `owned` mark says which release the user filed, not which disc is in hand. With `@r847868` and another edition both listed, say "Your barcode is on two editions, @r847868 and ...; the matrix / runout on the disc may tell which is yours", not "You have @r847868". A2 compares runouts: one read off the disc that only one edition carries makes it *confirmed*. A detail that favors one without ruling out the other, such as the country, makes it *probable*. When the editions share a runout or list none, it stays unresolved. When the runout and the sleeve disagree, see A7.
 
-Cost: 1 (the search) + 1 (the username) + 1 per 100 collection records + 1 per 100 wants; free while cached.
+For a big collection, cap the read, then ask about the editions it left open:
+
+```bash
+agent-discogs search release --barcode "606949235024" --release-type all --owned --max-requests 3
+agent-discogs get owned @r847868 <other edition>
+```
+
+`<other edition>` is the ref of another row. A read the cap stopped exits 0 and says so (`the collection read stopped at --max-requests 3 (100 of 150 records read)`): an `owned` row is yours, though its count may be short, and an `owned ?` row is *unresolved*, never "not owned". `get owned` decides it for the refs you name, whatever the size of the collection. Running the capped search again also helps: it reads on past the cached pages.
+
+Cost: 1 (the search) + 1 (the username) + 1 per 100 collection records + 1 per 100 wants; free while cached. Capped: 3 at most, then 1 per edition asked about + 1 (the folder list, when one is owned).
 
 ### A2 Which pressings carry this runout etching?
 
@@ -123,6 +132,29 @@ agent-discogs get release @r847868 -v
 `-v` adds `Notes:`, the credits, the identifiers (barcodes, matrix/runout, label codes) and the companies; `get identifiers @r...` prints the identifiers alone.
 
 Cost: 1.
+
+### A7 The runout and the sleeve point to different editions: which one is this copy?
+
+Status: works, costly (comparing the editions); not possible (checking the copy itself)
+
+List the editions that share the barcode, then read what each entry says:
+
+```bash
+agent-discogs search release --barcode "606949235024" --release-type all --limit 100
+agent-discogs get release @r847868 <other edition> -c -v
+```
+
+`<other edition>` is the ref of another row; add every edition listed, after any `Next page:`. Take each clue alone and note the entries it fits: the runout against `Matrix / Runout:`, the sleeve against the catalog number, format, country and `Notes:` (`--json` adds the image URLs). Say where each clue comes from: the runout and the sleeve are what the user or a seller's photo shows, the entries what Discogs says of the edition. An entry that lists no runout is silent, not ruled out.
+
+- **One entry fits both clues, and no other carries the runout**: *confirmed*.
+- **The runout fits only `@r847868`, the sleeve only the other edition**: *unresolved*. Say "The runout matches @r847868, but the catalog number on the sleeve matches ...; no edition I found has both", not either one alone. The photo may show another copy, the sleeve may be swapped, or Discogs may lack this variant. Ask for the runout, the disc's label and the sleeve of the same copy in one photo: it shows whether both clues belong together.
+- **No runout to go by, or one that several entries carry**: the sleeve makes an edition *probable* at most. Ask for the runout, or for another detail the entries differ on.
+
+Why not the copy itself: Discogs describes editions, not the copy in hand or on sale, and no command compares a photo with an entry.
+
+Cost: 1 per 100 rows found + 1 per edition compared.
+
+Would need: identifiers and notes on search rows (Discogs API limit).
 
 ### E4 Resolve a stack of barcodes to releases
 

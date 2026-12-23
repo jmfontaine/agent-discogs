@@ -106,3 +106,18 @@ agent-discogs get wantlist
 `get collection`, `get wantlist`, `get lists`, `get owned`, `--owned` and `--wanted` read the account behind the token (`Wantlist: me`) and take no username; `agent-discogs auth whoami` names it (1 request). `get inventory` is the exception: it takes a seller's username, yours for your own listings.
 
 Cost: 1 (the username) + 1 per page.
+
+### I3 What was added to Discogs since a date, with details of the releases I pick?
+
+Status: works, costly (the window); works (the details)
+
+```bash
+agent-discogs search release --artist "Nine Inch Nails" --release-type all --added-since 2026-07-08 --max-requests 60
+agent-discogs get release <pick> <another pick> -v
+```
+
+The scan looks up every row it lists, so a pick's details are cached. `Stopped at --max-requests` leaves the rest of the window *unresolved*: rerun until the note is gone. The scan takes no `--owned`: `get owned <pick>` checks one.
+
+Cost: 1 per 100 search results + 1 per release in the window + 1 (the boundary, if any); then 0 per pick while cached (same credentials, no `--fresh`).
+
+Would need: added dates on search rows (Discogs API limit).
