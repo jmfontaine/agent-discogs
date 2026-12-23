@@ -96,7 +96,6 @@ Color is off when stdout is a pipe, and a `--json` command is never colored. If 
 
 | Goal | Commands |
 |------|----------|
-| Find a specific pressing | `search release "<title>" --year --country` → `get release @r...` |
 | Explore discography | `search artist "<name>"` → `get releases @a... --sort year` |
 | Label catalogue | `get releases @l...` — copy `@l...` from a release's `Label:` line; a page can be short: [repeated rows dropped](references/commands.md#get) |
 | Band → member → solo work | `get artist @a...` → copy a `[@a...]` from `Members:` → `get releases @a...` |
@@ -108,7 +107,6 @@ Color is off when stdout is a pipe, and a `--json` command is never colored. If 
 | VA compilation tracks | `get release @r...` — per-track artists shown automatically |
 | New entry or an old one? | `get release @r...` — `Added:` is when it joined Discogs (no extra request; add `-c` to several refs to compare) |
 | Original year of the work | `get release @r... --master-year` (+1 request) |
-| Link to the Discogs page for a person | `get release @r... --json` (or `master`/`artist`/`label`, or a `search --json` row) — `url` holds the absolute web address; text output omits it |
 
 ## Machine-Readable Output
 
@@ -156,8 +154,8 @@ Each error's message and hint say what happened and what to do; details per erro
 - **0 results** — an answer only when the search is finished: no `Next page:` / `Continue scan:` or stop note, and no row on an earlier page either (`--added-since`: `complete: true`). Not finished: continue it. Finished: that is the answer for those filters, so don't rerun it to check. To look wider, simplify the query, drop a filter (`--year`, `--country`), try `master` instead of `release` or an earlier date, and say what you changed.
 - **Auth required** (`auth_required`) — the message names the credentials that were sent, or says none are set. Relay it to the user, who fixes the credentials; `agent-discogs status` shows which are in use. The commands that read the user's own account fail so before any request under `consumer` or `none` (see Setup).
 - **"Price data requires seller settings"** (`seller_settings_required`) — not a bad ref, and nothing to retry: `agent-discogs skills get marketplace` says what to use instead.
-- **Invalid ref** — refs are Discogs IDs and never expire; there is no session. Check the prefix matches the noun (`@r` release, `@m` master, `@a` artist, `@l` label). A bare `@123` is invalid: either add the type letter or pass the raw number `123`. The error names the fix for a missing `@` (`m3719`) and for a master where a release is needed (`get versions @m...`). `get list` takes only a raw number: lists have no ref prefix (`@l` is a label).
-- **`invalid_argument`** — a flag or argument that fails the whole command is rejected before any request, so nothing spent, except a bad `get collection --folder` name (up to 2 requests) and `get versions @r...` on a release with no master (up to 1, the release lookup; none if cached). With several refs, a failing ref is its own block while the others still run and spend. Rejected: an out-of-range `--limit` (1-100) or `--page` (from 1), an empty search, a flag the noun does not take (`--x does not apply to 'get noun'`; the error lists what the noun takes: drop the flag), or a blank `get releases`/`get versions` filter or `--sort` (`--year needs a year, such as 1999 ('' given).`: a blank value is rejected, never ignored). `--after` and `--max-requests` continue or cap one listing: one ref, none for `get collection` and `get wantlist`, one username for `get inventory`. [Which flags apply where](references/commands.md#which-flags-apply-where).
+- **Invalid ref** — check the prefix matches the noun (`@r` release, `@m` master, `@a` artist, `@l` label); a bare `@123` needs its type letter, or pass `123`. The error names the fix for a missing `@` (`m3719`) and for a master where a release is needed (`get versions @m...`).
+- **`invalid_argument`** — a rejected argument: the message says what to pass, or which flags the noun takes ([Which flags apply where](references/commands.md#which-flags-apply-where)). Nothing was spent, save [two lookups](references/errors.md#invalid_argument). With several refs, a failing ref is its own block while the others still run and spend.
 - **Rate limited** (`rate_limited`) — wait the `Retry in Ns.` the hint names (`retry_after` in JSON), or ~60s when it has none, or continue with `--cached` on refs you already fetched.
 - **Connection error** — `Check your network and retry.` in the hint means one retry may succeed; `Retrying will not help: ...` means a configuration to fix.
 - **`bad_response`** — Discogs sent something unreadable; not your input. Retry later without changing the command, with `--fresh` if the same error repeats. When the hint says the format is unknown, retrying will not help: tell the user to report it.
@@ -167,9 +165,21 @@ Each error's message and hint say what happened and what to do; details per erro
 - **`No such option '--fresh'`** (`--cached`, `--debug`, `--color`): put it before the command; `--json`, `--jsonl` and `--progress` go after it.
 - **"Continue scan:" instead of "Next page:"** — the scan stopped before filling the page: your `--max-requests` ran out, or `rate limited` (wait as the header says). Paste the printed command until none is printed, with a higher cap when the header asks for one (`--fresh`): [Client-side scans](references/commands.md#client-side-scans).
 
+## Reporting Results
+
+State what you searched and what it leaves open: the filters that matter (the default `--release-type official` is one), pages not read, a stopped scan, failed lookups, `owned ?` or `wanted ?` rows. Give the count you read; `≤N` is an upper bound, not a total. A finished search supports a claim about that search, not about every recording ever released.
+
+Name how sure a match is, and why:
+
+- **Confirmed**: evidence only this entry fits, such as a runout read off the disc that no other candidate carries.
+- **Probable**: the evidence favors this entry, but another could fit. Name it, and what would decide.
+- **Unresolved**: the evidence fits several entries alike, or a lookup that would decide is missing or failed. Say which.
+
+`search release --track "Hurt" --artist "Nine Inch Nails"` shows 5 releases, none marked live, and a `Next page:`. Say "None of the first 5 official matches is marked live; I have not read the other pages, so whether a live version exists is unresolved", not "There is no live version".
+
 ## Refs
 
-Refs encode entity type and Discogs ID: `@a3857` (artist), `@r847868` (release), `@m3719` (master), `@l647` (label). Raw numeric IDs also work. A list has no ref: `get list` takes its raw id, as `get lists` prints it.
+Refs are stateless: they encode entity type and Discogs ID, and never expire: `@a3857` (artist), `@r847868` (release), `@m3719` (master), `@l647` (label). Raw numeric IDs also work. A list has no ref: `get list` takes its raw id, as `get lists` prints it.
 
 **Ref chaining:** every entity view embeds refs, always inline, for the entities it names: `get release` shows `[@a...]` artists and `[@l...]` labels, `get credits` shows `[@a...]` per person, `get artist` shows `[@a...]` members, `get label` shows `[@l...]` parent and sub-labels. Copy them into `get releases`, `get label`, `get artist` without a search.
 

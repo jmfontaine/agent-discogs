@@ -58,7 +58,7 @@ Search the barcode with every release type (a counterfeit copies it), marking ea
 agent-discogs search release --barcode "606949235024" --release-type all --owned --wanted
 ```
 
-Each row ends `· owned ×2 · not wanted` (`owned ?` or `wanted ?` when undecided) and names its album as `→ @m...`. Several rows: tell them apart with A2.
+Each row ends `· owned ×2 · not wanted` (`owned ?` or `wanted ?` when undecided) and names its album as `→ @m...`. Several rows: the barcode alone leaves the pressing *unresolved* (Reporting Results in `agent-discogs skills get core` defines the terms); an `owned` mark says which release the user filed, not which disc is in hand. With `@r847868` and another edition both listed, say "Your barcode is on two editions, @r847868 and ...; the matrix / runout on the disc may tell which is yours", not "You have @r847868". A2 compares runouts: one read off the disc that only one edition carries makes it *confirmed*. A detail that favors one without ruling out the other, such as the country, makes it *probable*. When the editions share a runout or list none, it stays unresolved.
 
 Cost: 1 (the search) + 1 (the username) + 1 per 100 collection records + 1 per 100 wants; free while cached.
 
@@ -130,7 +130,7 @@ One search per barcode, digits only:
 agent-discogs search release --barcode "606949235024" --release-type all
 ```
 
-A barcode can match several pressings (reissues reuse it, counterfeits copy it): keep every row and confirm with A2 when the runouts are at hand. After an interruption, rerun the batch as it was: the barcodes still cached cost nothing.
+Reissues reuse a barcode and counterfeits copy it: keep every row, and report several as in A1. After an interruption, rerun the batch as it was: the barcodes still cached cost nothing.
 
 Cost: 1 per barcode, so 60 barcodes a minute.
 
