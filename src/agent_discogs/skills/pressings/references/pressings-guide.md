@@ -58,7 +58,7 @@ agent-discogs search release --artist "Human League" --barcode "A3 TOWNHOUSE" --
 - **Type a barcode without spaces** (`602527826486`): `"6 02527 82648 6"` also matched an unrelated release. The value is matched as text, so the barcode without its check digit found the same releases.
 - **Try each spelling of an etching**: Discogs writes some in more than one way (`TOWNHOUSE` and `TOWN HOUSE`), and one spelling can miss releases the other finds.
 
-A catalog number or barcode usually returns very few results; a runout can match several pressings, so confirm with `get identifiers @r...`.
+A catalog number or barcode usually returns very few results; a runout can match several pressings, so compare `get identifiers @r...` of each with the disc before calling one confirmed.
 
 ## Common Pressing Attributes
 
