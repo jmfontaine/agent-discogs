@@ -1,8 +1,8 @@
 # Commands
 
-Each command, its own flags and its text output. The global flags (`--cached`, `--fresh`, `--debug`, `--color`), the output modes (`--json`, `--full`), the `--max-requests` cap and errors are described on the pages that cover them:
+Each command, its own flags and its text output. The global flags (`--cached`, `--fresh`, `--debug`, `--color`), the output modes (`--json`, `--jsonl`, `--full`), the `--max-requests` cap and errors are described on the pages that cover them:
 
-- `--json` and `--full`: [JSON output](json-output.md) and its [--full](json-output.md#--full) section;
+- `--json` and `--full`: [JSON output](json-output.md) and its [--full](json-output.md#--full) section; `--jsonl`: [JSON Lines](json-output.md#json-lines---jsonl);
 - `--cached` and `--fresh`: [--cached and --fresh](caching-and-budget.md#--cached-and---fresh);
 - `--max-requests`: [Capping requests with --max-requests](caching-and-budget.md#capping-requests-with---max-requests), next to what each command costs;
 - `--debug`: [The --debug panel](debugging.md#the---debug-panel);
@@ -238,7 +238,7 @@ $ agent-discogs get stats @r847868 @r352665
 - **The market line** is `· for sale: N from CUR 12.50`, the amount with the ISO code Discogs sent, never a symbol, as on `get wantlist --for-sale`. Discogs sends no count and no price (`null`) when nothing is for sale, and also when the release is blocked from sale: both print `· for sale: 0`. A count with no price prints `· for sale: 3`, with no `from`.
 - **`--currency CODE`** (`USD`, `GBP`, `EUR`, `CAD`, `AUD`, `JPY`, `CHF`, `MXN`, `BRL`, `NZD`, `SEK`, `ZAR`, any case; Tab completes it) is sent as `curr_abbr` on the stats request only, so the price is in that currency. Without it Discogs prices in the account's buyer currency, or USD when the credentials name no account (a consumer key/secret), and the line names it either way. An unknown code fails with `invalid_argument` before any request. The release record cannot be asked for another currency: Discogs ignores `curr_abbr` there.
 - **Cost.** The release is read first, then its Marketplace stats, both cached for an hour (counts in [What commands cost](caching-and-budget.md#what-commands-cost)), so a release that does not exist sends no stats request. No username, profile or seller settings are needed, and no credentials beyond what `get release` needs.
-- **Errors are per ref**, as for every several-ref `get`: a ref that is not a release (`@m3719 is a master, not a release. List its releases with 'agent-discogs get versions @m3719' and pass one release ref.`), a 404, a 429 or a `--cached` miss on either request makes that ref its `✗` block (JSON: a `{"ref","error"}` item), never a line with half the numbers; the other refs still run, and the command exits 1. Any flag but `--currency`, `--json` and `--full` fails with `invalid_argument` before any request ([Flags per noun](#flags-per-noun)).
+- **Errors are per ref**, as for every several-ref `get`: a ref that is not a release (`@m3719 is a master, not a release. List its releases with 'agent-discogs get versions @m3719' and pass one release ref.`), a 404, a 429 or a `--cached` miss on either request makes that ref its `✗` block (JSON: a `{"ref","error"}` item), never a line with half the numbers; the other refs still run, and the command exits 1. Any flag but `--currency` and the output flags (`--json`, `--jsonl`, `--full`, `--progress`) fails with `invalid_argument` before any request ([Flags per noun](#flags-per-noun)).
 - **`--json`**: `{"ref","title","artists","year","community":{"have","want","rating","votes"},"market":{"for_sale","lowest","currency"}}`, with `"blocked": true` in `market` for a release blocked from sale; `--json --full`: `{"release": <the release record>, "marketplace_stats": <the stats record>}`. See [JSON output](json-output.md#stats).
 
 ### owned
@@ -619,7 +619,7 @@ Every navigable name in `artist` and `label` output carries a ref: members and f
 
 Each flag applies only to the nouns below. Any other flag you pass (even `--limit 5`, the default value) fails with `invalid_argument` before a request is made, and so do `--after` and `--max-requests` with more than one ref, since a cursor continues one listing and a cap is spent on one.
 
-| Noun | Flags besides `--json` / `--full` |
+| Noun | Flags besides `--json` / `--full`, and `--jsonl` / `--progress` on a noun that takes refs |
 |---|---|
 | `release` | `-v, --verbose`, `-c, --compact`, `--master-year` |
 | `releases @a...` | `--limit`, `--page`, `--role`, `--sort year\|title\|format`, `--desc`, `--owned`, `--wanted`, `--after` and `--max-requests` (with `--role`) |
@@ -638,7 +638,7 @@ Each flag applies only to the nouns below. Any other flag you pass (even `--limi
 
 ## tracks / price
 
-Shortcuts for `get tracklist` and `get price`. Both support `--json`.
+Shortcuts for `get tracklist` and `get price`. Both support `--json` and `--jsonl`.
 
 ```bash
 agent-discogs tracks @r352665
@@ -651,7 +651,7 @@ The `Market: 9 for sale from 9.36` line of `get release` and `get master` is a b
 
 ## Several refs
 
-`get`, `tracks`, and `price` accept any number of refs and run them in sequence, in the order given, so comparing pressings is one command: `agent-discogs get release @r352665 @r847868 -c`. A ref given twice runs twice (the second is a cache hit when the first response was cached). Text blocks are separated by a blank line; a ref that fails reports inline and the rest still run (exit code 1 if any failed). With `--json` and several refs the output is a list, with `{"ref": ..., "error": {...}}` items for failures. `get list` takes list ids the same way; `get collection`, `get lists` and `get wantlist` take no ref, and `get inventory` takes exactly one username.
+`get`, `tracks`, and `price` accept any number of refs and run them in sequence, in the order given, so comparing pressings is one command: `agent-discogs get release @r352665 @r847868 -c`. A ref given twice runs twice (the second is a cache hit when the first response was cached). Text blocks are separated by a blank line; a ref that fails reports inline and the rest still run (exit code 1 if any failed). With `--json` and several refs the output is a list, with `{"ref": ..., "error": {...}}` items for failures. With `--jsonl`, each ref's result or error is one line, written as soon as the ref ends, so a long list can be read as it runs and keeps what it wrote when interrupted; `--progress` adds progress lines on stderr ([JSON Lines](json-output.md#json-lines---jsonl)). `get list` takes list ids the same way; `get collection`, `get lists` and `get wantlist` take no ref, and `get inventory` takes exactly one username.
 
 - **Cost.** Each ref costs what one ref of its noun costs ([What commands cost](caching-and-budget.md#what-commands-cost)), so the cost grows with the list, and a long list can spend the whole of the minute's budget. Refs whose responses are cached are free.
 - **After a 429.** Nothing stops at a failed ref, a 429 included: each later ref still sends its uncached requests, which Discogs most likely answers with 429 too, so a list longer than the budget left this minute (the footer's `43/60 left`) ends in a run of `rate_limited` blocks, each one a request sent. A read that keeps a partial result on a 429 (`get owned @m...`, `get versions --market`) does so as its own section says ([No retries](caching-and-budget.md#no-retries)). Keep a long list within the budget left, or pause a minute and rerun it: without `--fresh`, the refs that succeeded are then served from the cache for the rest of the hour.

@@ -938,5 +938,5 @@ class TestMasterYear:
         result = CliRunner().invoke(cli, ["get", "master", "@m3719", "--master-year"])
         assert (
             "--master-year does not apply to 'get master'. "
-            "'get master' takes only --json and --full."
+            "'get master' takes only --json, --jsonl, --full and --progress."
         ) in text_error(result)

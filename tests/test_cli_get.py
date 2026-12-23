@@ -994,7 +994,7 @@ class TestGetCommand:
                 ["get", "artist", "@a3857", "--limit", "5"],
                 (
                     "--limit does not apply to 'get artist'. "
-                    "'get artist' takes only --json and --full."
+                    "'get artist' takes only --json, --jsonl, --full and --progress."
                 ),
             ),
             (
@@ -1227,7 +1227,7 @@ class TestGetOptions:
     """`get` hands its options to `_dispatch` as one `GetOptions`, which must
     stay in step with the click declarations."""
 
-    _LOOSE = frozenset({"noun", "refs", "json_output", "full"})
+    _LOOSE = frozenset({"noun", "refs", "json_output", "jsonl", "full", "progress"})
 
     def test_fields_match_the_click_options(self) -> None:
         options = {f.name for f in dataclasses.fields(GetOptions)} - {"explicit"}

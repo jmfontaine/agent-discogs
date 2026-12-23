@@ -102,7 +102,7 @@ Color is off when stdout is a pipe, and a `--json` command is never colored. If 
 | New entry or an old one? | `get release @r...` — `Added:` is when it joined Discogs (no extra request; add `-c` to several refs to compare) |
 | Original year of the work | `get release @r... --master-year` (+1 request) |
 | Link to the Discogs page for a person | `get release @r... --json` (or `master`/`artist`/`label`, or a `search --json` row) — `url` holds the absolute web address; text output omits it |
-| Machine-readable output | Add `--json` to `search`, `get`, `tracks`, `price`, `cache clear`, or `skills list` |
+| Machine-readable output | Add `--json` to `search`, `get`, `tracks`, `price`, `cache clear`, or `skills list`; many refs: `--jsonl`, a line per ref as it ends |
 
 ## Machine-Readable Output
 
@@ -158,7 +158,7 @@ Each error's message and hint say what happened and what to do; details per erro
 - **`cache_error`** — the local response cache cannot be used. Do not delete anything yourself: relay the message and hint to the user. Meanwhile `--fresh` still works for lookups, but every request then spends budget.
 - **`keychain_error`** — the token stored by `auth login` cannot be read (a locked keychain, say). Relay the message and hint to the user; `DISCOGS_TOKEN` in the environment bypasses it.
 - **Unexpected cost?** Re-run once with `--debug` to see each request and cache hit on stderr. Do not leave it on.
-- **`No such option '--fresh'`** (`--cached`, `--debug`, `--color`): put it before the command; `--json` goes after it.
+- **`No such option '--fresh'`** (`--cached`, `--debug`, `--color`): put it before the command; `--json`, `--jsonl` and `--progress` go after it.
 - **"Continue scan:" instead of "Next page:"** — the scan stopped before filling the page, and the header says why: `scan stopped at --max-requests N` (your cap ran out) or `scan stopped: rate limited` (wait as the footer says before pasting the command). Keep pasting the printed command until it disappears (no footer = nothing left to scan). [Client-side scans](references/commands.md#client-side-scans) has the details.
 
 ## Refs

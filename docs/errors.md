@@ -33,6 +33,8 @@ Errors under `--json` are a JSON document on stdout with exit code 1:
 {"error":{"code":"not_found","message":"Master @m... not found.","hint":"Try: agent-discogs search \"<title>\"","status":404}}
 ```
 
+Under `--jsonl`, an error of one ref is an `error` record holding the same object, and an error of the whole command (a rejected flag, a client that cannot be built, credentials that name no user for `get owned` or `--owned`) is this envelope, on one line ([JSON Lines](json-output.md#json-lines---jsonl)). Before any request, `invalid_argument` rejects `--json` with `--jsonl` (`--json and --jsonl are two output formats: pass one.`), `--jsonl` or `--progress` on a noun that takes no refs ([Flags per noun](commands.md#flags-per-noun): `--jsonl and --progress need a command that accepts several refs, and 'get collection' takes no ref: use --json.`), and `--progress` without `--jsonl` (`--progress requires --jsonl.`); `--full` without either keeps its message, `--full requires --json.`
+
 Codes:
 
 - `not_found`: a `get release --master-year` whose master was deleted carries one in `master_year_error`, with the release printed and exit 0 (see [release](commands.md#release))
@@ -166,15 +168,17 @@ Error: No such option '--fresh'. It is a global option: put it before the comman
 
 `--color never` and `--color=never` both report `--color`, and the example spells it `--color never` whatever value was typed. Any other unknown option keeps click's message and its `Did you mean` suggestion.
 
-## --json before the command
+## --json or --jsonl before the command
 
-`--json` (and `--full`) are options of the commands that print JSON, so they go after the command. Typed before it, click rejects them the same way: exit 2, text on stderr, nothing sent. The error says where they go, with a fixed example (never the command line as typed):
+`--json`, `--jsonl`, `--progress` (and `--full`) are options of the commands that print JSON, so they go after the command. Typed before it, click rejects them the same way: exit 2, text on stderr, nothing sent. The error says where they go, with a fixed example (never the command line as typed):
 
 ```
 Error: No such option '--json'. --json is an option of the command, not of agent-discogs: put it after the command, as in 'agent-discogs get release @r847868 --json'.
 ```
 
-When the command takes no `--json` (`status`, `skills get`), the error names it: `..., not of agent-discogs, and 'agent-discogs status' takes no --json: put it after a command that takes it, as in 'agent-discogs get release @r847868 --json'.` A `--full` typed before the command with `--json` is named with it (`--json and --full are options of the command, ...`), and the example takes both; `--full` alone before the command keeps click's plain `No such option '--full'.`; a command that takes `--json` but not `--full` (`cache`) is named as taking no `--full`.
+When the command takes no `--json` (`status`, `skills get`), the error names it: `..., not of agent-discogs, and 'agent-discogs status' takes no --json: put it after a command that takes it, as in 'agent-discogs get release @r847868 --json'.` The same goes for `--jsonl` and `--progress` on a command or noun that takes no ref list (`search`, `get collection`, `get inventory`). A `--full` typed before the command with them is named with them (`--json and --full are options of the command, ...`), and the example takes both; `--full` alone before the command keeps click's plain `No such option '--full'.`; a command that takes `--json` but not `--full` (`cache`) is named as taking no `--full`.
+
+`--progress` is shown with the `--jsonl` it needs (`as in 'agent-discogs get release @r847868 --jsonl --progress', with the --jsonl it needs.`). `--json` typed with `--jsonl` or `--progress` gets one example per output format, since no command takes both: `put one output format after the command, as in 'agent-discogs get release @r847868 --json' or 'agent-discogs get release @r847868 --jsonl'.`
 
 ## A ref the noun cannot take
 
