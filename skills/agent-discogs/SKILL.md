@@ -9,7 +9,9 @@ description: >
   "identify a pressing by catalog number", "compare different pressings",
   "how much is this record worth", "what's this album's value",
   "what label released this", "who played on this album",
-  "find this song's album", "what year did this come out",
+  "find this song's album", "which tracks are not on an album",
+  "what bonus tracks does this edition have", "who remixed this",
+  "what year did this come out",
   "look up this catalog number", "search the music database",
   or any task involving music collecting and the Discogs database.
 allowed-tools: Bash(agent-discogs:*)
@@ -37,7 +39,10 @@ Load each one only when a task first needs it:
 agent-discogs skills get collection    # the user's own collection, lists, ownership marks
 agent-discogs skills get marketplace   # prices, the wantlist's copies for sale, a seller's inventory
 agent-discogs skills get pressings     # telling pressings apart: versions, identifiers, unofficial releases
+agent-discogs skills get tracks        # track research: non-album and bonus tracks, appearances, versions, remixes
 ```
+
+The `tracks` skill is a guide; `agent-discogs tracks @r847868` is a command, which prints one release's tracklist.
 
 Reuse a loaded guide for later questions. Load it again only after an upgrade you saw, a switch to another installation, or when its instructions are no longer in your context. No version check is needed before a command: when one contradicts a guide, `agent-discogs skills list` prints the installed version and the guides it ships. To read a single reference, open its file in `references/` under the directory `agent-discogs skills path core` prints (or that of another skill).
 

@@ -1,6 +1,6 @@
 ---
 name: core
-description: Core agent-discogs usage guide. Load it once, before the first command that reads Discogs, and reuse it. Covers setup, refs, search and navigation between releases/masters/artists/labels, output conventions, budget, and troubleshooting, and names the skills for collections, the marketplace and pressings.
+description: Core agent-discogs usage guide. Load it once, before the first command that reads Discogs, and reuse it. Covers setup, refs, search and navigation between releases/masters/artists/labels, output conventions, budget, and troubleshooting, and names the skills for collections, the marketplace, pressings and tracks.
 allowed-tools: Bash(agent-discogs:*)
 ---
 
@@ -16,6 +16,7 @@ Load this guide once, before the first command that reads Discogs (`search`, `ge
 agent-discogs skills get collection    # the user's own collection, lists, ownership marks
 agent-discogs skills get marketplace   # prices, the wantlist's copies for sale, a seller's inventory
 agent-discogs skills get pressings     # telling pressings apart: versions, identifiers, unofficial releases
+agent-discogs skills get tracks        # non-album, bonus, remixes; not the `tracks` command
 ```
 
 Reuse a loaded guide for every later question. Load it again only after an upgrade you saw, a switch to another installation, or when the instructions you need are no longer in your context. Do not check the version before each command: when a command contradicts a guide, run `agent-discogs skills list`, which prints the installed version and its guides, then reload the guide concerned.
@@ -32,10 +33,11 @@ Links to `references/...` in a guide are paths under its own skill's directory. 
 
 Each skill holds recipes for recurring requests, by stable ID: the commands, what they cost, and a status, `works` (one command, small output), `works, costly` (the cost is stated) or `not possible` (with why), one per part of the request when its parts differ. A `works, costly` or `not possible` entry ends with what would make it cheaper or possible. Load the skill that holds the task:
 
-- core ([references/tasks.md](references/tasks.md)): names, tracks, credits, label catalogues, big jobs: F3, F4, G1, G2, G3, H1, I1, I2
+- core ([references/tasks.md](references/tasks.md)): names, credits, label catalogues, big jobs: F3, F4, G1, G3, H1, I1, I2
 - collection: what I own, where, how many, and its value: A4, B1, B2, B3, B4, B5, B6, B7, B8, B9, B10, B11, B12, C1, C2, C3, D6, F5, G4
 - marketplace: prices, copies for sale, the wantlist, inventories: C4, C5, C6, C7, C8, D1, D2, D3, D4, D5, E1, E2, E3, E5, H2
 - pressings: barcodes, runouts, catalog numbers, originals, matching files: A1, A2, A3, A5, A6, E4, F1, F2
+- tracks: non-album, bonus, appearances, versions, remixes: G2, G5, G6, G7, G8, G9, G10, G11
 
 ## Setup
 
@@ -104,7 +106,6 @@ Color is off when stdout is a pipe, and a `--json` command is never colored. If 
 | Release notes, credits, identifiers, companies (pressing plant) | `get release @r... -v` (`--json`: image URLs too) |
 | Who produced / engineered / played on this? | `get credits @r...` → follow a `[@a...]` into `get releases @a...` |
 | What did this engineer work on? | `search release --credit "<name>" --artist "<artist>"`, not `get releases @a... --role` |
-| VA compilation tracks | `get release @r...` — per-track artists shown automatically |
 | New entry or an old one? | `get release @r...` — `Added:` is when it joined Discogs (no extra request; add `-c` to several refs to compare) |
 | Original year of the work | `get release @r... --master-year` (+1 request) |
 
@@ -184,7 +185,7 @@ Refs are stateless: they encode entity type and Discogs ID, and never expire: `@
 
 ## Key Concepts
 
-**Master** = canonical album. **Release** = specific pressing. **Version** = a release belonging to a master. Search masters to find all pressings; search releases to find a specific one. Telling pressings apart (versions, identifiers, unofficial releases): `agent-discogs skills get pressings`.
+**Master** = canonical album. **Release** = specific pressing. **Version** = a release belonging to a master. Search masters to find all pressings; search releases to find a specific one.
 
 **Genres** (`;`-separated in text), **country**, **artists**, **labels** and other Discogs-specific data conventions are documented in [references/discogs-domain.md](references/discogs-domain.md); formats and identifiers in the pressings skill.
 

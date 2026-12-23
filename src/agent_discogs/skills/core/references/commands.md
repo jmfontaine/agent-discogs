@@ -275,11 +275,12 @@ Print the agent guide bundled with the installed package, so it always matches t
 agent-discogs skills                     # list bundled skills, tagged with the installed version (same as `skills list`)
 agent-discogs skills list --json         # [{"name":...,"description":...,"version":...}], one object per skill, never colored
 agent-discogs skills get marketplace     # one skill's SKILL.md; --full appends its references/*.md
+agent-discogs skills get tracks          # the track research guide; `tracks @r...` prints a tracklist
 agent-discogs skills path                # directory holding the bundled skills
 agent-discogs skills path core           # directory of one skill
 ```
 
-An unknown skill name prints `✗ Unknown skill '<name>'. Available: collection, core, marketplace, pressings` on stderr and exits 1.
+An unknown skill name prints `✗ Unknown skill '<name>'. Available: collection, core, marketplace, pressings, tracks` on stderr and exits 1.
 
 ## Aliases
 

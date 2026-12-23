@@ -40,18 +40,6 @@ Cost: produced: 1 (the name; none with `--json`) + 1 per 100 discography rows sc
 
 Would need: role filters on search and discographies (Discogs API limit).
 
-### G2 Which releases contain this track?
-
-Status: works
-
-```bash
-agent-discogs search release --track "Hurt" --artist "Nine Inch Nails" --release-type all --limit 100
-```
-
-Matches track titles only. Without `--artist` a common title matches thousands of releases; `search master --track ...` gives one row per album.
-
-Cost: 1 per page.
-
 ### G3 What has this label released?
 
 Status: works

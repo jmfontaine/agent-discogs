@@ -33,6 +33,8 @@ REF_FILES = (*DOC_FILES, REPO_ROOT / "AGENTS.md")
 KNOWN_REFS: dict[str, tuple[str, str]] = {
     "@r847868": ("release", "The Downward Spiral"),
     "@r352665": ("release", "The Downward Spiral"),
+    "@r4672193": ("release", "The Downward Spiral"),
+    "@r865067": ("release", "The Downward Spiral"),
     "@m3719": ("master", "The Downward Spiral"),
     "@a3857": ("artist", "Nine Inch Nails"),
     "@l647": ("label", "Nothing Records"),
@@ -40,6 +42,13 @@ KNOWN_REFS: dict[str, tuple[str, str]] = {
     "@a20661": ("artist", "Flood"),
     "@m563536": ("master", "Woodstock 94"),
     "@l281": ("label", "Blue Note"),
+    "@r4403": ("release", "Closer To God"),
+    "@m52597": ("master", "Closer To God"),
+    "@m3755": ("master", "Further Down The Spiral"),
+    "@m53966": ("master", "I'm Afraid Of Americans"),
+    "@r97226": ("release", "I'm Afraid Of Americans"),
+    "@r801435": ("release", "The Crow (Original Motion Picture Soundtrack)"),
+    "@r1156598": ("release", "Lizard"),
 }
 
 # Entity names the docs mention, by kind. A ref whose ±CONTEXT-line window

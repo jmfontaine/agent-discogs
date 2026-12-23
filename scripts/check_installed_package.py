@@ -27,15 +27,18 @@ import agent_discogs
 
 MINIMUM_PYDANTIC = (2, 14)
 
-SKILLS = ("collection", "core", "marketplace", "pressings")
-# The references `skills get core --full` appends.
-REFERENCES = (
-    "commands.md",
-    "discogs-domain.md",
-    "errors.md",
-    "json-output.md",
-    "search-patterns.md",
-)
+SKILLS = ("collection", "core", "marketplace", "pressings", "tracks")
+# The references `skills get <name> --full` appends, for the skills printed here.
+REFERENCES = {
+    "core": (
+        "commands.md",
+        "discogs-domain.md",
+        "errors.md",
+        "json-output.md",
+        "search-patterns.md",
+    ),
+    "tracks": ("track-research.md",),
+}
 
 
 def fail(message: str) -> None:
@@ -89,13 +92,18 @@ def check_cli() -> None:
     if listed != list(SKILLS):
         fail(f"skills list names {listed}, expected {list(SKILLS)}")
 
-    out = run_cli("skills", "get", "core", "--full")
-    if not out.startswith("---"):
-        fail("skills get core --full did not print SKILL.md front-matter")
-    missing = [ref for ref in REFERENCES if f"<!-- references/{ref} -->" not in out]
-    if missing:
-        fail(f"skills get core --full is missing {', '.join(missing)}")
-    print(f"cli ok: agent-discogs {installed}, skill core with {len(REFERENCES)} refs")
+    for name, references in REFERENCES.items():
+        brief = run_cli("skills", "get", name)
+        if not brief.startswith(f"---\nname: {name}\n"):
+            fail(f"skills get {name} did not print SKILL.md front-matter")
+        out = run_cli("skills", "get", name, "--full")
+        if not out.startswith(brief):
+            fail(f"skills get {name} --full does not start with the short guide")
+        missing = [ref for ref in references if f"<!-- references/{ref} -->" not in out]
+        if missing:
+            fail(f"skills get {name} --full is missing {', '.join(missing)}")
+        print(f"skill ok: {name} with {len(references)} refs")
+    print(f"cli ok: agent-discogs {installed}")
 
 
 def main() -> None:
