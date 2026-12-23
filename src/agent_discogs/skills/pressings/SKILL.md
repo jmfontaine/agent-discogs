@@ -60,7 +60,7 @@ agent-discogs search release --barcode "606949235024" --release-type all --owned
 
 Each row ends `· owned ×2 · not wanted` (`owned ?` or `wanted ?` when undecided) and names its album as `→ @m...`. Several rows: tell them apart with A2.
 
-Cost: 1 (the search) + 1 (the username) + 1 per 100 collection records + 1 per 100 wants; free for an hour after.
+Cost: 1 (the search) + 1 (the username) + 1 per 100 collection records + 1 per 100 wants; free while cached.
 
 ### A2 Which pressings carry this runout etching?
 
