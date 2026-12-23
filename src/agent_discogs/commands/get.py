@@ -30,16 +30,17 @@ from agent_discogs import account, sanitize, style, trace
 from agent_discogs.account import require_user
 from agent_discogs.client import get_client
 from agent_discogs.collection import (
+    COPY_KINDS,
     COUNT_KEYS,
-    DUPLICATE_KINDS,
     copies,
     master_copies,
 )
 from agent_discogs.commands.get_collection import (
+    COLLECTION_FILTER_FLAGS,
     collection_error,
     get_collection,
     get_collection_counts,
-    get_collection_duplicates,
+    get_collection_groups,
     get_collection_random,
     get_collection_value,
 )
@@ -514,8 +515,10 @@ NOUN_OPTIONS: dict[str, frozenset[str]] = {
         {
             "after",
             "artist",
+            "artist_ref",
             "count_by",
             "desc",
+            "distinct",
             "duplicates",
             "fields",
             "folder",
@@ -526,6 +529,7 @@ NOUN_OPTIONS: dict[str, frozenset[str]] = {
             "max_requests",
             "page",
             "random_",
+            "release_type",
             "sort",
             "style_",
             "title",
@@ -620,12 +624,14 @@ class GetOptions:
 
     after: str | None = None
     artist: str | None = None
+    artist_ref: str | None = None
     compact: bool = False
     condition: str | None = None
     count_by: str | None = None
     country: str | None = None
     currency: str | None = None
     desc: bool = False
+    distinct: str | None = None
     duplicates: str | None = None
     fields: bool = False
     folder: str | None = None
@@ -658,17 +664,21 @@ class GetOptions:
 
     @functools.cached_property
     def collection_filters(self) -> dict[str, str]:
-        """The `get collection` filters given, in the order the header and
-        the continuation repeat them."""
+        """The `get collection` filters given, by flag name, in the order the
+        header and the continuation repeat them. `--release-type all` is no
+        filter."""
+        release_type = None if self.release_type == "all" else self.release_type
         return {
             key: value
             for key, value in (
+                ("release-type", release_type),
                 ("format", self.format_),
                 ("genre", self.genre),
                 ("style", self.style_),
                 ("year", self.year),
                 ("label", self.label),
                 ("artist", self.artist),
+                ("artist-ref", self.artist_ref),
                 ("title", self.title),
             )
             if value is not None
@@ -746,6 +756,7 @@ def _noun_error(
             folder=options.folder,
             max_requests=options.max_requests,
             count_by=options.count_by,
+            distinct=options.distinct,
             duplicates=options.duplicates,
             random_=options.random_,
             top=options.top,
@@ -807,9 +818,8 @@ def _flag_error(
             "--after only continues a client-side filtered listing "
             "(get releases --role, get releases @l... --year, get versions "
             "--release-type official or unofficial with --format, get "
-            "collection with --format, --genre, --style, --year, --label, "
-            "--artist or --title, get "
-            "wantlist --for-sale, or get inventory with --condition, --sleeve, "
+            f"collection with {COLLECTION_FILTER_FLAGS}, "
+            "get wantlist --for-sale, or get inventory with --condition, --sleeve, "
             "--ships-from, --max-price or --in-wantlist). This command pages "
             "server-side or is not paginated; use --page where applicable."
         )
@@ -1327,10 +1337,13 @@ def _dispatch(
                     mode=mode,
                 )
                 failed = False
-            elif noun == "collection" and options.duplicates:
-                output = get_collection_duplicates(
+            elif noun == "collection" and (
+                kind := options.distinct or options.duplicates
+            ):
+                output = get_collection_groups(
                     client,
-                    kind=options.duplicates,
+                    view="distinct" if options.distinct else "duplicates",
+                    kind=kind,
                     filters=filters,
                     folder=options.folder,
                     fields=options.fields,
@@ -1611,6 +1624,12 @@ class _GetCommand(click.Command):
     "escape (\\* is a literal *)",
 )
 @click.option(
+    "--artist-ref",
+    metavar="REF",
+    help="collection: keep records whose release credits this artist, by ref "
+    "(@a3857) or ID: never a namesake, and not a track credit",
+)
+@click.option(
     "--after",
     help="Continuation cursor copied from a previous Next page / Continue scan line",
 )
@@ -1651,8 +1670,16 @@ class _GetCommand(click.Command):
     "--desc", is_flag=True, default=False, help="With --sort: descending order"
 )
 @click.option(
+    "--distinct",
+    type=click.Choice(COPY_KINDS),
+    help="collection: list each release, or master, once instead of one row per "
+    "copy, those owned once included, after the filters (reads the whole "
+    "collection, 100 records a request, and prints every group; by master, a "
+    "release with none stays on its own row)",
+)
+@click.option(
     "--duplicates",
-    type=click.Choice(DUPLICATE_KINDS),
+    type=click.Choice(COPY_KINDS),
     help="collection: list the releases, or masters, you own more than once "
     "instead of the listing (reads the whole collection, 100 records a "
     "request; filters choose the records checked)",
@@ -1674,7 +1701,8 @@ class _GetCommand(click.Command):
     is_flag=True,
     default=False,
     help="collection: show each copy's notes and custom fields by name "
-    "(Media Condition: VG+); one more request (not with --json --full)",
+    "(Media Condition: VG+), or with --distinct or --duplicates those of the "
+    "first matching copy of each row; one more request (not with --json --full)",
 )
 @click.option(
     "--folder",
@@ -1724,8 +1752,8 @@ class _GetCommand(click.Command):
 )
 @_max_requests_option(
     "; collection: with a filter (not --folder alone; with --random too), "
-    "--count-by or --duplicates; wantlist: with --for-sale; inventory: with a "
-    "filter or --owned"
+    "--count-by, --distinct or --duplicates; wantlist: with --for-sale; "
+    "inventory: with a filter or --owned"
 )
 @click.option(
     "--owned",
@@ -1760,7 +1788,9 @@ class _GetCommand(click.Command):
     default="all",
     help="versions: all (default, unlike search), unofficial (filtered by Discogs; "
     "with --format a client-side scan) or official (client-side scan, continues "
-    "via --after)",
+    "via --after); collection: keep records whose release is tagged Unofficial "
+    "Release (unofficial: bootlegs, counterfeits and pirates alike) or is not "
+    "(official), a client-side scan; all (default) is no filter",
 )
 @click.option("--role", help="Filter releases by credit role (e.g., Main, Remix)")
 @click.option(
@@ -1848,20 +1878,22 @@ def get(
     (as discogs.com/user/<username> shows it; search finds no sellers) and
     marks a listing not For Sale, which only its seller sees, with its status;
     or collection, lists and wantlist, your own collection, lists and
-    wantlist, which take no REF.
+    wantlist, which take no REF. collection has one row per copy; its filters
+    keep some of them, and --count-by, --distinct, --duplicates and --random
+    print another view of those. --value prints the whole collection's value.
     REF is a typed ref (@r123, @a456) or raw Discogs ID; a list is a raw ID
     only. A ref missing its @ (m3719), or a master where a release is needed,
     fails with the fix in the error. release -v adds the notes, credits,
     identifiers and companies, and to --json the full-size image URLs, which
-    text never shows. Several refs run in sequence, with no
-    limit on their number: each costs its own requests (1 for most nouns),
-    and a ref that fails, a 429 included, does not stop the later ones,
-    which still send their uncached requests. --max-requests bounds them all
-    together: it stops at the first ref it cannot finish, names it and its
-    position, and exits 0 unless a ref failed. --jsonl writes each ref's
-    record as it ends (not for collection, lists, wantlist or inventory);
-    with --resume FILE, the same command run again finishes the run, each
-    record at its original position.
+    text never shows. Several refs run in sequence, with no limit on their
+    number: each costs its own requests (1 for most nouns), and a ref that
+    fails, a 429 included, does not stop the later ones, which still send
+    their uncached requests. --max-requests bounds them all together: it
+    stops at the first ref it cannot finish, names it and its position, and
+    exits 0 unless a ref failed. --jsonl writes each ref's record as it ends
+    (not for collection, lists, wantlist or inventory); with --resume FILE,
+    the same command run again finishes the run, each record at its original
+    position.
     """
     if not refs and noun not in REFLESS_NOUNS:
         ctx = click.get_current_context()

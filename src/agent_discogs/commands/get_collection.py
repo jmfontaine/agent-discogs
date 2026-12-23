@@ -1,11 +1,11 @@
 """`get collection`, the user's own collection: the listing, the views of
-the whole collection (`--count-by`, `--duplicates`, `--random`, `--value`)
-and the flag checks only they use."""
+the whole collection (`--count-by`, `--distinct`, `--duplicates`, `--random`,
+`--value`) and the flag checks only they use."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from discogs_sdk import Discogs
 
@@ -20,6 +20,8 @@ from agent_discogs.collection import (
     find_duplicates,
     folder_id,
     folder_names,
+    group_copies,
+    parse_artist_ref,
     read_whole,
     record_filter,
     records,
@@ -31,6 +33,7 @@ from agent_discogs.commands.get_common import fresh, option_flag
 from agent_discogs.formatting import (
     format_collection,
     format_collection_counts,
+    format_collection_distinct,
     format_collection_duplicates,
     format_collection_random,
     format_collection_value,
@@ -44,11 +47,21 @@ from agent_discogs.pagination import (
     next_page_cmd,
     unscanned,
 )
-from agent_discogs.projections import drop_empty, project_duplicate, project_record
-from agent_discogs.refs import make_ref
+from agent_discogs.projections import (
+    drop_empty,
+    project_distinct,
+    project_duplicate,
+    project_record,
+)
 
 # The flags of a listing page, which a view of the whole collection lacks.
 _PAGE_FLAGS = frozenset({"limit", "page", "after", "sort", "desc"})
+
+# The filters, as the messages on what only a scan takes name them.
+COLLECTION_FILTER_FLAGS = (
+    "--release-type official or unofficial, --format, --genre, --style, "
+    "--year, --label, --artist, --artist-ref or --title"
+)
 
 
 def collection_error(
@@ -59,19 +72,21 @@ def collection_error(
     folder: str | None,
     max_requests: int | None,
     count_by: str | None,
+    distinct: str | None,
     duplicates: str | None,
     random_: int | None,
     top: int | None,
     full: bool,
 ) -> str | None:
     """What `get collection` cannot take: a ref, any other flag with
-    --value, two views of the whole collection (--count-by, --duplicates,
-    --random), a page flag with one, --fields or --json --full with
-    --count-by, --top without it or below 1, --random outside 1-100, --fields
-    with --json --full, an empty filter (it would match nothing) or folder
-    name, or --max-requests without a filter, --count-by or --duplicates,
-    which leaves no read to cap (`--folder` alone and an unfiltered --random
-    read server-side pages)."""
+    --value, two views of the whole collection (--count-by, --distinct,
+    --duplicates, --random), a page flag with one, --fields or --json --full
+    with --count-by, --top without it or below 1, --random outside 1-100,
+    --fields with --json --full, an --artist-ref that names no artist, an
+    empty filter (it would match nothing) or folder name, or --max-requests
+    without a filter, --count-by, --distinct or --duplicates, which leaves
+    no read to cap (`--folder` alone and an unfiltered --random read
+    server-side pages)."""
     if refs:
         return "get collection takes no ref: it lists your own collection."
     others = sorted(option_flag(name) for name in explicit - {"value"})
@@ -84,6 +99,7 @@ def collection_error(
         flag
         for flag, value in (
             ("--count-by", count_by),
+            ("--distinct", distinct),
             ("--duplicates", duplicates),
             ("--random", random_),
         )
@@ -116,6 +132,11 @@ def collection_error(
             "record's notes as Discogs sends them, by field id. Drop --full, "
             "or --fields."
         )
+    if "artist-ref" in filters:
+        try:
+            parse_artist_ref(filters["artist-ref"])
+        except ValueError as exc:
+            return str(exc)
     empty = [f"--{key}" for key, value in filters.items() if not value.strip()]
     if empty:
         verb = "needs a value" if len(empty) == 1 else "need values"
@@ -127,13 +148,14 @@ def collection_error(
         return (
             "--folder needs a folder name, as get collection prints it (· folder Jazz)."
         )
-    if max_requests is not None and not filters and not (count_by or duplicates):
+    reads_whole = count_by or distinct or duplicates
+    if max_requests is not None and not filters and not reads_whole:
         return (
             "--max-requests caps a filtered get collection scan or --random "
-            "draw (--format, --genre, --style, --year, --label, --artist or "
-            "--title) or a --count-by or --duplicates read; get collection "
-            "alone, or with --folder or --random alone, reads server-side pages "
-            "and sends one request per page."
+            f"draw ({COLLECTION_FILTER_FLAGS}) or a --count-by, --distinct or "
+            "--duplicates read; get collection alone, or with --folder or "
+            "--random alone, reads server-side pages and sends one request per "
+            "page."
         )
     return None
 
@@ -199,8 +221,8 @@ def _read_collection(
     start: _CollectionStart, filters: dict[str, str], *, max_requests: int | None
 ) -> tuple[list[Any], CollectionRead]:
     """The whole folder `start` names, read for a view of the collection
-    (`--count-by`, `--duplicates`, a filtered `--random`), and the records
-    of it the filters keep. The filters apply after the read, which keeps
+    (`--count-by`, `--distinct`, `--duplicates`, a filtered `--random`), and
+    the records of it the filters keep. The filters apply after the read, which keeps
     every record, so the scan's kept count is its rows fetched; nothing is
     read once the cap was spent before it."""
     if start.folder is None:
@@ -261,12 +283,14 @@ def get_collection(
         limit=limit,
         folder=folder,
         fields=fields,
+        release_type=filters.get("release-type"),
         format=filters.get("format"),
         genre=filters.get("genre"),
         style=filters.get("style"),
         year=filters.get("year"),
         label=filters.get("label"),
         artist=filters.get("artist"),
+        artist_ref=filters.get("artist-ref"),
         title=filters.get("title"),
         sort=sort,
         desc=desc,
@@ -327,9 +351,10 @@ def get_collection_counts(
     )
 
 
-def get_collection_duplicates(
+def get_collection_groups(
     client: Discogs,
     *,
+    view: Literal["distinct", "duplicates"],
     kind: str,
     filters: dict[str, str],
     folder: str | None,
@@ -337,11 +362,12 @@ def get_collection_duplicates(
     max_requests: int | None,
     mode: Mode,
 ) -> Any:
-    """`get collection --duplicates`: the releases, or masters (`kind`),
-    owned more than once, from one read of the whole collection, or of
-    `folder`, 100 records a request, unsorted (the pages `--owned` reads).
-    Only the records the filters keep are checked; a read `--max-requests`
-    or a 429 stopped gives the groups of the part read, flagged incomplete."""
+    """`get collection --distinct` or `--duplicates` (`view`): every release,
+    or master (`kind`), once, or only those owned more than once, from one
+    read of the whole collection, or of `folder`, 100 records a request,
+    unsorted (the pages `--owned` reads). Only the records the filters keep
+    are grouped; a read `--max-requests` or a 429 stopped gives the groups of
+    the part read, flagged incomplete."""
     # As the listing: --full names folders by id, and --fields reads the
     # fields list after the folder list, both counted by --max-requests.
     start = _prepare_collection(
@@ -353,20 +379,22 @@ def get_collection_duplicates(
     )
     names, custom = start.names, start.fields
     kept, read = _read_collection(start, filters, max_requests=max_requests)
-    found = find_duplicates(kept, kind)
+    distinct = view == "distinct"
+    found = group_copies(kept, kind) if distinct else find_duplicates(kept, kind)
     if mode.json:
-        document: dict[str, Any] = {"duplicates": kind}
+        document: dict[str, Any] = {view: kind}
         if mode.full:
             document["groups"] = [
                 {
-                    "ref": make_ref(kind, group.id),
+                    "ref": group.ref,
                     "instances": [full_dump(r) for r in group.records],
                 }
                 for group in found.groups
             ]
         else:
+            project = project_distinct if distinct else project_duplicate
             document["groups"] = [
-                project_duplicate(group, kind, names, custom) for group in found.groups
+                project(group, kind, names, custom) for group in found.groups
             ]
         document["records"] = found.records
         if kind == "master":
@@ -374,7 +402,8 @@ def get_collection_duplicates(
         document["collection"] = read.document()
         return document
     shown = {"folder": folder, **filters} if folder is not None else filters
-    return format_collection_duplicates(
+    render = format_collection_distinct if distinct else format_collection_duplicates
+    return render(
         account.username(client),
         kind,
         found,

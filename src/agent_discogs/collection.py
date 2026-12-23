@@ -21,6 +21,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import random
+import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -30,6 +31,7 @@ import click
 from discogs_sdk import RateLimitError, RequestBudgetExhaustedError
 
 from agent_discogs import account, rows, trace
+from agent_discogs.config import UNOFFICIAL
 from agent_discogs.inventory import short_grade
 from agent_discogs.pagination import (
     MAX_LIMIT,
@@ -127,11 +129,11 @@ def folder_id(names: dict[int, str], name: str) -> int:
 
 def matcher(pattern: str) -> Callable[[str], bool]:
     """Whether a value matches `pattern`, as every `get collection` filter
-    matches: the whole value, ignoring case (`str.casefold`), with `*` for
-    any run of characters (none included). `\\` makes the next character
-    literal (`\\*`, `\\\\`); a trailing lone `\\` is a backslash. Nothing
-    else is special: `?`, `[` and regular-expression characters are
-    literal.
+    but `--release-type` and `--artist-ref` matches: the whole value,
+    ignoring case (`str.casefold`), with `*` for any run of characters (none
+    included). `\\` makes the next character literal (`\\*`, `\\\\`); a
+    trailing lone `\\` is a backslash. Nothing else is special: `?`, `[` and
+    regular-expression characters are literal.
 
     The pattern is split at each unescaped `*` into pieces, matched in
     order: the value starts with the first and ends with the last, and each
@@ -176,7 +178,7 @@ def matcher(pattern: str) -> Callable[[str], bool]:
 
 
 def _record_values(record: Any) -> dict[str, list[str]]:
-    """What each `get collection` filter matches on a record: its format
+    """What each `get collection` pattern filter matches on a record: its format
     names and descriptions, genres, styles, label names, year (as decimal
     text), credited artist names and title."""
     release = getattr(record, "basic_information", None)
@@ -197,16 +199,56 @@ def _record_values(record: Any) -> dict[str, list[str]]:
     return {key: [v for v in found if v] for key, found in values.items()}
 
 
+def is_unofficial(release: Any) -> bool:
+    """Whether a release is tagged "Unofficial Release", as bootlegs,
+    counterfeits and pirates are. Discogs files the tag among a format's
+    descriptions, the ones a search result flattens into its `format` list.
+    "Partially Unofficial" is another description: it counts as official."""
+    return any(
+        UNOFFICIAL in (f.descriptions or []) or f.text == UNOFFICIAL
+        for f in getattr(release, "formats", None) or []
+    )
+
+
+def parse_artist_ref(text: str) -> int:
+    """The artist id `--artist-ref` names, as a ref (`@a3857`) or bare
+    (`3857`); anything else raises `ValueError`. ASCII digits only, so `int()`
+    never reads another script's digits."""
+    found = re.fullmatch(r"(?:@a)?0*([1-9][0-9]*)", text)
+    if found is None:
+        raise ValueError(
+            "--artist-ref takes one artist ref or ID, such as @a3857 or 3857 "
+            f'("{text}" given).'
+        )
+    return int(found[1])
+
+
 def record_filter(filters: dict[str, str]) -> Callable[[Any], bool] | None:
     """The `keep` predicate of a filtered `get collection`, or None without a
-    filter. `filters` maps `format`, `genre`, `style`, `label`, `year`,
-    `artist` or `title` to the pattern asked for; a record is kept when, for
-    every filter, one of its values matches it (`matcher()`)."""
-    wanted = {key: matcher(pattern) for key, pattern in filters.items()}
-    if not wanted:
+    filter. A record is kept when every filter keeps it. `filters` maps
+    `format`, `genre`, `style`, `label`, `year`, `artist` or `title` to a
+    pattern one of the record's values must match (`matcher()`),
+    `release-type` to `official` or `unofficial` (`is_unofficial()`), and
+    `artist-ref` to the artist whose id one of the release's artists must
+    have (`parse_artist_ref()`); a track's artists are not on a record."""
+    if not filters:
         return None
+    patterns = dict(filters)
+    release_type = patterns.pop("release-type", None)
+    artist_ref = patterns.pop("artist-ref", None)
+    artist = None if artist_ref is None else parse_artist_ref(artist_ref)
+    wanted = {key: matcher(pattern) for key, pattern in patterns.items()}
 
     def keep(record: Any) -> bool:
+        release = getattr(record, "basic_information", None)
+        if release_type and is_unofficial(release) != (release_type == "unofficial"):
+            return False
+        if artist is not None:
+            credited = getattr(release, "artists", None) or []
+            if all(credit.id != artist for credit in credited):
+                return False
+        if not wanted:
+            return True
         values = _record_values(record)
         return all(any(map(match, values[key])) for key, match in wanted.items())
 
@@ -295,9 +337,10 @@ class CollectionRead:
     the folder's size (None when no page was read), and why the read stopped
     short (`stop`), if it did.
 
-    The views of the whole collection (`--count-by`, `--duplicates`, a
-    filtered `--random`) use it alone and never write the ownership entry of
-    `ctx.meta`: only `_read_ownership()` turns a read into an `Ownership`."""
+    The views of the whole collection (`--count-by`, `--distinct`,
+    `--duplicates`, a filtered `--random`) use it alone and never write the
+    ownership entry of `ctx.meta`: only `_read_ownership()` turns a read into
+    an `Ownership`."""
 
     records: tuple[Any, ...]
     total_records: int | None
@@ -741,50 +784,67 @@ def master_copies(client: Discogs, master_id: int, *, folders: bool) -> MasterCo
     return MasterCopies(found, releases, ownership)
 
 
-# What `get collection --duplicates` groups copies by.
-DUPLICATE_KINDS = ("release", "master")
+# What `get collection --distinct` and `--duplicates` group copies by.
+COPY_KINDS = ("release", "master")
 
 
 @dataclass(frozen=True)
-class Duplicate:
-    """A release or master (`id`) owned more than once: its copies in
-    collection order (`records`) and by release (`releases`, each release's
-    copies, in the order of its first copy)."""
+class CopyGroup:
+    """The copies of one release or master (`kind` and `id`), in collection
+    order."""
 
+    kind: str
     id: int
     records: list[Any]
-    releases: list[list[Any]]
+
+    @property
+    def ref(self) -> str:
+        return make_ref(self.kind, self.id)
+
+    @functools.cached_property
+    def releases(self) -> list[list[Any]]:
+        """Each release's copies, in the order of its first copy."""
+        by_release: dict[int, list[Any]] = {}
+        for record in self.records:
+            by_release.setdefault(record.id, []).append(record)
+        return list(by_release.values())
 
 
 @dataclass(frozen=True)
-class Duplicates:
-    """`--duplicates`: the records checked, those with no master (`master`
-    only), and the groups, most copies first, then by first copy."""
+class CopyGroups:
+    """`--distinct` or `--duplicates`: the records grouped, those with no
+    master (0 when grouped by release), and the groups."""
 
     records: int
     without_master: int
-    groups: list[Duplicate]
+    groups: list[CopyGroup]
 
 
-def find_duplicates(records: list[Any], kind: str) -> Duplicates:
-    """The releases, or masters (`kind`), of which `records` hold at least two
-    copies. A record with no master (`None` or 0) is in no master group."""
-    by_key: dict[int, list[Any]] = {}
+def group_copies(records: list[Any], kind: str) -> CopyGroups:
+    """`records` as one group per release, or per master (`kind`), a single
+    copy included, in the order of each group's first copy. By master, a
+    record with none (`None` or 0) stays in its release's own group, whose
+    `kind` is then `release`: nothing says it belongs with another."""
+    grouped: dict[tuple[str, int], list[Any]] = {}
     without = 0
     for record in records:
-        key = record.id if kind == "release" else _master_id(record)
-        if not key:
-            without += 1
-            continue
-        by_key.setdefault(key, []).append(record)
-    groups = []
-    for key, copies in by_key.items():
-        if len(copies) == 1:
-            continue
-        by_release: dict[int, list[Any]] = {}
-        for record in copies:
-            by_release.setdefault(record.id, []).append(record)
-        groups.append(Duplicate(key, copies, list(by_release.values())))
+        master_id = _master_id(record) if kind == "master" else None
+        if master_id:
+            key = ("master", master_id)
+        else:
+            key = ("release", record.id)
+            without += kind == "master"
+        grouped.setdefault(key, []).append(record)
+    groups = [CopyGroup(*key, copies) for key, copies in grouped.items()]
+    return CopyGroups(len(records), without, groups)
+
+
+def find_duplicates(records: list[Any], kind: str) -> CopyGroups:
+    """The releases, or masters (`kind`), of which `records` hold at least two
+    copies, most copies first, then by first copy. A record with no master is
+    in no master group."""
+    found = group_copies(records, kind)
+    groups = [g for g in found.groups if g.kind == kind and len(g.records) > 1]
     # A stable sort keeps groups of as many copies in first-copy order.
     groups.sort(key=lambda group: -len(group.records))
-    return Duplicates(len(records), without if kind == "master" else 0, groups)
+    return CopyGroups(found.records, found.without_master, groups)

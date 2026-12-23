@@ -23,7 +23,10 @@ the text:
 - the tracklist and price documents carry `ref`, `title` and the body, not
   the header's artists and year;
 - `get collection` rows carry release data the text row lacks: `artists`,
-  `genres`, `styles` and `master`.
+  `genres`, `styles` and `master`; so do the rows of `--distinct` and
+  `--duplicates` (`--distinct master` prints the master in text too);
+- `--distinct master` groups carry the refs of the `releases` owned, which
+  the text only counts.
 
 `--json` serializes these; `--json --full` bypasses them for the SDK's
 complete, normalized record (`json_output.full_dump()`). A full release with
@@ -40,8 +43,8 @@ from pydantic import TypeAdapter
 
 from agent_discogs import markup
 from agent_discogs.collection import (
+    CopyGroup,
     CustomField,
-    Duplicate,
     field_values,
     folder_name,
     folders_of,
@@ -617,9 +620,10 @@ def project_record(
 def _project_copies(
     copies: list[Any], folders: dict[int, str], fields: dict[int, CustomField] | None
 ) -> dict[str, Any]:
-    """A `--duplicates` release: the `get collection` row of its first copy
-    without the copy's own `folder`, `added` and `rating`, then how many
-    `copies` and the `folders` they are in."""
+    """The copies of a `--distinct` group or a `--duplicates` release: the
+    `get collection` row of the first one without the copy's own `folder`,
+    `added` and `rating`, then how many `copies` and the `folders` they are
+    in."""
     row = project_record(copies[0], folders, fields)
     for key in ("folder", "added", "rating"):
         row.pop(key, None)
@@ -628,8 +632,25 @@ def _project_copies(
     )
 
 
+def project_distinct(
+    group: CopyGroup,
+    kind: str,
+    folders: dict[int, str],
+    fields: dict[int, CustomField] | None,
+) -> dict[str, Any]:
+    """A `--distinct` group: its copies' entry, whose `ref` is the release of
+    the first one. By master, `releases` lists the refs of the master's
+    releases among the copies, and `ungrouped` marks a release with none."""
+    row = _project_copies(group.records, folders, fields)
+    if kind == "release":
+        return row
+    if group.kind == "release":
+        return {**row, "ungrouped": True}
+    return {**row, "releases": [make_ref("release", c[0].id) for c in group.releases]}
+
+
 def project_duplicate(
-    group: Duplicate,
+    group: CopyGroup,
     kind: str,
     folders: dict[int, str],
     fields: dict[int, CustomField] | None,
