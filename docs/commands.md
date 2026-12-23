@@ -659,6 +659,28 @@ The `Market: 9 for sale from 9.36` line of `get release` and `get master` is a b
 
 ## auth
 
+Show whose Discogs account the CLI reads (`whoami`, for anyone, agents included), and store or remove a token (`login` and `logout`, for a person at a terminal on macOS).
+
+### whoami
+
+Show the username behind the credentials in use, the authentication mode (`token` or `oauth`), and whether the credentials come from the environment or the macOS Keychain. An environment token can belong to another account than the stored one, so run it to check whose collection the other commands read. It only reads: it never asks for anything, changes no credentials and prints none, and it works on any system.
+
+```bash
+agent-discogs auth whoami
+agent-discogs auth whoami --json   # {"username":"vinyl_fan","auth_mode":"token","source":"environment"}
+```
+
+```
+User: vinyl_fan
+Auth: token (from the environment)
+```
+
+- **Same account as the other commands.** It selects the credentials and looks up the username as `get collection` does, so it sends at most one request, and either command reuses the other's while it is cached ([What commands cost](caching-and-budget.md#what-commands-cost)). [`status`](#status) names the credentials without any request, but not the account.
+- **The answer can be cached**, for up to six hours: a token revoked or a username changed since then does not show. `agent-discogs --fresh auth whoami` asks Discogs again ([When to use --fresh](caching-and-budget.md#when-to-use---fresh)). A cached answer belongs to the credentials that fetched it, so a token with no cached answer is asked about anew, never given another account's.
+- **Errors.** With no credentials, or a consumer key/secret alone, it fails with `auth_required` before any request ([the commands that need a user](errors.md#--owned---in-wantlist-get-owned-get-collection-get-lists-and-get-wantlist-need-a-user)). When Discogs rejects the credentials or the request fails, it reports that error and tries no other account: a rejected `DISCOGS_TOKEN` never falls back to the stored token.
+
+### login and logout
+
 Store a Discogs personal access token in the macOS login Keychain, so it stays out of shell profiles and out of the environment every agent sees. Both commands are for a person at a terminal, and work on macOS only; elsewhere they fail with `invalid_argument` and `DISCOGS_TOKEN` is the only way.
 
 ```bash

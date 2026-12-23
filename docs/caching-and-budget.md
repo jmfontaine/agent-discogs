@@ -54,6 +54,8 @@ A normal read can be up to six hours behind Discogs, which suits catalogue data:
 
 **The wantlist and lists.** A want added within the last six hours may be missing from `get wantlist` and from a `--wanted` or `--in-wantlist` read, and one removed may still be there; `--fresh` re-reads the wantlist (the listing, on `get versions` and `get releases`). A list read by `get list` is cached for six hours like everything else, so an item added to the list or a comment changed within the last six hours may not show; `--fresh` re-reads it.
 
+**The account.** The username `auth whoami` prints is cached for six hours, so a token revoked or a username changed since then does not show; `--fresh` asks Discogs again. The cache keeps each credential's answer apart, so after switching to another token the answer is never the earlier account's.
+
 ## Lists that change between pages
 
 Each page is cached on its own, so a read of a whole list can join pages cached at different moments, and a list changed between them could lose records or show one twice. The reads of a whole collection (the `--owned` read, `get owned @m...`, `--count-by`, `--duplicates` and a filtered `--random`) and of a whole wantlist (`--wanted` on `search`, `--in-wantlist`) check their pages, and stop as soon as they cannot be one list:
@@ -144,6 +146,7 @@ What commands cost (network requests; listing rows are per ref). `--jsonl` costs
 | `get lists` | 1 for the username (shared with `--owned` and `get wantlist`), plus 1 per page of up to 100 lists (`--limit`) |
 | `get list <id>...` | 1 per list, whatever its length (every item comes in one response) |
 | `auth login` | 1, the token check (`GET /oauth/identity` with the entered token), never cached: every run that checks a token sends it (under `--cached` it refuses before asking). `auth logout` sends none |
+| `auth whoami` | 1, the username (`GET /oauth/identity`, shared with `get collection`) |
 | Repeating a command | A response is served from the cache for six hours after it was stored (a hit does not renew it), so repeating a command sends only the requests whose responses are no longer cached: none when the first run completed and its responses are all still cached. A rerun still sends requests after a run that stopped early, at `--max-requests` or on a 429 (it sends the pages the first run did not reach, and under a cap it spends the cap on them, so it reads further), and for `get collection --random`, which draws again. `--fresh` sends everything again |
 
 A scan reads 100-row pages until the page is full or the list ends: a dense filter costs one request, and a sparse one over 2,000 results up to 20.
