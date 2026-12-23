@@ -100,7 +100,7 @@ Color is off when stdout is a pipe, and a `--json` command is never colored. If 
 | Band → member → solo work | `get artist @a...` → copy a `[@a...]` from `Members:` → `get releases @a...` |
 | Newest additions first | `search release --artist "<name>" --sort date_added --desc` (release searches only; undocumented by Discogs) |
 | Recently added releases / unofficial releases | `search release --artist "<name>" --release-type all --added-since YYYY-MM-DD --max-requests 60` (experimental; one request per release in the window); `--release-type unofficial`: [search patterns](references/search-patterns.md#releases-or-unofficial-releases-added-since-a-date) |
-| Get release notes / credits / identifiers together | `get release @r... --verbose` |
+| Release notes, credits, identifiers, companies (pressing plant) | `get release @r... -v` (`--json`: image URLs too) |
 | Who produced / engineered / played on this? | `get credits @r...` → follow a `[@a...]` into `get releases @a...` |
 | What did this engineer work on? | `search release --credit "<name>" --artist "<artist>"`, not `get releases @a... --role` |
 | VA compilation tracks | `get release @r...` — per-track artists shown automatically |
@@ -114,7 +114,7 @@ Color is off when stdout is a pipe, and a `--json` command is never colored. If 
 ```bash
 agent-discogs search release "The Downward Spiral" --year 1994 --country US --json
 agent-discogs get release @r847868 --json
-agent-discogs get release @r847868 --json --full      # complete record (images, URLs, ~20x larger); only when the projection lacks a field you need
+agent-discogs get release @r847868 --json --full      # complete record (~30x larger); only for a field -v lacks (videos, contributors)
 ```
 
 With `--json`, an error is a JSON document on stdout, `{"error":{"code":"not_found",...}}`, exit code 1: branch on `error.code` ([the codes](references/errors.md#error-codes)).

@@ -312,6 +312,36 @@ def _identifier_lines(release: Any) -> list[Line]:
     return lines
 
 
+def _company_lines(release: Any) -> list[Line]:
+    """The release's companies, one line per role as Discogs lists them: a
+    company in two roles keeps both, in place. A part Discogs left out is
+    left out of the line, its name replaced by `(no name)`."""
+    companies = getattr(release, "companies", None) or []
+    lines: list[Line] = [
+        [
+            _label("Companies"),
+            " ",
+            _ref("release", release.id),
+            f' "{release.title}"',
+        ],
+        "",
+    ]
+    if not companies:
+        lines.append("  (no companies listed)")
+        return lines
+    for company in companies:
+        # The role is a Discogs value, so it is not painted as a label.
+        role = getattr(company, "entity_type_name", None)
+        parts: list[Part] = [f"{role}: "] if role else []
+        parts.append(getattr(company, "name", None) or "(no name)")
+        if company_id := getattr(company, "id", None):
+            parts += [" [", _ref("label", company_id), "]"]
+        if catno := getattr(company, "catalog_number", None):
+            parts.append(f" ({catno})")
+        lines.append(parts)
+    return lines
+
+
 def _track_artist_prefix(track: Any) -> list[Part]:
     """Return 'Artist - ' prefix for a track, or nothing if no track-level artists."""
     artists = getattr(track, "artists", None)
@@ -1560,12 +1590,12 @@ def format_release(
 ) -> str:
     """Format a full release detail view.
 
-    `verbose` appends notes, credits, and identifiers: the facets that matter
-    when identifying a pressing or asking who worked on it. `compact` replaces
-    the tracklist with a one-line `Tracks:` summary; `tracks @r...` is the
-    dedicated tracklist view. Under `--master-year`, the `Master:` line ends in
-    the master's year (`master_year`), or in why it was not read
-    (`master_error`, a message).
+    `verbose` appends notes, credits, identifiers, and companies: the facets
+    that matter when identifying a pressing or asking who worked on it (the
+    image URLs are in JSON output only). `compact` replaces the tracklist with a
+    one-line `Tracks:` summary; `tracks @r...` is the dedicated tracklist
+    view. Under `--master-year`, the `Master:` line ends in the master's year
+    (`master_year`), or in why it was not read (`master_error`, a message).
     """
     artists = _artist_parts(getattr(release, "artists", None))
     year = known_year(getattr(release, "year", None)) or ""
@@ -1645,9 +1675,9 @@ def format_release(
         lines.extend(_format_track_lines(tracklist))
 
     if verbose:
-        for section in (_credit_lines(release), _identifier_lines(release)):
+        for section in (_credit_lines, _identifier_lines, _company_lines):
             lines.append("")
-            lines.extend(section)
+            lines.extend(section(release))
 
     return _text(lines)
 

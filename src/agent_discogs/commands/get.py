@@ -1807,7 +1807,8 @@ class _GetCommand(click.Command):
     "--verbose",
     is_flag=True,
     default=False,
-    help="release: also print notes, credits, and identifiers",
+    help="release: also print notes, credits, identifiers, and companies; "
+    "with --json, the full-size image URLs too",
 )
 @click.option(
     "--value",
@@ -1850,7 +1851,9 @@ def get(
     wantlist, which take no REF.
     REF is a typed ref (@r123, @a456) or raw Discogs ID; a list is a raw ID
     only. A ref missing its @ (m3719), or a master where a release is needed,
-    fails with the fix in the error. Several refs run in sequence, with no
+    fails with the fix in the error. release -v adds the notes, credits,
+    identifiers and companies, and to --json the full-size image URLs, which
+    text never shows. Several refs run in sequence, with no
     limit on their number: each costs its own requests (1 for most nouns),
     and a ref that fails, a 429 included, does not stop the later ones,
     which still send their uncached requests. --max-requests bounds them all

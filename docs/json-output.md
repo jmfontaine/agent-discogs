@@ -2,7 +2,7 @@
 
 ## Projections
 
-`search`, `get`, `tracks`, and `price` accept `--json` (as do `auth whoami`, which prints `{"username","auth_mode","source"}` with `source` `"environment"` or `"keychain"`, `cache clear`, which prints `{"cleared":true}` or the error envelope, and `skills list`, which prints one `{"name","description","version"}` object per bundled skill). The output is a compact projection of what the text view shows — refs, names, catalog numbers, counts — not the raw Discogs record, so a release is ~2 KB instead of ~30–50 KB of image URLs and bookkeeping.
+`search`, `get`, `tracks`, and `price` accept `--json` (as do `auth whoami`, which prints `{"username","auth_mode","source"}` with `source` `"environment"` or `"keychain"`, `cache clear`, which prints `{"cleared":true}` or the error envelope, and `skills list`, which prints one `{"name","description","version"}` object per bundled skill). The output is a compact projection of what the text view shows — refs, names, catalog numbers, counts — not the raw Discogs record, so a release is ~2 KB instead of the 50–65 KB of a full record with many credits and images. `-v` adds the notes, credits, identifiers, companies and image URLs of a release: 17–25 KB for such a record, about half of it image URLs (~240 bytes an image).
 
 Empty fields are omitted, so test for a key rather than for null; for the `pagination` envelope, see [Pagination](#pagination).
 
@@ -17,6 +17,18 @@ An artist or label `profile`, release `notes` (`-v`) and a list's `description` 
 `credits` is grouped by role: `{"Producer":[{"ref":"@a20661","name":"Flood","tracks":"1, 2"}],...}`. Tracklist rows carry `"type": "heading"` or `"type": "index"` when they are not plain tracks, and an index row nests its parts under `sub_tracks`.
 
 Errors under `--json` are described in [Errors](errors.md#errors-under---json).
+
+## Companies and images
+
+`get release -v --json` adds `companies` and `images`, both from the release's own response and in Discogs' order:
+
+```json
+{"ref":"@r847868",...,"companies":[{"role":"Glass Mastered At","ref":"@l27576","name":"Specialty Records Corporation"},{"role":"Pressed By","ref":"@l27576","name":"Specialty Records Corporation"}],"images":[{"type":"primary","uri":"https://i.discogs.com/...","width":600,"height":534}]}
+```
+
+- `companies` has one entry per role, so a company in two roles appears twice. `catno` is present when Discogs has one for that role, and `ref` when the company has an id.
+- `images` is in no text view. `uri` is the full-size image, `type` is `primary` or `secondary`, and `width` and `height` are its size in pixels. A field Discogs did not send is absent: an entry with no `uri` is an image whose URL is not available. The thumbnail (`uri_150`) is in `--full` only. Nothing is downloaded.
+- A release with no companies, or no images, has no such key.
 
 ## Pagination
 
@@ -258,7 +270,7 @@ With `--for-sale` (a filtered scan, so `pagination` carries `filtered`, `capped`
 
 ```bash
 agent-discogs get release @r352665 --json            # projection
-agent-discogs get release @r352665 --json -v         # plus notes, credits, and identifiers
+agent-discogs get release @r352665 --json -v         # plus notes, credits, identifiers, companies, and image URLs
 agent-discogs get release @r352665 --json --full     # the complete record, when you need a field the projection drops
 agent-discogs get credits @r352665 --json --full     # complete release credits, plus track_credits: [{position, title, extra_artists}]
 ```

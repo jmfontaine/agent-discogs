@@ -12,6 +12,8 @@ the text:
   `--added-since` `added`, collection `added`, `get lists` `changed`,
   inventory `listed`;
 - every label of `get release`, whose text shows the first;
+- `images` on `get release -v`, which the text leaves out: each image's
+  full-size `uri`, with its `type`, `width` and `height`;
 - `title` on `get versions` rows, which the text row leaves out;
 - `rating` on `get wantlist` rows (0, unrated, dropped);
 - `description` and `added` on `get lists` rows;
@@ -24,8 +26,9 @@ the text:
   `genres`, `styles` and `master`.
 
 `--json` serializes these; `--json --full` bypasses them for the SDK's
-complete, normalized record (`json_output.full_dump()`). A full release is
-~33 KB of image URLs and bookkeeping; its projection is ~1.5 KB.
+complete, normalized record (`json_output.full_dump()`). A full release with
+many credits and images is 50-65 KB; its projection is ~2 KB, and 17-25 KB
+under `-v`, about half of it image URLs (~240 bytes an image).
 """
 
 from __future__ import annotations
@@ -238,11 +241,40 @@ def project_release(
     elif not compact:
         data["tracklist"] = _tracks(tracklist)
     if verbose:
-        # Same facets the text view adds under -v: notes, credits, identifiers.
+        # The facets the text view adds under -v, and the images it leaves out.
         data["notes"] = markup.plain(markup.parse(getattr(rel, "notes", None) or ""))
         data["credits"] = project_credits(rel)
         data["identifiers"] = project_identifiers(rel)
+        data["companies"] = _companies(rel)
+        data["images"] = _images(rel)
     return drop_empty(data)
+
+
+def _companies(rel: Any) -> list[dict[str, Any]]:
+    """The release's companies in Discogs' order, one entry per role."""
+    return [
+        {
+            "role": getattr(c, "entity_type_name", None),
+            "ref": make_ref("label", c.id) if getattr(c, "id", None) else None,
+            "name": getattr(c, "name", None),
+            "catno": getattr(c, "catalog_number", None),
+        }
+        for c in getattr(rel, "companies", None) or []
+    ]
+
+
+def _images(rel: Any) -> list[dict[str, Any]]:
+    """The release's images in Discogs' order. `uri` is the full-size image;
+    one Discogs did not send stays absent, never the thumbnail (`uri_150`)."""
+    return [
+        {
+            "type": field(i, "type"),
+            "uri": field(i, "uri"),
+            "width": field(i, "width"),
+            "height": field(i, "height"),
+        }
+        for i in getattr(rel, "images", None) or []
+    ]
 
 
 def _community(community: Any) -> dict[str, Any]:

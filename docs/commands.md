@@ -204,11 +204,26 @@ Its format lists one entry per physical format, separated by `;`: the quantity w
 
 `Genres:` and `Styles:` are `;`-separated too (`Genres: Rock; Folk, World, & Country`), on `get release` and `get master` alike, because the genre `Folk, World, & Country` has commas; `--json` carries them as arrays (`"genres":["Rock","Folk, World, & Country"]`).
 
-`-v, --verbose` on `release` appends notes, credits, and identifiers in one call; `-c, --compact` replaces the tracklist with a one-line `Tracks: 14 (65:01)` summary; the total is omitted when any track lacks a duration or has one that is not a number of minutes and seconds (use `tracks` when the tracklist is what you want).
+`-v, --verbose` on `release` appends notes, credits, identifiers, and [companies](#companies-and-images) in one call, at no extra request; `-c, --compact` replaces the tracklist with a one-line `Tracks: 14 (65:01)` summary; the total is omitted when any track lacks a duration or has one that is not a number of minutes and seconds (use `tracks` when the tracklist is what you want).
 
 `--master-year` ends the `Master:` line with the master's year, the year of the work rather than of this pressing: `get release @r352665 --master-year` prints `Master: @m3719 (1994)` for a 2004 release (`--json`: `master_year` next to `master`; `--json --full`: a top-level `master_year` beside the record's keys). For a release that has a master it sends `GET /masters/{id}` after the release is read, the request `get master` sends, so the two share the cache and releases of one master share one request (except under `--fresh`; counts in [What commands cost](caching-and-budget.md#what-commands-cost)). A release with no master has no `Master:` line and sends nothing more; a master year Discogs does not know (`0`) prints no year. Two failures of that request leave the release whole, with exit code 0: a `--cached` miss and a deleted master (404) print the reason in place of the year (`Master: @m3719 · ✗ Not cached: GET /masters/3719`), and `--json` carries `master_year_error` (`code` `cache_miss` or `not_found`, and `message`) instead of `master_year`. Any other failure of it (a 429, a 5xx, a connection error, a response that does not parse) fails the ref as usual: its `✗` block, exit 1, the release not printed; the release is cached by then (not under `--fresh`), so a rerun costs only the master request.
 
 Index tracks (a suite or medley split into parts) list their sub-tracks indented beneath them. The compact count includes each part, and the total sums the parts' durations; when a part is untimed, the index track's own duration stands in for the suite.
+
+### Companies and images
+
+`release -v` ends with the companies the release names, one line per role in Discogs' order: the role, the company, its label ref and its catalog number when Discogs has one. A company in two roles has two lines.
+
+```
+Companies: @r847868 "The Downward Spiral"
+
+Glass Mastered At: Specialty Records Corporation [@l27576]
+Pressed By: Specialty Records Corporation [@l27576]
+```
+
+They tell apart pressings that share a barcode and a catalog number but come from different plants. A company with no id prints without a ref, one with no name as `(no name)`, and a release with none as `(no companies listed)`. The names come with the release: no company is looked up.
+
+Images are in JSON output only (`--json` or `--jsonl`): `release -v --json` lists the URL of each full-size image, such as a label photo, under [`images`](json-output.md#companies-and-images). The CLI never downloads an image.
 
 ### Profiles and notes
 
