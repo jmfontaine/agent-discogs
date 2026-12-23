@@ -136,6 +136,23 @@ class AliasGroup(click.Group):
     ) -> None:
         formatter.write(_HELP_TEXT)
 
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        # `--json` typed before the command: say where it goes instead of
+        # click's did-you-mean, which offers --version. The parser consumes
+        # `args`, so the example is built from a copy.
+        typed = list(args)
+        try:
+            return super().parse_args(ctx, args)
+        except click.NoSuchOption as error:
+            option = error.option_name
+            moved, rest = _split_global(self, ctx, typed)
+            # `--full --json get ...` stops at --full; `--full` alone keeps
+            # click's message.
+            if option not in _COMMAND_OPTIONS or "--json" not in moved:
+                raise
+            msg = _json_first(self, ctx, option, moved, rest)
+            raise click.NoSuchOption(option, message=msg, ctx=ctx) from error
+
     def main(self, *args: Any, **kwargs: Any) -> Any:
         # Text must print whatever the streams' encoding (PYTHONIOENCODING,
         # a non-UTF-8 Windows pipe): a character the encoding cannot hold is
@@ -183,6 +200,81 @@ class AliasGroup(click.Group):
         except Exception as e:  # noqa: BLE001
             print(format_error(e, color=style.enabled(sys.stderr)), file=sys.stderr)
             sys.exit(1)
+
+
+# The options of a command that a caller may type before it, which
+# `_json_first()` explains.
+_COMMAND_OPTIONS = ("--json", "--full")
+
+_JSON_EXAMPLE = "agent-discogs get release @r847868"
+
+
+def _split_global(
+    group: click.Group, ctx: click.Context, args: list[str]
+) -> tuple[list[str], list[str]]:
+    """The command options (`_COMMAND_OPTIONS`) typed among the group's own
+    options in `args` (`--help` included), and the rest: the command and
+    its arguments, from the first token that is neither."""
+    options = {
+        name: param
+        for param in group.get_params(ctx)
+        if isinstance(param, click.Option)
+        for name in param.opts
+    }
+    moved: list[str] = []
+    tokens = iter(args)
+    for token in tokens:
+        if token in _COMMAND_OPTIONS:
+            moved.append(token)
+            continue
+        option = options.get(token.split("=", 1)[0])
+        if option is None:
+            return moved, [token, *tokens]
+        if not option.is_flag and "=" not in token:
+            next(tokens, None)  # its value
+    return moved, []
+
+
+def _json_first(
+    group: click.Group,
+    ctx: click.Context,
+    option: str,
+    moved: list[str],
+    rest: list[str],
+) -> str:
+    """The message for `--json` (and `--full`) typed before the command:
+    they are the command's options, with a fixed example that takes them,
+    and the command named when it takes no `--json` (or no `--full` typed
+    with it). The example never repeats the caller's arguments, so it never
+    shows a command line that fails another way, nor text from the caller,
+    and the command is named as registered, never as typed."""
+    flags = list(dict.fromkeys(("--json", *moved)))
+    them = "them" if len(flags) > 1 else "it"
+    head = (
+        f"No such option '{option}'. {' and '.join(flags)} "
+        + ("are options" if len(flags) > 1 else "is an option")
+        + " of the command, not of agent-discogs"
+    )
+    example = " ".join([_JSON_EXAMPLE, *flags])
+    name, args = (rest[0], rest[1:]) if rest else ("", [])
+    command = None if name.startswith("-") else group.get_command(ctx, name)
+    if command is None:
+        return (
+            f"{head}: put {them} after a command that takes {them}, as in '{example}'."
+        )
+    path = [command.name or name]
+    if isinstance(command, click.Group) and args:
+        sub = command.get_command(ctx, args[0])
+        if sub is not None:
+            command, path = sub, [*path, sub.name or args[0]]
+    takes = {opt for param in command.params for opt in param.opts}
+    lacking = next((flag for flag in flags if flag not in takes), None)
+    if lacking is None:
+        return f"{head}: put {them} after the command, as in '{example}'."
+    return (
+        f"{head}, and 'agent-discogs {' '.join(path)}' takes no {lacking}: put "
+        f"{them} after a command that takes {them}, as in '{example}'."
+    )
 
 
 # The group's options that click rejects after a subcommand, each spelled as

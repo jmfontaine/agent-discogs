@@ -134,6 +134,108 @@ class TestCLIBasics:
         )
 
     @pytest.mark.parametrize(
+        "args",
+        [
+            ["--json", "get", "release", "@r847868"],
+            ["--json", "fetch", "release", "@r847868"],
+            ["--fresh", "--json", "tracks", "@r847868"],
+            ["--json", "--color", "never", "price", "1"],
+            ["--json", "search", "x", "--full"],
+            ["--json", "cache", "clear"],
+            ["--json", "skills", "list"],
+            ["--json", "search", "--", "--json"],
+            ["--json", "get", "release"],
+            ["--json", "get", "collection", "--artist"],
+            ["--help", "--json", "get", "release", "@r847868"],
+        ],
+    )
+    def test_json_before_the_command(self, args: list[str]) -> None:
+        """The example is fixed: it never repeats the caller's arguments,
+        which may fail another way or hold text the error should not show."""
+        result = CliRunner().invoke(cli, args)
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert "Did you mean" not in result.stderr
+        assert result.stderr.endswith(
+            "\n\nError: No such option '--json'. --json is an option of the"
+            " command, not of agent-discogs: put it after the command, as in"
+            " 'agent-discogs get release @r847868 --json'.\n"
+        )
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["--json", "--debug", "--full", "get", "release", "@r1"],
+            ["--full", "--debug", "--json", "get", "release", "@r1"],
+        ],
+    )
+    def test_json_and_full_before_the_command_move_together(
+        self, args: list[str]
+    ) -> None:
+        result = CliRunner().invoke(cli, args)
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert result.stderr.endswith(
+            f"\n\nError: No such option '{args[0]}'. --json and --full are options"
+            " of the command, not of agent-discogs: put them after the command,"
+            " as in 'agent-discogs get release @r847868 --json --full'.\n"
+        )
+
+    def test_full_alone_before_the_command_keeps_clicks_message(self) -> None:
+        result = CliRunner().invoke(cli, ["--full", "get", "release", "@r1", "--json"])
+        assert result.exit_code == 2
+        error = click.NoSuchOption("--full", possibilities=[])
+        assert result.stderr.endswith(f"\n\nError: {error.format_message()}\n")
+
+    @pytest.mark.parametrize(
+        ("args", "lacking"),
+        [
+            (["status"], ", and 'agent-discogs status' takes no --json"),
+            (
+                ["skills", "get", "core"],
+                ", and 'agent-discogs skills get' takes no --json",
+            ),
+            (["skills"], ", and 'agent-discogs skills' takes no --json"),
+            (["nonexistent"], ""),
+            ([], ""),
+            (["--xyzzy", "get", "release", "@r1"], ""),
+            (["--", "get"], ""),
+        ],
+    )
+    def test_json_before_a_command_without_it(
+        self, args: list[str], lacking: str
+    ) -> None:
+        """Never an example that would fail again: a command that takes no
+        --json is named, and the example is one that takes it."""
+        result = CliRunner().invoke(cli, ["--json", *args])
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert result.stderr.endswith(
+            "\n\nError: No such option '--json'. --json is an option of the"
+            f" command, not of agent-discogs{lacking}: put it after a command"
+            " that takes it, as in 'agent-discogs get release @r847868 --json'.\n"
+        )
+
+    @pytest.mark.parametrize(
+        ("args", "lacking"),
+        [
+            (["--json", "--full", "cache", "clear"], "cache' takes no --full"),
+            (["--full", "--json", "status"], "status' takes no --json"),
+        ],
+    )
+    def test_json_and_full_before_a_command_without_both(
+        self, args: list[str], lacking: str
+    ) -> None:
+        result = CliRunner().invoke(cli, args)
+        assert result.exit_code == 2
+        assert result.stderr.endswith(
+            f"\n\nError: No such option '{args[0]}'. --json and --full are options"
+            f" of the command, not of agent-discogs, and 'agent-discogs {lacking}:"
+            " put them after a command that takes them, as in"
+            " 'agent-discogs get release @r847868 --json --full'.\n"
+        )
+
+    @pytest.mark.parametrize(
         ("option", "possibilities"),
         [
             ("--xyzzy", []),
