@@ -16,9 +16,11 @@ from agent_discogs.config import CACHE_TTL, cache_dir
 CacheScope = Literal["cache_only", "no_cache"]
 
 # ctx.meta keys (shared by every context of one invocation): the scope that
-# --cached / --fresh asked for and the first get_client() call enters, the
-# client that call builds, and the credentials credentials() found.
+# --cached / --fresh asked for and the first get_client() call enters, whether
+# --wait asked for pacing, the client that call builds, and the credentials
+# credentials() found.
 _PENDING_SCOPE = "agent_discogs.pending_cache_scope"
+_PACED = "agent_discogs.paced"
 _CLIENT = "agent_discogs.client"
 _CREDENTIALS = "agent_discogs.credentials"
 _MANAGES_CACHE = "agent_discogs.manages_cache"
@@ -56,6 +58,12 @@ def request_cache_scope(ctx: click.Context, scope: CacheScope) -> None:
     must not build the client itself: a rejected flag would build one anyway.
     """
     ctx.meta[_PENDING_SCOPE] = scope
+
+
+def request_pacing(ctx: click.Context) -> None:
+    """`--wait`: have `get_client()` build a client that waits while the rate
+    limit is spent. `token_client()` does not: `auth login` sends one request."""
+    ctx.meta[_PACED] = True
 
 
 def _enter_pending_scope(ctx: click.Context, discogs: Discogs) -> None:
@@ -128,9 +136,11 @@ def _user_agent() -> str:
 
 
 def _build() -> Discogs:
-    # The CLI never retries or sleeps on the caller's behalf: a 429, a 5xx or
-    # a transport failure is reported at once, so one request is one send and
-    # the footer counts what was spent. Credentials come from the
+    # The CLI never retries on the caller's behalf: a 429, a 5xx or a transport
+    # failure is reported at once, so one request is one send and the footer
+    # counts what was spent. Nor does it sleep, unless --wait asked the SDK to
+    # pace: a response that leaves no allowance, or a 429, then delays the
+    # next send, and still nothing is sent twice. Credentials come from the
     # environment, resolved by the SDK, else from the Keychain: an explicit
     # token beats every variable, so credentials() passes the stored one only
     # when the environment selects none. Never check one variable yourself.
@@ -138,8 +148,8 @@ def _build() -> Discogs:
     # Without a cache location, only a --fresh read can run, on a client with
     # no cache. One lookup decides both, so they never disagree.
     location = cache_dir()
+    meta = click.get_current_context().meta
     if location is None:
-        meta = click.get_current_context().meta
         scope = meta.get(_PENDING_SCOPE)
         manages = meta.get(_MANAGES_CACHE, False)
         if manages or scope != "no_cache":
@@ -150,6 +160,7 @@ def _build() -> Discogs:
         cache_dir=location,
         cache_ttl=CACHE_TTL,
         max_retries=0,
+        pace_requests=meta.get(_PACED, False),
         user_agent=_user_agent(),
         on_request=trace.record,
     )

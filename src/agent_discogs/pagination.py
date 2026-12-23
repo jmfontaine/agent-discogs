@@ -224,17 +224,18 @@ def next_page_cmd(
                 f"not printed, because {name} holds U+{ord(lost):04X}, which a "
                 f"pasted command would not keep. Run the same command with {resume}."
             )
-    return shlex.join(["agent-discogs", *_cache_flags(), *(w for w, _ in words)])
+    return shlex.join(["agent-discogs", *_global_flags(), *(w for w, _ in words)])
 
 
-def _cache_flags() -> list[str]:
-    """The global cache flag (`--cached`/`--fresh`) this invocation runs under.
+def _global_flags() -> list[str]:
+    """The global flags this invocation runs under that the next page needs
+    too: the cache flag (`--cached`/`--fresh`) and `--wait`.
 
     Every caller builds a footer inside a click command, so there is always a
     current context.
     """
     params = click.get_current_context().find_root().params
-    return [f"--{name}" for name in ("cached", "fresh") if params.get(name)]
+    return [f"--{name}" for name in ("cached", "fresh", "wait") if params.get(name)]
 
 
 def fetch_page(listing: Listing, *, page: int, per_page: int) -> PageResult:

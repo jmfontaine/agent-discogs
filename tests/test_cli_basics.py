@@ -95,6 +95,7 @@ class TestCLIBasics:
             (["--cached"], "--cached"),
             (["--fresh"], "--fresh"),
             (["--debug"], "--debug"),
+            (["--wait"], "--wait"),
             (["--color", "never"], "--color"),
             (["--color=never"], "--color"),
         ],

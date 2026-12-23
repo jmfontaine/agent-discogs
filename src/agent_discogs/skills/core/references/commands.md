@@ -10,13 +10,14 @@ Global flags precede the command (`agent-discogs --cached price @r847868`). Afte
 |------|-------------|
 | `--cached` | Serve only from the response cache. A request the cache cannot serve fails with `cache_miss` (exit 1; per ref with several); nothing is sent (`auth login` refuses it). A cache that cannot be opened fails with `cache_error` instead. A client-side scan reads cached pages until its page is full and fails with `cache_miss` at the first uncached one (cache hits never count against `--max-requests`). The collection and marketplace skills say which of their requests (username, folder list, pages) fail so. |
 | `--fresh` | Bypass the cache for this command. Every request goes to the API and is not stored: a later run without it may still see the older cached entry (6h TTL). A read under it never opens the cache, so it works when others fail with `cache_error` (not `cache clear`). Mutually exclusive with `--cached` (exit 2). When to use it: Anti-Patterns in SKILL.md. |
+| `--wait` | For a read longer than a minute's allowance: after a response that leaves no request, or a 429, the next request waits (the `Retry-After`, 60s at most, else 60s) instead of being sent at once. Cache hits, `--cached` misses and requests `--max-requests` refuses never wait. No failed request is sent again: a 429 still fails its ref or command, or stops its scan, but the refs after it can succeed. Per command: the first request never waits, so heed the last command's `⚠`. Expect about a minute per 60 requests; bound it with `--max-requests` under a tool-call time limit. `auth login` never waits. |
 | `--debug` | Trace panel on stderr after the budget line: one row per response (path, status, timing or `cache`; a `--cached` miss or a failed connection has no row), scan statistics, cache size (or `unknown`), output size with a token estimate, plus the SDK's log lines, live. `AGENT_DISCOGS_DEBUG=1` does the same. stdout and the exit code are unchanged. |
 | `--budget-json` | Last stderr line `api-budget: {...}`: `requests` (failed sends included), `cache_hits`, `cache_misses`, `rate_limited` (429s), `remaining`/`limit` (last reported), `retry_after` (last 429's, s); `null`: unknown. None without a request. |
 | `--color auto\|always\|never` | Color the text output's framing (refs, section labels, the `✗` of an error, the `⚠` budget warning, page counts and the `Next page:` prefix), never a Discogs value. `auto` (the default) colors stdout and stderr separately, each only when it is a terminal, `NO_COLOR` is unset or empty, and `TERM` is not `dumb`; `always` and `never` override that. A pipe gets no color. In a pseudo-terminal harness, set `NO_COLOR=1` or `--color never`. A `--json` command is never colored, stderr included, and neither are `--help` and `skills`. |
 | `--help` | Show help |
 | `--version` | Show version |
 
-The `Next page:` / `Continue scan:` command printed under a list repeats `--cached` or `--fresh` when the list was read under one, so the next page follows the same cache policy, and every listing flag given (`--limit`, filters, `--sort`, `--desc`, `--max-requests`, `--owned`). An inventory username starting with `-` is put after `--`.
+The `Next page:` / `Continue scan:` command printed under a list repeats `--cached`, `--fresh` and `--wait` when the list was read under them, and every listing flag given (`--limit`, filters, `--sort`, `--desc`, `--max-requests`, `--owned`). An inventory username starting with `-` is put after `--`.
 
 ### Client-side scans
 
@@ -115,7 +116,7 @@ Get entity details or paginated lists.
 agent-discogs get <noun> <ref-or-id>... [--flags]
 ```
 
-Any number of refs, run in sequence. Text blocks are blank-line separated; a failing ref reports inline and the others still run and send, so after a 429 most of a long list fails too (exit 1 if any failed). `--json` gives a list, with `{"ref","error"}` items for failures; one ref, the single document.
+Any number of refs, run in sequence. Text blocks are blank-line separated; a failing ref reports inline and the others still run and send, so after a 429 most of a long list fails too without `--wait` (exit 1 if any failed). `--json` gives a list, with `{"ref","error"}` items for failures; one ref, the single document.
 
 `collection`, `lists` and `wantlist` are the exceptions: they take no ref (`agent-discogs get collection [--flags]`, `agent-discogs get lists [--flags]`, `agent-discogs get wantlist [--flags]`; a ref is `invalid_argument`) and print one document for your own collection, lists or wantlist. `list` takes list ids, plain numbers only: lists have no ref prefix, so a typed ref such as `@r123` is `invalid_argument`.
 

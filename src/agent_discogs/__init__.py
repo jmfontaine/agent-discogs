@@ -73,6 +73,9 @@ Global options (before the command):
   --cached         Serve only from the cache (a miss: cache_miss);
                    auth login, which must reach Discogs, refuses it
   --fresh          Bypass the cache for this command
+  --wait           After a 429, or once no request is left this minute, wait up
+                   to 60s before the next one; retries nothing, and covers this
+                   command only
   --debug          Request trace and timings on stderr
   --budget-json    Last on stderr, the budget as JSON: 'api-budget: {...}'
   --color WHEN     auto (default), always or never
@@ -332,6 +335,7 @@ _GLOBAL_OPTIONS = {
     "--budget-json": "--budget-json",
     "--cached": "--cached",
     "--fresh": "--fresh",
+    "--wait": "--wait",
     "--color": "--color never",
 }
 
@@ -355,6 +359,13 @@ _GLOBAL_OPTIONS = {
 @click.option("--cached", is_flag=True, help="Serve only from cache; fail on a miss.")
 @click.option("--fresh", is_flag=True, help="Bypass the cache for this command.")
 @click.option(
+    "--wait",
+    is_flag=True,
+    help="Once Discogs says no request is left, or answers 429, wait up to a "
+    "minute before the next request instead of sending it at once. A failed "
+    "request is still not sent again.",
+)
+@click.option(
     "--color",
     type=click.Choice(style.MODES),
     default="auto",
@@ -367,6 +378,7 @@ def cli(
     budget_json: bool,
     cached: bool,
     fresh: bool,
+    wait: bool,
     color: style.Mode,
 ) -> None:
     """Token-efficient Discogs CLI for AI agents."""
@@ -386,6 +398,8 @@ def cli(
         client.request_cache_scope(ctx, "cache_only")
     elif fresh:
         client.request_cache_scope(ctx, "no_cache")
+    if wait:
+        client.request_pacing(ctx)
     if ctx.invoked_subcommand is None:
         click.echo(ctx.get_help())
 

@@ -157,7 +157,7 @@ agent-discogs --cached auth login   # error
 
 ## A global flag after the command
 
-`--cached`, `--fresh`, `--debug`, `--budget-json` and `--color` are options of `agent-discogs` itself and go before the command (`agent-discogs --fresh get collection --value`). Typed after it, click rejects them: exit 2, text on stderr (under `--json` too), and nothing is sent to Discogs. The error says where the flag goes, with the command's canonical name (`get` for `fetch` or `show`):
+`--cached`, `--fresh`, `--debug`, `--budget-json`, `--wait` and `--color` are options of `agent-discogs` itself and go before the command (`agent-discogs --fresh get collection --value`). Typed after it, click rejects them: exit 2, text on stderr (under `--json` too), and nothing is sent to Discogs. The error says where the flag goes, with the command's canonical name (`get` for `fetch` or `show`):
 
 ```
 Usage: agent-discogs get [OPTIONS] {artist|...|ids} REF...
@@ -193,7 +193,7 @@ Other malformed refs (an unknown letter after the `@`, letters among the digits 
 
 When Discogs answers 429, the error says how much of the minute is left (`Rate limited: 0/60 requests left this minute.`), and under `--json` the envelope carries `retry_after`, `limit`, and `remaining`.
 
-With several refs, a 429 on a ref's own request fails that ref only: the later refs still run and send their uncached requests, which most likely fail the same way ([Several refs](commands.md#several-refs)). A read that keeps its partial result on a 429, such as the collection read several `get owned @m...` refs share, stays as its command's section describes ([No retries](caching-and-budget.md#no-retries)).
+With several refs, a 429 on a ref's own request fails that ref only: the later refs still run and send their uncached requests, which most likely fail the same way, unless [`--wait`](caching-and-budget.md#waiting-out-the-rate-limit-with---wait) delays them ([Several refs](commands.md#several-refs)). A read that keeps its partial result on a 429, such as the collection read several `get owned @m...` refs share, stays as its command's section describes ([No retries](caching-and-budget.md#no-retries)).
 
 Without credentials, the hint adds `No credentials are set, and Discogs rejects every request without them: export DISCOGS_TOKEN=<token>.`; with any credentials it states the limit Discogs reported for them instead (`Discogs reported 60 req/min for the credentials in use (oauth).`), or the 60 req/min Discogs allows when the 429 carried no rate-limit headers.
 

@@ -267,7 +267,7 @@ agent-discogs get stats @r847868 @r352665 --currency USD
 
 List your releases, then keep those whose lowest price is over 50: the only per-release number without seller settings. With them, `price @r...` gives the suggestion per condition (3 requests per release).
 
-Cost: 2 + 1 per 100 copies, then 2 per release: 500 records take about 1,000 requests, 17 minutes of budget. A command takes any number of refs, but one sending more than the minute's budget ends in 429s: about 25 refs (50 requests) a minute.
+Cost: 2 + 1 per 100 copies, then 2 per release: 500 records take about 1,000 requests, 17 minutes of budget. A command takes any number of refs, but one sending more than the minute's budget ends in 429s unless the global `--wait` paces it: about 25 refs (50 requests) a minute.
 
 Would need: a value per record, or market numbers for several releases a request (Discogs API limit).
 

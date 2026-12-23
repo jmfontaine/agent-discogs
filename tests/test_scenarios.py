@@ -1044,8 +1044,12 @@ def test_g3_label_catalogue(discogs: World) -> None:
 
 
 @recipe("I1", "works, costly")
-def test_i1_capped_runs_and_the_continuation(discogs: World) -> None:
-    first_run, continued = commands("I1")
+def test_i1_one_paced_run_or_capped_ones(discogs: World) -> None:
+    paced, first_run, continued = commands("I1")
+    run = discogs.run(paced)
+    assert len(run.sent) == 1 + pages(FLOOD_ROWS)
+    assert run.stdout.count("· Producer") == FLOOD_ROWS // 100
+    discogs.run(["cache", "clear"])
     run = discogs.run(first_run)
     assert len(run.sent) == 60
     assert "scan stopped at --max-requests 60" in run.stdout.splitlines()[0]
