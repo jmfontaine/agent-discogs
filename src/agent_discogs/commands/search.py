@@ -7,12 +7,17 @@ from typing import TYPE_CHECKING, Any
 
 import click
 from click.core import ParameterSource
-from discogs_sdk import Release, SearchResult
+from discogs_sdk import SearchResult
 from discogs_sdk.helpers import releases_added_since
 
 from agent_discogs.account import require_user
 from agent_discogs.client import get_client
-from agent_discogs.collection import mark_rows, mark_rows_with, ownership_of
+from agent_discogs.collection import (
+    is_unofficial,
+    mark_rows,
+    mark_rows_with,
+    ownership_of,
+)
 from agent_discogs.config import RELEASE_TYPES, UNOFFICIAL
 from agent_discogs.errors import fail
 from agent_discogs.formatting import format_added_releases, format_search_results
@@ -195,16 +200,6 @@ def _added_since_error(
     return None
 
 
-def _release_is_unofficial(release: Release) -> bool:
-    """Whether a looked-up release is tagged "Unofficial Release": Discogs
-    files the tag among a format's descriptions, the ones a search result
-    flattens into its `format` list."""
-    return any(
-        UNOFFICIAL in (f.descriptions or []) or f.text == UNOFFICIAL
-        for f in release.formats or []
-    )
-
-
 def _search_added_since(
     request: dict[str, Any],
     *,
@@ -241,7 +236,7 @@ def _search_added_since(
     releases = found.releases
     if keep is not None:
         unofficial = keep == "unofficial"
-        releases = [r for r in releases if _release_is_unofficial(r) == unofficial]
+        releases = [r for r in releases if is_unofficial(r) == unofficial]
     shown = releases if limit is None else releases[:limit]
 
     if json_output:

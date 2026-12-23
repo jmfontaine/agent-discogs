@@ -52,8 +52,9 @@ if TYPE_CHECKING:
     from agent_discogs.collection import (
         CollectionRead,
         Copies,
+        CopyGroup,
+        CopyGroups,
         Counts,
-        Duplicates,
         MasterCopies,
         Ownership,
     )
@@ -964,19 +965,32 @@ def format_collection_counts(
     return _text(lines)
 
 
-def _duplicate_row(
-    copies: list[Any], folders: dict[int, str], fields: dict[int, CustomField] | None
+def _copies_row(
+    copies: list[Any],
+    folders: dict[int, str],
+    fields: dict[int, CustomField] | None,
+    *,
+    group: CopyGroup | None = None,
 ) -> list[Part]:
-    """A `--duplicates` release: the `get collection` row of its first copy,
-    without the copy's folder, day added and rating, then how many copies
-    and the folders they are in, and the first copy's `--fields`."""
+    """A `--distinct` group or a `--duplicates` release: the `get collection`
+    row of its first copy, without the copy's folder, day added and rating,
+    then how many copies and the folders they are in, and the first copy's
+    `--fields`. `group` is the copies' group under `--distinct master`: the
+    row then names its master and counts its releases, or says `no master`."""
     record = copies[0]
     release = getattr(record, "basic_information", None)
     labels = getattr(release, "labels", None) or []
     first = labels[0] if labels else None
     names = folders_of(folders, copies)
     values = {} if fields is None else field_values(record, fields)
+    owned = _owned_mark(len(copies))
+    master_ref = None
     tail = []
+    if group is not None and group.kind == "master":
+        master_ref = Span(group.ref, "ref")
+        owned = Span(f"{owned.text}{_in_releases(group)}", "dim")
+    elif group is not None:
+        tail.append("· no master")
     if names:
         tail.append(f"· folder{'s' if len(names) > 1 else ''} {', '.join(names)}")
     tail += [f"· {name}: {value}" for name, value in values.items()]
@@ -987,21 +1001,76 @@ def _duplicate_row(
         label=getattr(first, "name", None),
         catno=getattr(first, "catalog_number", None),
         fmt=format_string(getattr(release, "formats", None)) or None,
-        owned=_owned_mark(len(copies)),
+        master_ref=master_ref,
+        owned=owned,
         tail=[" ".join(tail)] if tail else None,
     )
 
 
-# The last line of a `--duplicates` view whose read stopped short.
-_DUPLICATES_PARTIAL = (
+def _in_releases(group: CopyGroup) -> str:
+    """` in 2 releases`: how many releases a master's copies are of."""
+    n = len(group.releases)
+    return f" in {n} release{'' if n == 1 else 's'}"
+
+
+# The last line of a `--distinct` or `--duplicates` view whose read stopped
+# short.
+_COPIES_PARTIAL = (
     "Copies and groups may be missing: only part of the collection was read."
 )
+
+
+def format_collection_distinct(
+    username: str,
+    kind: str,
+    found: CopyGroups,
+    read: CollectionRead,
+    *,
+    folders: dict[int, str],
+    fields: dict[int, CustomField] | None,
+    filters: dict[str, str],
+) -> str:
+    """`get collection --distinct`: one row per release or master, in the
+    order of its first copy, whose row it is, with how many copies; by
+    master, a release with none is a row of its own that says so. A read
+    that stopped short ends in a note that copies and groups may be
+    missing."""
+    counted = [
+        f"{n:,} {group_kind}{'' if n == 1 else 's'}{note}"
+        for group_kind, note in (
+            ("master", ""),
+            ("release", " with no master" if kind == "master" else ""),
+        )
+        if (n := sum(group.kind == group_kind for group in found.groups))
+    ]
+    lead = " and ".join(counted) or ("none" if read.complete else "none found so far")
+    subject = " ".join(
+        p for p in (username, _format_filters(filters), f"by {kind}") if p
+    )
+    lines: list[Line] = [
+        [
+            _label("Distinct"),
+            f" {subject} ",
+            Span(_whole_read(found.records, read, f"{lead} in "), "dim"),
+        ],
+    ]
+    if found.groups:
+        lines.append("")
+    lines.extend(
+        _copies_row(
+            group.records, folders, fields, group=group if kind == "master" else None
+        )
+        for group in found.groups
+    )
+    if not read.complete:
+        lines += ["", _COPIES_PARTIAL]
+    return _text(lines)
 
 
 def format_collection_duplicates(
     username: str,
     kind: str,
-    found: Duplicates,
+    found: CopyGroups,
     read: CollectionRead,
     *,
     folders: dict[int, str],
@@ -1034,18 +1103,16 @@ def format_collection_duplicates(
         lines.append("")
     for group in groups:
         if kind == "release":
-            lines.append(_duplicate_row(group.records, folders, fields))
+            lines.append(_copies_row(group.records, folders, fields))
             continue
-        n = len(group.releases)
         lines.append(
             [
                 _ref("master", group.id),
-                f" {_copies(len(group.records))} in {n} release{'' if n == 1 else 's'}",
+                f" {_copies(len(group.records))}{_in_releases(group)}",
             ]
         )
         lines.extend(
-            ["  ", *_duplicate_row(release, folders, fields)]
-            for release in group.releases
+            ["  ", *_copies_row(release, folders, fields)] for release in group.releases
         )
     missing = found.without_master
     if missing:
@@ -1054,7 +1121,7 @@ def format_collection_duplicates(
         note = f"{_records(missing)} {verbs} not checked"
         lines += ["", f"{note} (--duplicates release looks at their copies)."]
     if not read.complete:
-        lines += ["", _DUPLICATES_PARTIAL]
+        lines += ["", _COPIES_PARTIAL]
     return _text(lines)
 
 

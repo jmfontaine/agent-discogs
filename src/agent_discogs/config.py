@@ -15,8 +15,9 @@ CACHE_TTL = 21600.0
 CACHE_TTL_LABEL = f"{CACHE_TTL / 3600:g}h"
 
 # The format description Discogs tags bootlegs, counterfeits and pirates with,
-# and the `--release-type` values of `search` and `get versions` that filter
-# on it. "Partially Unofficial" is another description: it counts as official.
+# and the `--release-type` values of `search`, `get versions` and `get
+# collection` that filter on it. "Partially Unofficial" is another
+# description: it counts as official.
 UNOFFICIAL = "Unofficial Release"
 RELEASE_TYPES = ("official", "unofficial", "all")
 
