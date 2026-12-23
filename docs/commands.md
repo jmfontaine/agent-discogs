@@ -244,7 +244,7 @@ An opening tag Discogs never closes ends with the field, and a closing tag with 
 
 ### credits and identifiers
 
-`credits` lists who did what on a release, grouped by role, each person with an artist ref. It includes credits Discogs files on individual tracks and sub-tracks: each person appears once per role with the tracks the credit covers, and no track list means the whole release.
+`credits` lists who did what on a release, grouped by role, each person with an artist ref. It includes credits Discogs files on individual tracks and sub-tracks: each person appears once per role with the tracks the credit covers, and no track list means all tracks or tracks Discogs does not specify.
 
 `identifiers` lists barcodes, matrix/runout etchings, and other codes: the data that tells two pressings with the same catalog number apart.
 
@@ -787,7 +787,7 @@ The hint says whether to retry, fix permissions, delete the file by hand, or set
 
 ## skills
 
-Print the bundled agent guide. The content ships in the package, so it always matches the installed version. It is split into four skills: `core`, which every task needs, and three that a task loads when it needs them:
+Print the bundled agent guide. The content ships in the package, so it always matches the installed version. It is split into five skills: `core`, which every task needs, and four that a task loads when it needs them:
 
 ```bash
 agent-discogs skills                     # list bundled skills with the installed version (same as skills list)
@@ -797,8 +797,11 @@ agent-discogs skills get core --full     # plus references: command reference, e
 agent-discogs skills get collection      # your collection, lists and ownership marks (--owned, get owned, get collection, get lists, get list)
 agent-discogs skills get marketplace     # price, get wantlist and --for-sale, get inventory
 agent-discogs skills get pressings       # telling pressings apart: versions, identifiers, unofficial releases
+agent-discogs skills get tracks          # track research: non-album and bonus tracks, appearances, other versions, remixes
 agent-discogs skills path [name]         # directory holding the bundled skill files
 ```
+
+The `tracks` skill is a guide to research across releases; the [`tracks` command](#tracks--price) prints the tracklist of a release.
 
 An agent loads `core` once, before its first command that reads Discogs, and each other skill when a task first needs it. A loaded guide stays valid until the installation changes, or until its text is no longer in the agent's context.
 

@@ -123,7 +123,7 @@ Any number of refs, run in sequence. Text blocks are blank-line separated; a fai
 ### Nouns
 
 - `artist` (`@a` or numeric ID) — artist profile, with Discogs' markup converted (linked entities as refs, see below); `Members:` and `Former:` each with `[@a...]` refs. `Former:` lists only members Discogs marks inactive; a member with no recorded status is listed under `Members:` (JSON `members`/`former` match). `URLs:` lists linked sites by domain, omitting empty entries.
-- `credits` (`@r` or numeric ID) — who did what, grouped by role (Producer, Engineer, Mastered By, ...), each person with an `[@a...]` ref and the tracks they worked on. Credits filed on individual tracks and sub-tracks are included: each person appears once per role with every track the credit covers; no track list means the whole release. `--json --full` gives the release's complete `credits` plus `track_credits` (`position`, `title`, and the complete `extra_artists` for each credited track).
+- `credits` (`@r` or numeric ID) — who did what, grouped by role (Producer, Engineer, Mastered By, ...), each person with an `[@a...]` ref and the tracks they worked on. Credits filed on individual tracks and sub-tracks are included: each person appears once per role with every track the credit covers; no track list means all tracks, or unknown ones. `--json --full` gives the release's complete `credits` plus `track_credits` (`position`, `title`, and the complete `extra_artists` for each credited track).
 - `identifiers`, alias `ids` (`@r` or numeric ID) — barcodes, matrix/runout etchings, label codes, rights societies. This is what distinguishes pressings that share a catalog number.
 - `label` (`@l` or numeric ID) — label profile, with Discogs' markup converted (linked entities as refs, see below); `Parent:` and `Sub-labels:` with `[@l...]` refs. `URLs:` lists linked sites by domain, omitting empty entries.
 - `master` (`@m` or numeric ID) — master release details.
@@ -275,11 +275,12 @@ Print the agent guide bundled with the installed package, so it always matches t
 agent-discogs skills                     # list bundled skills, tagged with the installed version (same as `skills list`)
 agent-discogs skills list --json         # [{"name":...,"description":...,"version":...}], one object per skill, never colored
 agent-discogs skills get marketplace     # one skill's SKILL.md; --full appends its references/*.md
+agent-discogs skills get tracks          # the track research guide; `tracks @r...` prints a tracklist
 agent-discogs skills path                # directory holding the bundled skills
 agent-discogs skills path core           # directory of one skill
 ```
 
-An unknown skill name prints `✗ Unknown skill '<name>'. Available: collection, core, marketplace, pressings` on stderr and exits 1.
+An unknown skill name prints `✗ Unknown skill '<name>'. Available: collection, core, marketplace, pressings, tracks` on stderr and exits 1.
 
 ## Aliases
 

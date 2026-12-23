@@ -21,11 +21,16 @@ _SKILLS_DIR = (
 # Bytes each level may print. `skills get core` is loaded in every session, so
 # a later addition must not quietly regrow it: put detail in references/ or in
 # the skill the task needs.
-_BRIEF_LIMIT = {"core": 24_000}
+_BRIEF_LIMIT = {"core": 24_000, "tracks": 14_000}
 _BRIEF_LIMIT_DEFAULT = 20_000
 # The collection and marketplace skills hold the most Tasks entries, which
 # --full prints too.
-_FULL_LIMIT = {"core": 87_000, "collection": 50_000, "marketplace": 45_000}
+_FULL_LIMIT = {
+    "core": 87_000,
+    "collection": 50_000,
+    "marketplace": 45_000,
+    "tracks": 26_000,
+}
 _FULL_LIMIT_DEFAULT = 40_000
 # The top-level help is the first thing an agent reads: a short index, with
 # the detail in each command's --help, the docs and the skills.

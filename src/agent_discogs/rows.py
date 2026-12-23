@@ -177,7 +177,7 @@ def iter_tracks(tracklist: list[Any] | None) -> Iterator[Any]:
 
 @dataclass
 class Credit:
-    """One person under one role; empty `tracks` means the whole release."""
+    """One person under one role; empty `tracks` means all or unspecified."""
 
     id: int | None
     name: str | None

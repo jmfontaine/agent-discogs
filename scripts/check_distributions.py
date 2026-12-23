@@ -40,6 +40,8 @@ WHEEL_REQUIRED = (
     "agent_discogs/skills/pressings/SKILL.md",
     "agent_discogs/skills/pressings/references/discogs-domain.md",
     "agent_discogs/skills/pressings/references/pressings-guide.md",
+    "agent_discogs/skills/tracks/SKILL.md",
+    "agent_discogs/skills/tracks/references/track-research.md",
 )
 # Project-only trees: useful in the repository and in the sdist, wrong in the
 # importable distribution. `skills` is the repo-root discovery stub, not the

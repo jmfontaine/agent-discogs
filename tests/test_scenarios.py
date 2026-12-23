@@ -39,7 +39,8 @@ SKILL_OF = {
         "marketplace",
     ),
     **dict.fromkeys(("E3", "E5", "H2"), "marketplace"),
-    **dict.fromkeys(("F3", "F4", "G1", "G2", "G3", "H1", "I1", "I2", "I3"), "core"),
+    **dict.fromkeys(("F3", "F4", "G1", "G3", "H1", "I1", "I2", "I3"), "core"),
+    **dict.fromkeys(("G2", "G5", "G6", "G7", "G8", "G9", "G10", "G11"), "tracks"),
 }
 # The tasks nothing can do today; every other task has a recipe test below.
 NOT_POSSIBLE = ("B10", "C7", "D3", "E3", "F4", "H1", "H2")
@@ -121,6 +122,7 @@ COLLECTION = 150  # copies in the "All" folder: 2 pages of 100
 WANTS = 120  # wants: 2 pages
 LABEL_ROWS = 130  # rows of Nothing Records' catalogue: 2 pages
 FLOOD_ROWS = 6_500  # rows of Flood's discography: 65 pages, 65 as Producer
+NIN_ROWS = 130  # rows of Nine Inch Nails' discography: 2 pages
 LISTINGS = 120  # listings of any seller's inventory: 2 pages
 
 TDS = "The Downward Spiral"
@@ -307,6 +309,11 @@ def _want(n: int) -> dict[str, Any]:
     return {"id": release_id, "basic_information": info}
 
 
+def _title(i: int) -> str:
+    """Track `i` of The Downward Spiral, which ends with `Hurt`."""
+    return "Hurt" if i == 14 else f"Track {i}"
+
+
 def _release(release_id: int) -> dict[str, Any]:
     """`/releases/{id}`: a pressing of The Downward Spiral in full, any other
     release bare."""
@@ -331,7 +338,7 @@ def _release(release_id: int) -> dict[str, Any]:
             {"id": 31, "name": "Tom Baker (2)", "role": "Mastered By"},
         ],
         "tracklist": [
-            {"position": str(i), "title": f"Track {i}", "duration": "4:39"}
+            {"position": str(i), "title": _title(i), "duration": "4:39"}
             for i in range(1, 15)
         ],
         "community": {"have": 7618, "want": 1355},
@@ -349,6 +356,8 @@ def _release(release_id: int) -> dict[str, Any]:
 
 
 def _search(params: dict[str, str]) -> dict[str, Any]:
+    if {"track", "credit", "format"} & params.keys():
+        return _track_search(params)
     if params.get("type") == "master":
         rows = [{"id": 3719, "type": "master", "title": f"Nine Inch Nails - {TDS}"}]
         return _page(rows, params, "results")
@@ -423,6 +432,262 @@ def _catalogue(release_id: int) -> dict[str, Any]:
     }
 
 
+# The releases the tracks recipes read, whose tracklists and credits differ
+# where the recipes look: a bonus track on one edition, a part of a suite,
+# artists with similar names, and remixes by and of Nine Inch Nails.
+def _track(position: str, title: str, duration: str = "", **more: Any) -> Any:
+    kind = {"position": position, "title": title, "duration": duration}
+    return {"type_": "track", **kind, **more}
+
+
+def _by(artist_id: int, name: str, role: str = "", tracks: str = "") -> dict[str, Any]:
+    return {"id": artist_id, "name": name, "role": role, "tracks": tracks}
+
+
+def _album(start: int, end: int, shift: int = 0, disc: str = "") -> list[Any]:
+    """Tracks `start` to `end` of 847868, `shift` positions later."""
+    return [
+        _track(f"{disc}{i + shift}", _title(i), "4:39") for i in range(start, end + 1)
+    ]
+
+
+def _tracks_release(
+    release_id: int, master_id: int, title: str, artist: Any, fmt: str, **more: Any
+) -> dict[str, Any]:
+    return {
+        "id": release_id,
+        "master_id": master_id,
+        "title": title,
+        "year": 1994,
+        "country": "US",
+        "artists": [artist],
+        "formats": [{"name": "CD", "qty": "1", "descriptions": [fmt]}],
+        **more,
+    }
+
+
+TRACK_RELEASES = {
+    release["id"]: release
+    for release in (
+        _tracks_release(
+            4672193,
+            3719,
+            TDS,
+            NIN,
+            "Album",
+            country="Japan",
+            tracklist=[
+                *_album(1, 9),
+                _track("10", "Dead Souls [Bonus Track]", "4:50"),
+                *_album(10, 14, shift=1),
+            ],
+        ),
+        _tracks_release(
+            865067,
+            3719,
+            TDS,
+            NIN,
+            "Album",
+            country="Europe",
+            year=2005,
+            tracklist=[
+                *_album(1, 13, disc="1-"),
+                _track("1-14", "Hurt", "6:13"),
+                {**_track("", "Remixes And B-Sides"), "type_": "heading"},
+                _track("2-5", "Dead Souls", "4:53"),
+                _track("2-6", "Hurt (Quiet)", "5:08"),
+                _track("2-9", "Memorabilia", "7:22"),
+            ],
+        ),
+        _tracks_release(
+            4403,
+            52597,
+            "Closer To God",
+            NIN,
+            "Maxi-Single",
+            tracklist=[
+                _track("1", "Closer To God", "5:05"),
+                _track(
+                    "2",
+                    "Closer (Precursor)",
+                    "7:16",
+                    extraartists=[
+                        _by(660, "Coil", "Remix"),
+                        _by(62067, "Danny Hyde", "Remix"),
+                    ],
+                ),
+                _track(
+                    "5",
+                    "Memorabilia",
+                    extraartists=[_by(661, "Coil (2)", "Performer")],
+                ),
+                _track("9", "Closer", "6:26"),
+            ],
+            extraartists=[
+                _by(27457, "Trent Reznor", "Remix", "1"),
+                _by(20661, "Flood", "Performer", "9"),
+            ],
+            notes="Exact credit roles are unspecified.",
+        ),
+        _tracks_release(
+            805767,
+            3755,
+            "Further Down The Spiral",
+            NIN,
+            "Album",
+            tracklist=[
+                _track("5", "Hurt (Quiet)", "5:08"),
+                {
+                    **_track("", "The Beauty Of Being Numb", "5:06"),
+                    "type_": "index",
+                    "sub_tracks": [
+                        _track("10a", "Section A", "1:41"),
+                        _track("10b", "Section B", "3:25"),
+                    ],
+                },
+            ],
+        ),
+        _tracks_release(
+            97226,
+            53966,
+            "I'm Afraid Of Americans",
+            _by(10263, "David Bowie"),
+            "Maxi-Single",
+            tracklist=[
+                _track(str(i), f"I'm Afraid Of Americans (V{i})") for i in range(1, 7)
+            ],
+            extraartists=[
+                _by(3857, "Nine Inch Nails", "Remix [Reproduced By]", "1 to 4, 6"),
+                _by(417, "Photek", "Remix", "5"),
+            ],
+        ),
+        _tracks_release(
+            801435,
+            61278,
+            "The Crow",
+            _by(194, "Various"),
+            "Album",
+            tracklist=[
+                _track("1", "Burn", "6:39", artists=[_by(28972, "The Cure")]),
+                _track("4", "Dead Souls", "4:52", artists=[NIN]),
+            ],
+        ),
+        _tracks_release(
+            1156598,
+            498,
+            "Lizard",
+            _by(70828, "King Crimson"),
+            "Album",
+            tracklist=[
+                _track(
+                    "A1",
+                    "Cirkus",
+                    "6:28",
+                    extraartists=[_by(5084, "Jon Anderson (2)", "Technician")],
+                ),
+                {
+                    **_track("", "Lizard", "22:24"),
+                    "type_": "index",
+                    "sub_tracks": [
+                        _track(
+                            "Ba",
+                            "Prince Rupert Awakes",
+                            "4:34",
+                            extraartists=[_by(5083, "Jon Anderson", "Vocals")],
+                        ),
+                        _track("Bc1", "Dawn Song"),
+                    ],
+                },
+            ],
+            extraartists=[_by(253141, "Gordon Haskell", "Vocals")],
+        ),
+    )
+}
+# The masters of those releases but 3719, by id: the first release is the main.
+TRACK_MASTERS = {
+    release["master_id"]: release
+    for release in reversed(TRACK_RELEASES.values())
+    if release["master_id"] != 3719
+}
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.casefold()))
+
+
+def _all_tracks(tracklist: list[Any]) -> list[Any]:
+    """The tracks of `tracklist`, parts of a suite included."""
+    return [t for top in tracklist for t in (top, *top.get("sub_tracks", []))]
+
+
+def _found(release: dict[str, Any], params: dict[str, str]) -> bool:
+    """Whether a search returns `release`, as Discogs was seen to match: words
+    of one track title for `track`, the release's own artists for `artist`,
+    and for `credit` its credits and its tracks' artists and credits."""
+    tracks = _all_tracks(release["tracklist"])
+    credited = release.get("extraartists", []) + [
+        artist
+        for track in tracks
+        for artist in track.get("artists", []) + track.get("extraartists", [])
+    ]
+    fields = {
+        "artist": [a["name"] for a in release["artists"]],
+        "credit": [c["name"] for c in credited],
+        "format": release["formats"][0]["descriptions"],
+        "release_title": [release["title"]],
+        "track": [t["title"] for t in tracks],
+    }
+    return all(
+        any(_words(params[name]) <= _words(value) for value in values)
+        for name, values in fields.items()
+        if name in params
+    )
+
+
+def _track_search(params: dict[str, str]) -> dict[str, Any]:
+    rows = {}
+    for release in (_release(847868), *TRACK_RELEASES.values()):
+        if not _found(release, params):
+            continue
+        kind = params["type"]
+        row_id = release["id" if kind == "release" else "master_id"]
+        rows[row_id] = {
+            "id": row_id,
+            "type": kind,
+            "title": f"{release['artists'][0]['name']} - {release['title']}",
+            "country": release["country"],
+            "format": ["CD", *release["formats"][0]["descriptions"]],
+            "master_id": release["master_id"],
+        }
+    return _page(list(rows.values()), params, "results")
+
+
+def _edition(release: dict[str, Any]) -> dict[str, Any]:
+    """The versions row of a release of `TRACK_RELEASES`."""
+    return {
+        "id": release["id"],
+        "title": release["title"],
+        "released": str(release["year"]),
+        "country": release["country"],
+        "format": ", ".join(release["formats"][0]["descriptions"]),
+    }
+
+
+def _nin_row(i: int) -> dict[str, Any]:
+    """Row `i` of Nine Inch Nails' discography: a remix, an appearance on a
+    track, an appearance, else a release of their own."""
+    named = {
+        20: (53966, "Remix"),
+        40: (52597, "Main"),
+        60: (61278, "TrackAppearance"),
+        110: (9110, "Appearance"),
+    }
+    row_id, role = named.get(i, (9200 + i, "Main"))
+    title = TRACK_MASTERS[row_id]["title"] if row_id in TRACK_MASTERS else f"Work {i}"
+    kind = "master" if row_id in TRACK_MASTERS else "release"
+    return {"id": row_id, "type": kind, "title": title, "role": role}
+
+
 _ME = "/users/me"
 _FOLDER = re.compile(rf"{_ME}/collection/folders/(\d+)/releases")
 _CATALOGUE = [847868, 352665, *range(3002, 3000 + LABEL_ROWS)]
@@ -456,7 +721,8 @@ def _account(path: str, params: dict[str, str]) -> object:
 
 def world(path: str, params: dict[str, str]) -> object:
     """Discogs as `me` sees it: their account, The Downward Spiral's master
-    3719 and its pressings, Flood's discography, Nothing Records' catalogue,
+    3719 and its pressings, the discographies of Flood and Nine Inch Nails,
+    the masters and releases of `TRACK_RELEASES`, Nothing Records' catalogue,
     and any seller's inventory, theirs included."""
     if path.endswith("/inventory"):
         return _page([_listing(n) for n in range(LISTINGS)], params, "listings")
@@ -465,9 +731,26 @@ def world(path: str, params: dict[str, str]) -> object:
     if path == "/database/search":
         return _search(params)
     if path == "/masters/3719":
-        return {"id": 3719, "title": TDS, "year": 1994, "artists": [NIN]}
+        return {
+            "id": 3719,
+            "title": TDS,
+            "year": 1994,
+            "artists": [NIN],
+            "main_release": 847868,
+            "tracklist": _release(847868)["tracklist"],
+        }
     if path == "/masters/3719/versions":
         rows = [_version(i) for i in VERSIONS]
+        if {"country", "released"} & params.keys():
+            rows += [
+                _edition(r) for r in TRACK_RELEASES.values() if r["master_id"] == 3719
+            ]
+            rows = [
+                r
+                for r in rows
+                if params.get("country", r["country"]) == r["country"]
+                and params.get("released", r["released"]) == r["released"]
+            ]
         if "format" in params:
             rows = [r for r in rows if params["format"] in r["format"].split(", ")]
         return _page(rows, params, "versions")
@@ -475,14 +758,23 @@ def world(path: str, params: dict[str, str]) -> object:
         return {"id": 20661, "name": "Flood"}
     if path == "/artists/20661/releases":
         return _page([_flood(i) for i in range(FLOOD_ROWS)], params, "releases")
+    if path == "/artists/3857":
+        return {"id": 3857, "name": "Nine Inch Nails"}
+    if path == "/artists/3857/releases":
+        return _page([_nin_row(i) for i in range(NIN_ROWS)], params, "releases")
     if path == "/labels/647":
         return {"id": 647, "name": "Nothing Records"}
     if path == "/labels/647/releases":
         return _page([_catalogue(i) for i in _CATALOGUE], params, "releases")
+    if master := re.fullmatch(r"/masters/(\d+)(/versions)?", path):
+        main = TRACK_MASTERS[int(master[1])]
+        if master[2]:
+            return _page([_edition(main)], params, "versions")
+        return {**main, "id": int(master[1]), "main_release": main["id"]}
     kind, _, number = path.rpartition("/")
     release_id = int(number)
     if kind == "/releases":
-        return _release(release_id)
+        return TRACK_RELEASES.get(release_id) or _release(release_id)
     if kind == "/marketplace/stats":
         currency = params.get("curr_abbr", "EUR")
         price = {"value": lowest(release_id), "currency": currency}
@@ -759,7 +1051,7 @@ def test_f1_track_counts_then_durations(discogs: World) -> None:
     assert run.stdout.count("Tracks: 14 (65:06)") == 2
     run = discogs.run(tracks)
     assert run.sent == []
-    assert "14. Track 14 (4:39)" in run.stdout
+    assert "14. Hurt (4:39)" in run.stdout
 
 
 @recipe("F2", "works")
@@ -1117,17 +1409,10 @@ def test_g1_produced_and_engineered(discogs: World) -> None:
     run = discogs.run(search)
     assert len(run.sent) == 1
     assert run.sent[0][1]["credit"] == "Flood"
+    assert "@r847868" in run.refs()
     run = discogs.run(roles)
     assert len(run.sent) == 1
     assert "Producer: Flood [@a20661]" in run.stdout
-
-
-@recipe("G2", "works")
-def test_g2_releases_with_a_track(discogs: World) -> None:
-    (search,) = commands("G2")
-    run = discogs.run(search)
-    assert len(run.sent) == 1
-    assert run.sent[0][1]["track"] == "Hurt"
 
 
 @recipe("G3", "works")
@@ -1211,6 +1496,169 @@ def test_i3_fresh_reuses_no_lookup(discogs: World) -> None:
     assert len(discogs.run(details).sent) == 2
     discogs.run(scan)
     assert len(discogs.run(["--fresh", *details]).sent) == 2
+
+
+# tracks:
+
+
+@recipe("G2", "works")
+def test_g2_releases_with_a_track(discogs: World) -> None:
+    (search,) = commands("G2")
+    run = discogs.run(search)
+    assert len(run.sent) == 1
+    assert run.sent[0][1]["track"] == "Hurt"
+    # `Hurt` on three editions of the album, then `Hurt (Quiet)`.
+    assert run.refs() == ["@r847868", "@r4672193", "@r865067", "@r805767"]
+
+
+@recipe("G5", "works, costly")
+def test_g5_b_side_on_one_edition_of_the_album(discogs: World) -> None:
+    albums, singles, single, on_albums, album, deluxe = commands("G5")
+    run = discogs.run(albums)
+    assert len(run.sent) == 1
+    assert [line.split()[0] for line in run.stdout.splitlines()[2:4]] == [
+        "@m3719",
+        "@m3755",
+    ]
+    run = discogs.run(singles)
+    assert len(run.sent) == 1
+    assert run.row("@m52597")
+    run = discogs.run(single)
+    assert len(run.sent) == 1
+    assert "Main release: @r4403" in run.stdout
+    assert "\n  5. Memorabilia\n" in run.stdout  # untimed: no duration printed
+    run = discogs.run(on_albums)
+    assert len(run.sent) == 1
+    assert run.refs() == ["@r865067"]
+    run = discogs.run(album)
+    assert len(run.sent) == 1
+    assert "Main release: @r847868" in run.stdout
+    assert "Memorabilia" not in run.stdout
+    run = discogs.run(deluxe)
+    assert len(run.sent) == 1
+    assert "  2-9. Memorabilia (7:22)" in run.stdout
+
+
+@recipe("G6", "works, costly")
+def test_g6_bonus_track_of_an_edition(discogs: World) -> None:
+    master, versions, tracks, editions = commands("G6")
+    main = discogs.run(master)
+    assert len(main.sent) == 1
+    assert "Main release: @r847868" in main.stdout
+    run = discogs.run(versions)
+    assert paths(run.sent) == ["/masters/3719/versions"]  # the title is cached
+    assert run.refs() == ["@r4672193"]
+    assert "1994 Japan" in run.row("@r4672193")
+    run = discogs.run(tracks)
+    assert len(run.sent) == 1
+    baseline, edition = (
+        dict(re.findall(r"^  (\S+)\. (.*) \(\d+:\d+\)$", text, re.MULTILINE))
+        for text in (main.stdout, run.stdout)
+    )
+    # By title one track is new; by position every later one looks changed.
+    assert set(edition.values()) - set(baseline.values()) == {
+        "Dead Souls [Bonus Track]"
+    }
+    assert edition["10"] == "Dead Souls [Bonus Track]"
+    assert edition["11"] == baseline["10"]
+    run = discogs.run(editions)
+    assert len(run.sent) == 1
+    assert run.refs() == ["@r4672193", "@r865067"]
+
+
+@recipe("G7", "works, costly")
+def test_g7_track_on_a_compilation(discogs: World) -> None:
+    search, discography, tracks = commands("G7")
+    run = discogs.run(search)
+    assert len(run.sent) == 1
+    assert run.refs() == ["@r801435"]
+    run = discogs.run(discography)
+    assert len(run.sent) == 1 + pages(NIN_ROWS)
+    assert run.row("@m61278").endswith("· TrackAppearance")
+    assert run.row("@r9110").endswith("· Appearance")
+    assert "@m53966" not in run.stdout
+    run = discogs.run(tracks)
+    assert len(run.sent) == 1
+    assert "  4. Nine Inch Nails [@a3857] - Dead Souls (4:52)" in run.stdout
+
+
+@recipe("G8", "works, costly")
+def test_g8_guest_on_a_part_of_a_suite(discogs: World) -> None:
+    search, roles, tracks = commands("G8")
+    run = discogs.run(search)
+    assert len(run.sent) == 1
+    assert run.refs() == ["@r1156598"]
+    run = discogs.run(roles)
+    assert len(run.sent) == 1
+    lines = run.stdout.splitlines()
+    assert "Vocals: Gordon Haskell [@a253141], Jon Anderson [@a5083] (Ba)" in lines
+    assert "Technician: Jon Anderson (2) [@a5084] (A1)" in lines  # someone else
+    run = discogs.run(tracks)
+    assert run.sent == []
+    assert "  Lizard (22:24)\n    Ba. Prince Rupert Awakes (4:34)\n" in run.stdout
+
+
+@recipe("G9", "works, costly")
+def test_g9_versions_from_master_to_releases(discogs: World) -> None:
+    search, masters, versions, tracks = commands("G9")
+    run = discogs.run(search)
+    assert len(run.sent) == 1
+    assert run.row("@m3719")
+    assert run.row("@m3755")
+    run = discogs.run(masters)
+    assert len(run.sent) == 2  # 1 per master
+    first, second = run.stdout.split("@m3755 [master]")
+    assert "Main release: @r847868" in first
+    assert "  14. Hurt (4:39)" in first
+    assert "Main release: @r805767" in second
+    assert "  5. Hurt (Quiet) (5:08)" in second
+    run = discogs.run(versions)
+    assert paths(run.sent) == ["/masters/3719/versions"]  # the title is cached
+    assert run.refs() == ["@r865067"]
+    run = discogs.run(tracks)
+    assert len(run.sent) == 1
+    assert "  1-14. Hurt (6:13)" in run.stdout
+    assert "  2-6. Hurt (Quiet) (5:08)" in run.stdout
+
+
+@recipe("G10", "works, costly")
+def test_g10_remixes_by_the_artist(discogs: World) -> None:
+    discography, versions, roles, tracks = commands("G10")
+    run = discogs.run(discography)
+    assert len(run.sent) == 1 + pages(NIN_ROWS)
+    assert run.row("@m53966").endswith("· Remix")
+    assert "@m52597" not in run.stdout  # remixes of the artist: G11
+    run = discogs.run(versions)
+    assert len(run.sent) == 2
+    assert run.refs() == ["@r97226"]
+    run = discogs.run(roles)
+    assert len(run.sent) == 1
+    lines = run.stdout.splitlines()
+    assert "Remix [Reproduced By]: Nine Inch Nails [@a3857] (1 to 4, 6)" in lines
+    assert "Remix: Photek [@a417] (5)" in lines
+    run = discogs.run(tracks)
+    assert run.sent == []
+    assert "by David Bowie [@a10263]" in run.stdout.splitlines()[0]
+    assert "  6. I'm Afraid Of Americans (V6)" in run.stdout
+
+
+@recipe("G11", "works, costly")
+def test_g11_remixes_of_the_artist(discogs: World) -> None:
+    search, release = commands("G11")
+    run = discogs.run(search)
+    assert len(run.sent) == 1
+    assert run.refs() == ["@r4403"]
+    run = discogs.run(release)
+    assert len(run.sent) == 1
+    lines = run.stdout.splitlines()
+    assert "by Nine Inch Nails [@a3857]" in lines[0]
+    assert "Notes: Exact credit roles are unspecified." in lines
+    assert "  2. Closer (Precursor) (7:16)" in lines
+    assert (
+        "Remix: Trent Reznor [@a27457] (1), Coil [@a660] (2), "
+        "Danny Hyde [@a62067] (2)" in lines
+    )
+    assert "Performer: Flood [@a20661] (9), Coil (2) [@a661] (5)" in lines
 
 
 def _error_codes(node: object) -> set[str]:

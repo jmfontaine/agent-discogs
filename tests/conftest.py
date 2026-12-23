@@ -76,7 +76,7 @@ ISOLATED_ENV = (
 )
 
 # The skills bundled under src/agent_discogs/skills, in the order `skills` lists them.
-SKILLS = ("collection", "core", "marketplace", "pressings")
+SKILLS = ("collection", "core", "marketplace", "pressings", "tracks")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 # The docs a user or an agent reads, whose refs test_doc_examples checks and

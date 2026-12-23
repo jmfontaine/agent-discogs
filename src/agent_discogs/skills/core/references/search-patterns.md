@@ -49,6 +49,8 @@ agent-discogs search release --title "Kind of Blue"   # not artists or labels of
 agent-discogs search artist --anv "Trane"   # artists credited under that name variation
 ```
 
+A question about a track across releases: `agent-discogs skills get tracks`.
+
 `--credit` is broad: quoting the name does not make it a phrase match and a role word (`"Rudy Van Gelder Engineer"`) returns nothing, so narrow it with `--artist`, `--genre`, `--format` or `--year`. `get releases @a... --role Engineer` can match nothing (discography rows carry few roles); `get credits @r...` shows who did what on one release. Discogs answers a filter it cannot match with an empty page, so `--credit` or `--track` on `search artist|label` and `--anv` on `search release|master|label` fail with `invalid_argument` before any request.
 
 ## Page Size and Completion
