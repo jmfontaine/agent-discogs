@@ -65,7 +65,8 @@ A suite prints as an index line with its parts indented under it. From `tracks @
 
 `get credits @r...` prints a line per role. From `@r1156598`: `Vocals: Gordon Haskell [@a...], Jon Anderson [@a...] (Ba)`.
 
-- **Positions after a name** limit the credit to those tracks: `(Ba)`, or a range as Discogs writes it, `(1 to 4, 6)`. Expand the range on that release's own tracklist: tracks 1, 2, 3, 4 and 6.
+- **A number before the ref is part of the name, the parentheses after the ref are positions.** `Coil [@a...] (2)` is Coil on track 2; `Coil (2) [@a...] (5)` is another artist, named `Coil (2)`, on track 5. With no ref, `Coil (2)` can be either: `get credits @r... --json` keeps `name` and `tracks` apart.
+- **Positions** limit the credit to those tracks: `(Ba)`, or a range as Discogs writes it, `(1 to 4, 6)`. Expand the range on that release's own tracklist: tracks 1, 2, 3, 4 and 6.
 - **No positions**: the credit covers all tracks, or contributors did not know which ones: Discogs leaves the field empty in both cases. It is evidence about the release. Look for a track in the notes before you put the name on one.
 - **Credits on parts are included**, with the position of the part.
 - **Brackets qualify the role**: `Remix [Reproduced By]` is a `Remix` credit, and one role can print as several lines. Read every line that starts with the role.
