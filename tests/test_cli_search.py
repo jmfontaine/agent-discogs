@@ -883,6 +883,24 @@ class TestAddedSince:
         assert result.exit_code == 0, result.output
         assert [int(i) for i in re.findall(r"@r(\d+)", result.stdout)] == [2, 5]
 
+    def test_an_empty_window_says_whether_it_was_finished(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No release of the window is unofficial, so both runs show no row."""
+        self._api(monkeypatch)
+        argv = [*_ADDED, "--format", "CD", "--release-type", "unofficial", "--json"]
+        capped, sent = self._run(*argv, "--max-requests", "3")
+        assert capped.exit_code == 0, capped.output
+        assert len(sent) == 3
+        empty = {"total": 0, "results": []}
+        assert json.loads(capped.stdout) == {"complete": False, **empty}
+
+        finished, sent = self._run(*argv)
+        assert finished.exit_code == 0, finished.output
+        assert len(sent) == 7  # the lookups the capped run did not reach
+        assert json.loads(finished.stdout) == {"complete": True, **empty}
+        assert self._run(*argv)[1] == []  # another run learns nothing
+
     def test_unofficial_is_filtered_by_discogs(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

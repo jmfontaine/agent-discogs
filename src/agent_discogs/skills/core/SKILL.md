@@ -57,7 +57,7 @@ other command.
 
 `--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists` and `get wantlist` read your own Discogs collection, lists and wantlist, so they need a user: `token` or `oauth` in `status`. With `consumer` (an app key names no user) or `none` they fail with `auth_required` before any request. `get list <id>` needs no user for a public list, and `get inventory <seller>` alone needs none either (Discogs shows anyone a seller's For Sale listings).
 
-Check status: `agent-discogs status`. Its `Auth:` line names the credentials requests carry: `token` or `oauth` (authenticated; `token (authenticated, stored in the macOS Keychain)` when it came from `auth login`), `consumer` (a `DISCOGS_CONSUMER_KEY`/`DISCOGS_CONSUMER_SECRET` app key: 60 req/min, but not a user, so no price suggestions), or `none` (no credentials: Discogs rejects every request). `DISCOGS_TOKEN` wins when several are set. It sends no request.
+`agent-discogs status` sends no request and names the credentials in use: `token` or `oauth` (a user), `consumer` (an app key: 60 req/min, but no user, so no price suggestions) or `none`. [Which one wins](references/commands.md#status) when several are set.
 
 ## Core Workflow
 
@@ -105,16 +105,14 @@ Color is off when stdout is a pipe, and a `--json` command is never colored. If 
 | Get release notes / credits / identifiers together | `get release @r... --verbose` |
 | Who produced / engineered / played on this? | `get credits @r...` → follow a `[@a...]` into `get releases @a...` |
 | What did this engineer work on? | `search release --credit "<name>" --artist "<artist>"`, not `get releases @a... --role` |
-| Get artist/label refs from a release | `get release @r...` — `[@a...]` and `[@l...]` are always inline |
 | VA compilation tracks | `get release @r...` — per-track artists shown automatically |
 | New entry or an old one? | `get release @r...` — `Added:` is when it joined Discogs (no extra request; add `-c` to several refs to compare) |
 | Original year of the work | `get release @r... --master-year` (+1 request) |
 | Link to the Discogs page for a person | `get release @r... --json` (or `master`/`artist`/`label`, or a `search --json` row) — `url` holds the absolute web address; text output omits it |
-| Machine-readable output | Add `--json` to `search`, `get`, `tracks`, `price`, `cache clear`, or `skills list`; many refs: `--jsonl`, a line per ref as it ends |
 
 ## Machine-Readable Output
 
-`search`, `get`, `tracks`, and `price` support `--json`, and so do `cache clear` (`{"cleared":true}`, or the error envelope) and `skills list` (`[{"name","description","version"}]`); `status` and the rest of `skills` are text-only. The JSON is a compact projection of what the text view shows, with refs as strings you can pass straight back, and each release, master, artist, label, and search result carries `url`, its Discogs web page. Empty fields are omitted: test for the key, not for null. Shapes, `--full` and escaping: [references/json-output.md](references/json-output.md).
+`search`, `get`, `tracks`, and `price` support `--json`, and so do `cache clear` (`{"cleared":true}`, or the error envelope) and `skills list` (`[{"name","description","version"}]`); `status` and the rest of `skills` are text-only. The JSON is a compact projection of what the text view shows, with refs as strings you can pass straight back, and each release, master, artist, label, and search result carries `url`, its Discogs web page. Empty fields are omitted: test for the key, not for null. For many refs, `--jsonl` prints a line per ref as it ends. Shapes, `--full` and escaping: [references/json-output.md](references/json-output.md).
 
 ```bash
 agent-discogs search release "The Downward Spiral" --year 1994 --country US --json
@@ -144,7 +142,7 @@ The Discogs API has no endpoint or field for the first seven, and agent-discogs 
 
 - **Don't search without a type filter** when you know the entity type.
 - **Don't fetch a full release for one fact.** `tracks @r...` gives the tracklist, `get stats @r...` the count for sale, lowest price, have/want and rating, `price @r...` the price per condition.
-- **Don't paginate through all results.** Narrow with filters first.
+- **Don't page through a whole list to find one row, or 5 rows at a time when you need them all.** Narrow with filters first. For every row of a list Discogs pages, pass `--limit 100`: 32 matches take 7 requests at the default 5, 1 at 100. It saves none on a client-side scan, and a page of `get versions --market` costs 1 more per row: [Page Size and Completion](references/search-patterns.md#page-size-and-completion).
 - **Don't compute page numbers.** Paste the `Next page:` / `Continue scan:` command printed under a list, unchanged: it repeats the cache flag, `--max-requests`, `--owned`/`--wanted` and the listing's own flags (the full list: [Global Flags](references/commands.md#global-flags)), and puts a search's type and query (or an inventory username starting with `-`) after `--`. Filtered lists ([client-side scans](references/commands.md#client-side-scans)) continue with an `--after` cursor; `--page` is rejected there and the error says what to use. Exception: if a value you passed holds a control, bidi or invisible character (a tab, a line break), the footer is a note naming the `--page N` or `--after CURSOR` to add to the command you ran, before any `--`.
 - **Don't run an uncapped scan, `--added-since`, `--owned`/`--wanted` on a search, `--owned` on inventory, `get wantlist --for-sale`, `get versions --market` or a `get inventory` filter under a tool-call time limit.** A sparse filter scans until it fills `--limit` or the list ends, `--added-since` looks up every release in its window, and the others read the user's collection or wantlist, every want's or row's Marketplace stats or a seller's listings (their skills give the costs); any can take many requests, and past the per-minute budget a 429 ends the command. Pass `--max-requests N` to cap the command's HTTP sends (header lookups included, cache hits free); a capped scan ends in `Continue scan:`, a capped `--added-since` in its incomplete note. Accepted only with these (a listing scan: one ref).
 - **Don't guess IDs.** Always search first to find the right entity.
@@ -155,7 +153,7 @@ The Discogs API has no endpoint or field for the first seven, and agent-discogs 
 
 Each error's message and hint say what happened and what to do; details per error: [references/errors.md](references/errors.md).
 
-- **0 results** — broaden filters (drop `--year`, `--country`), try a different type (`master` instead of `release`), or simplify the query.
+- **0 results** — an answer only when the search is finished: no `Next page:` / `Continue scan:` or stop note, and no row on an earlier page either (`--added-since`: `complete: true`). Not finished: continue it. Finished: that is the answer for those filters, so don't rerun it to check. To look wider, simplify the query, drop a filter (`--year`, `--country`), try `master` instead of `release` or an earlier date, and say what you changed.
 - **Auth required** (`auth_required`) — the message names the credentials that were sent, or says none are set. Relay it to the user, who fixes the credentials; `agent-discogs status` shows which are in use. The commands that read the user's own account fail so before any request under `consumer` or `none` (see Setup).
 - **"Price data requires seller settings"** (`seller_settings_required`) — not a bad ref, and nothing to retry: `agent-discogs skills get marketplace` says what to use instead.
 - **Invalid ref** — refs are Discogs IDs and never expire; there is no session. Check the prefix matches the noun (`@r` release, `@m` master, `@a` artist, `@l` label). A bare `@123` is invalid: either add the type letter or pass the raw number `123`. The error names the fix for a missing `@` (`m3719`) and for a master where a release is needed (`get versions @m...`). `get list` takes only a raw number: lists have no ref prefix (`@l` is a label).
@@ -167,13 +165,13 @@ Each error's message and hint say what happened and what to do; details per erro
 - **`keychain_error`** — the token stored by `auth login` cannot be read (a locked keychain, say). Relay the message and hint to the user; `DISCOGS_TOKEN` in the environment bypasses it.
 - **Unexpected cost?** Re-run once with `--debug` to see each request and cache hit on stderr. Do not leave it on.
 - **`No such option '--fresh'`** (`--cached`, `--debug`, `--color`): put it before the command; `--json`, `--jsonl` and `--progress` go after it.
-- **"Continue scan:" instead of "Next page:"** — the scan stopped before filling the page, and the header says why: `scan stopped at --max-requests N` (your cap ran out) or `scan stopped: rate limited` (wait as the footer says before pasting the command). Keep pasting the printed command until it disappears (no footer = nothing left to scan). [Client-side scans](references/commands.md#client-side-scans) has the details.
+- **"Continue scan:" instead of "Next page:"** — the scan stopped before filling the page: your `--max-requests` ran out, or `rate limited` (wait as the header says). Paste the printed command until none is printed, with a higher cap when the header asks for one (`--fresh`): [Client-side scans](references/commands.md#client-side-scans).
 
 ## Refs
 
 Refs encode entity type and Discogs ID: `@a3857` (artist), `@r847868` (release), `@m3719` (master), `@l647` (label). Raw numeric IDs also work. A list has no ref: `get list` takes its raw id, as `get lists` prints it.
 
-**Ref chaining:** every entity view embeds refs for the entities it names: `get release` shows `[@a...]` artists and `[@l...]` labels, `get credits` shows `[@a...]` per person, `get artist` shows `[@a...]` members, `get label` shows `[@l...]` parent and sub-labels. Copy them into `get releases`, `get label`, `get artist` without a search.
+**Ref chaining:** every entity view embeds refs, always inline, for the entities it names: `get release` shows `[@a...]` artists and `[@l...]` labels, `get credits` shows `[@a...]` per person, `get artist` shows `[@a...]` members, `get label` shows `[@l...]` parent and sub-labels. Copy them into `get releases`, `get label`, `get artist` without a search.
 
 ## Key Concepts
 
