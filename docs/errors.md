@@ -57,7 +57,7 @@ Codes:
 `--resume FILE` ([Resuming a run](json-output.md#resuming-a-run---resume)) fails with `invalid_argument` when the file is not the run of this command. All but a failed write come before any request and leave the file unchanged:
 
 - another command: `run.jsonl holds the run of another command: its input 2 is @r352665, not @r847868. Repeat the command that started it, or pass another file.` It names the first difference: the noun (`it runs 'get stats', not 'get price'`), the number of inputs (`it has 3 inputs, not 2`), an input, or the options (`its options differ (--fresh, --limit)`);
-- a damaged line: `run.jsonl: line 3 is not a record. Delete the line to run its input again, or pass another file to start over.` A line that is a record can also name the wrong input or repeat a finished one, and the message says so;
+- a damaged line: `run.jsonl: line 3 is not a record. Delete the line to run its input again, or pass another file to start over.` A line where an object holds the same key twice, or a value is a bare `NaN`, `Infinity` or `-Infinity`, is not a record either. A line that is a record can also name the wrong input or repeat a finished one, and the message says so;
 - no run at all, or a damaged first line: `run.jsonl is not a run --resume can continue: its first line is not the one this version writes. Pass another file, or delete this one to start over.`;
 - a path it cannot open or write: `--resume cannot use run.jsonl: Permission denied.` When a write fails during the run, as on a full disk, this ends the command after the records already printed, and the last line may be cut short. Free some space and run it again.
 
