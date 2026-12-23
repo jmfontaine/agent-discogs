@@ -138,6 +138,7 @@ report.fail_under = 100
 ignore-names = [
   "_color_terminal",
   "_fake_api",
+  "_fake_clock",
   "_isolate_env",
   "_patch_clients",
   "_patch_get",
