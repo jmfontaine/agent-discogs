@@ -101,11 +101,15 @@ def dump(data: Any) -> None:
     _emit(data)
 
 
-def dump_line(data: Any) -> None:
+def dump_line(data: Any, keep: Callable[[str], None] | None = None) -> None:
     """Print one `--jsonl` record and flush it, so a reader has it before
     the next one is built and keeps it when the run is interrupted. The
-    record and its newline go out in one write."""
-    sys.stdout.write(dumps(data) + "\n")
+    record and its newline go out in one write. `keep` gets the same line
+    first (`--resume`), so a reader never has a record it was not given."""
+    line = dumps(data) + "\n"
+    if keep is not None:
+        keep(line)
+    sys.stdout.write(line)
     sys.stdout.flush()
 
 

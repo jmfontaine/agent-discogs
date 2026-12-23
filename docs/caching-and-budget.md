@@ -111,7 +111,7 @@ A value is `null` when it is unknown, never `0`: `remaining` and `limit` when no
 
 ## What commands cost
 
-What commands cost (network requests; listing rows are per ref). `--jsonl` costs what `--json` costs, and `--jsonl --full` what `--json --full` costs:
+What commands cost (network requests; listing rows are per ref). `--jsonl` costs what `--json` costs, and `--jsonl --full` what `--json --full` costs; under [`--resume`](json-output.md#resuming-a-run---resume), only the inputs left to run cost anything:
 
 | Command | Requests |
 |---|---|

@@ -4,7 +4,7 @@
 
 `--debug` (or `AGENT_DISCOGS_DEBUG=1`) prints a trace panel to stderr after the [budget line](caching-and-budget.md#budget), and before the [`--budget-json`](caching-and-budget.md#--budget-json) line when that flag is set: one row per response with status and timing (`cache` for cache hits; a `--cached` miss, a failed connection or a request `--max-requests` refused has no response and no row), scan statistics for client-side filters, cache size, and output size with a rough token estimate.
 
-The SDK's own log lines (`[sdk] HTTP request ...`, `[sdk] Cache hit ...`) stream to stderr in real time, and so do the `progress` lines of `--jsonl --progress` ([JSON Lines](json-output.md#json-lines---jsonl)), each after its ref's requests.
+The SDK's own log lines (`[sdk] HTTP request ...`, `[sdk] Cache hit ...`) stream to stderr in real time, and so do the `progress` lines of `--jsonl --progress` ([JSON Lines](json-output.md#json-lines---jsonl)), each after its ref's requests. The `resume:` line of `--jsonl --resume` comes before the first request ([Resuming a run](json-output.md#resuming-a-run---resume)).
 
 `--debug` is a global flag: it goes before the command (`agent-discogs --debug get artist @a3857`); after it, it is [a usage error](errors.md#a-global-flag-after-the-command).
 

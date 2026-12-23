@@ -1228,7 +1228,9 @@ class TestGetOptions:
     """`get` hands its options to `_dispatch` as one `GetOptions`, which must
     stay in step with the click declarations."""
 
-    _LOOSE = frozenset({"noun", "refs", "json_output", "jsonl", "full", "progress"})
+    _LOOSE = frozenset(
+        {"noun", "refs", "json_output", "jsonl", "full", "progress", "resume"}
+    )
 
     def test_fields_match_the_click_options(self) -> None:
         options = {f.name for f in dataclasses.fields(GetOptions)} - {"explicit"}

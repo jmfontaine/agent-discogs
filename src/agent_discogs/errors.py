@@ -370,7 +370,8 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
     if isinstance(exc, DiscogsConnectionError):
         # The SDK's message is the transport error's; `transient` says whether
         # its own retry policy would try again, so advice needs no httpx2.
-        detail = sanitize.summary(str(exc.args[0])) if exc.args else ""
+        cause = sanitize.hide_header(str(exc.args[0])) if exc.args else ""
+        detail = sanitize.summary(cause)
         return ErrorInfo(
             "connection_error",
             f"Connection error: {detail}" if detail else "Connection error.",

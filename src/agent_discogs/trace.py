@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from agent_discogs import style
+from agent_discogs import sanitize, style
 from agent_discogs.config import CACHE_TTL_LABEL, UNKNOWN_CACHE_DIR, cache_dir
 
 if TYPE_CHECKING:
@@ -100,6 +100,13 @@ class Trace:
 _trace = Trace()
 
 
+class _SdkFormatter(logging.Formatter):
+    """An SDK log line, without a credential a failed request quotes."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return sanitize.hide_header(super().format(record))
+
+
 def begin(ctx: click.Context, *, debug: bool) -> None:
     """Reset the trace for this invocation and arrange for `finish()` to run
     when `ctx` closes, i.e. after the subcommand, success or failure."""
@@ -110,7 +117,7 @@ def begin(ctx: click.Context, *, debug: bool) -> None:
         sys.stdout = _trace.stdout  # type: ignore[assignment]
         handler = logging.StreamHandler(sys.stderr)
         handler.setLevel(logging.DEBUG)
-        handler.setFormatter(logging.Formatter("[sdk] %(message)s"))
+        handler.setFormatter(_SdkFormatter("[sdk] %(message)s"))
         logger = logging.getLogger(_SDK_LOGGER)
         _trace.log_level = logger.level
         logger.setLevel(logging.DEBUG)
