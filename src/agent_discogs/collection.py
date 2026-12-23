@@ -721,7 +721,8 @@ def master_copies(client: Discogs, master_id: int, *, folders: bool) -> MasterCo
     if folders and found:
         try:
             names = folder_names(account.user(client))
-        except RateLimitError:
+        except RateLimitError as exc:
+            trace.note_rate_limit(exc)
             click.get_current_context().meta[_FOLDER_NAMES] = names
     releases = [
         (release_id, len(items), folders_of(names, items) if folders else [])

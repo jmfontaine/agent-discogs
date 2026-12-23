@@ -1,16 +1,20 @@
-"""Per-invocation request trace: the budget footer and the --debug panel.
+"""Per-invocation request trace: the budget footer, the --debug panel and
+the `--budget-json` summary.
 
 One process-wide collector, reset by `begin()` at the top of every invocation
 and drained by `finish()` when the click context closes. `record()` is the
-SDK's `on_request` hook; `note_scan()` is called by client-side scans.
-Everything printed here goes to stderr so stdout stays a pure data channel.
+SDK's `on_request` hook; `note_scan()` is called by client-side scans and
+`note_rate_limit()` wherever a 429's exception is handled. Everything printed
+here goes to stderr so stdout stays a pure data channel.
 """
 
 from __future__ import annotations
 
 import logging
+import math
 import sys
 import time
+import weakref
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,7 +26,7 @@ from agent_discogs.config import CACHE_TTL_LABEL, UNKNOWN_CACHE_DIR, cache_dir
 
 if TYPE_CHECKING:
     import click
-    from discogs_sdk import RequestEvent
+    from discogs_sdk import RateLimitError, RequestEvent
 
 # Remaining requests at which the footer warns: a sixth of the authenticated
 # minute, enough notice to pause before the next uncached command meets a 429.
@@ -33,6 +37,7 @@ LOW_BUDGET = 10
 _AUTHENTICATED_LIMIT = 60
 
 _SDK_LOGGER = "discogs_sdk"
+_TOO_MANY_REQUESTS = 429
 
 
 @dataclass
@@ -75,6 +80,15 @@ class Trace:
     # never walks `events`: a capped scan asks before every row.
     sends: int = 0
     scans: list[ScanNote] = field(default_factory=list)
+    # The indexes in `events` of the 429 responses, of those not yet paired
+    # with their exception, and the Retry-After in whole seconds (None: none
+    # usable) of each one paired. The exceptions `note_rate_limit()` has
+    # seen are held weakly: a 429's traceback holds the frames that handled
+    # it, so keeping it would keep their data alive.
+    rate_limited: list[int] = field(default_factory=list)
+    unpaired: list[int] = field(default_factory=list)
+    retry_after: dict[int, int | None] = field(default_factory=dict)
+    noted: weakref.WeakSet[RateLimitError] = field(default_factory=weakref.WeakSet)
     started: float = 0.0
     debug: bool = False
     stdout: _CountingWriter | None = None
@@ -112,11 +126,72 @@ def record(event: RequestEvent) -> None:
     _trace.events.append(event)
     if event.source == "network":
         _trace.sends += event.attempts
+    if event.source == "network" and event.status_code == _TOO_MANY_REQUESTS:
+        _trace.rate_limited.append(len(_trace.events) - 1)
+        _trace.unpaired.append(len(_trace.events) - 1)
 
 
 def note_scan(note: ScanNote) -> None:
     """Record the cost of one client-side filtered scan."""
     _trace.scans.append(note)
+
+
+def note_rate_limit(exc: RateLimitError) -> None:
+    """Record the Retry-After of a 429, which its request event lacks: called
+    wherever the exception is handled, whether it fails the command, a ref,
+    or stops a scan, and safe to call twice for one exception (a username
+    lookup that failed answers every later ref with the same one).
+
+    The exception is paired with the first 429 event of the same request not
+    yet paired, so `budget()` reports the delay of the last 429 Discogs sent
+    even when an earlier ref's error is reported after a later 429 was
+    handled. An exception with no such event (none recorded) is ignored."""
+    if exc in _trace.noted:
+        return
+    _trace.noted.add(exc)
+    for position, index in enumerate(_trace.unpaired):
+        event = _trace.events[index]
+        if (event.method, event.url) == (exc.method, exc.url):
+            seconds = exc.retry_after_seconds
+            # Rounded up as the error's `retry_after`, so a retry is never
+            # suggested before the server asked.
+            _trace.retry_after[index] = None if seconds is None else math.ceil(seconds)
+            del _trace.unpaired[position]
+            return
+
+
+def budget() -> dict[str, int | None] | None:
+    """The `--budget-json` summary of this invocation, or None when nothing
+    was requested (as for the footer).
+
+    `requests` counts HTTP sends, failed transport sends included (what the
+    footer counts); `cache_hits` and `cache_misses` the requests the cache
+    answered or `--cached` refused; `rate_limited` the 429 responses.
+    `remaining` and `limit` come from the last response of this invocation
+    that reported rate-limit headers, so a later cache hit or a response
+    without them never erases them; `retry_after` is the Retry-After of the
+    last 429, in whole seconds. Each is None when unknown, never 0."""
+    events = _trace.events
+    if not events:
+        return None
+    limited = _trace.rate_limited
+    rl = next(
+        (
+            e.ratelimit
+            for e in reversed(events)
+            if e.source == "network" and e.ratelimit
+        ),
+        None,
+    )
+    return {
+        "requests": _trace.sends,
+        "cache_hits": sum(e.source == "cache" for e in events),
+        "cache_misses": sum(e.source == "miss" for e in events),
+        "rate_limited": len(limited),
+        "remaining": None if rl is None else rl.remaining,
+        "limit": None if rl is None else rl.limit,
+        "retry_after": _trace.retry_after.get(limited[-1]) if limited else None,
+    }
 
 
 def _count_sends(events: Sequence[RequestEvent]) -> int:
