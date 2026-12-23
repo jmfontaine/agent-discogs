@@ -707,7 +707,7 @@ class TestFormatStatus:
         assert output.splitlines() == [
             "agent-discogs v0.1.0",
             "Auth: token (authenticated)",
-            "Cache: /tmp/test-cache (1h TTL)",
+            "Cache: /tmp/test-cache (6h TTL)",
         ]
 
 

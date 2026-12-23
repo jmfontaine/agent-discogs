@@ -170,7 +170,7 @@ class TestDebug:
         monkeypatch.setattr(Path, "glob", glob_then_checkpoint)
         result = CliRunner().invoke(cli, ["--debug", "skills"])
         assert result.exit_code == 0, result.exception
-        assert f"cache     {trace._tilde(cache_home)}  2.0 KB  ttl 1h" in result.stderr
+        assert f"cache     {trace._tilde(cache_home)}  2.0 KB  ttl 6h" in result.stderr
 
     def test_home_lookup_failure_with_xdg_cache(
         self, cache_home: Path, monkeypatch: pytest.MonkeyPatch
@@ -178,7 +178,7 @@ class TestDebug:
         monkeypatch.setattr(Path, "home", no_home)
         result = CliRunner().invoke(cli, ["--debug", "skills"])
         assert result.exit_code == 0, result.exception
-        assert f"cache     {cache_home}  3.0 KB  ttl 1h" in result.stderr
+        assert f"cache     {cache_home}  3.0 KB  ttl 6h" in result.stderr
 
     def test_home_lookup_failure_without_xdg_cache(
         self, monkeypatch: pytest.MonkeyPatch
@@ -188,7 +188,7 @@ class TestDebug:
         result = CliRunner().invoke(cli, ["--debug", "skills"])
         assert result.exit_code == 0, result.exception
         assert "── debug ──" in result.stderr
-        assert "cache     unknown (no home directory)  ttl 1h" in result.stderr
+        assert "cache     unknown (no home directory)  ttl 6h" in result.stderr
 
     def test_an_unreadable_cache_size_keeps_the_command(
         self, cache_home: Path, monkeypatch: pytest.MonkeyPatch
@@ -207,7 +207,7 @@ class TestDebug:
         assert result.exit_code == 0
         assert result.stdout == plain.stdout
         where = trace._tilde(cache_home)
-        assert f"cache     {where}  unknown  ttl 1h" in result.stderr
+        assert f"cache     {where}  unknown  ttl 6h" in result.stderr
 
     def test_failed_command_keeps_its_exit_code(
         self, monkeypatch: pytest.MonkeyPatch, use_client: UseClient
@@ -222,7 +222,7 @@ class TestDebug:
         assert result.exit_code == 1, result.exception
         assert isinstance(result.exception, SystemExit)  # not a teardown crash
         assert "✗ Tracklist @r1 not found." in result.stderr
-        assert "cache     unknown (no home directory)  ttl 1h" in result.stderr
+        assert "cache     unknown (no home directory)  ttl 6h" in result.stderr
 
     def test_cache_row_measured_before_the_client_closes(
         self, real_sdk: RealSdk
@@ -232,7 +232,7 @@ class TestDebug:
         )
         result = CliRunner().invoke(cli, ["--debug", "get", "release", "@r1"])
         assert result.exit_code == 0, result.output
-        row = r"^cache .*  ([\d.]+) (B|KB|MB)  ttl 1h$"
+        row = r"^cache .*  ([\d.]+) (B|KB|MB)  ttl 6h$"
         size = re.search(row, result.stderr, re.MULTILINE)
         assert size is not None, result.stderr
         units = {"B": 1, "KB": 1024, "MB": 1024 * 1024}

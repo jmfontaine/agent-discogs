@@ -154,6 +154,75 @@ class TestCacheFlags:
         assert items[1]["error"]["message"] == "Not cached: GET /releases/1"
 
 
+_HOUR = 3600.0
+
+
+class TestCacheLifetime:
+    """How long a response is reused, by the real client over its SQLite cache
+    and a clock the test sets. The n-th response sent is titled `v<n>`, so a
+    title tells a cached answer from a new one."""
+
+    @pytest.fixture(autouse=True)
+    def _real_client(self, real_sdk: RealSdk, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.now = self.start = 1_800_000_000.0
+        monkeypatch.setattr("time.time", lambda: self.now)
+        real_sdk.respond = lambda _request: httpx2.Response(
+            200, json={"id": 1, "title": f"v{len(real_sdk.sends)}"}
+        )
+        self.sdk = real_sdk
+
+    def _title(self, *flags: str, command: tuple[str, ...] = ("get", "release")) -> str:
+        """The title a command answers with, or its error's code."""
+        result = CliRunner().invoke(cli, [*flags, *command, "@r1", "--json"])
+        document = json.loads(result.stdout)
+        if result.exit_code:
+            return document["error"]["code"]
+        return document["title"]
+
+    def test_a_response_is_reused_for_six_hours_from_storage(self) -> None:
+        assert self._title() == "v1"
+        self.now = self.start + _HOUR
+        assert self._title() == "v1"
+        assert self._title(command=("tracks",)) == "v1"  # another command's read
+        self.now = self.start + 6 * _HOUR - 1
+        assert self._title() == "v1"
+        assert self._title("--cached") == "v1"
+        assert len(self.sdk.sends) == 1
+
+        # The reads above did not extend it.
+        self.now = self.start + 6 * _HOUR
+        assert self._title("--cached") == "cache_miss"
+        assert len(self.sdk.sends) == 1
+        assert self._title() == "v2"
+
+        self.now += 6 * _HOUR - 1
+        assert self._title() == "v2"
+        assert len(self.sdk.sends) == 2
+        self.now += 1
+        assert self._title("--cached") == "cache_miss"
+
+    def test_an_entry_stored_for_an_hour_keeps_its_expiry(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        with monkeypatch.context() as earlier_version:
+            earlier_version.setattr("agent_discogs.client.CACHE_TTL", _HOUR)
+            assert self._title() == "v1"
+        self.now = self.start + _HOUR - 1
+        assert self._title() == "v1"
+        self.now = self.start + _HOUR
+        assert self._title("--cached") == "cache_miss"
+        assert self._title() == "v2"
+        assert len(self.sdk.sends) == 2
+
+    def test_fresh_leaves_the_cached_response_and_clear_removes_it(self) -> None:
+        assert self._title() == "v1"
+        assert self._title("--fresh") == "v2"
+        assert self._title() == "v1"
+        assert CliRunner().invoke(cli, ["cache", "clear"]).exit_code == 0
+        assert self._title("--cached") == "cache_miss"
+        assert len(self.sdk.sends) == 2
+
+
 _NOWHERE = (
     "Cache error: could not locate the cache: there is no home directory and "
     "XDG_CACHE_HOME is not an absolute path"
@@ -189,7 +258,7 @@ class TestNoHomeDirectory:
         result = CliRunner().invoke(cli, ["status"])
         assert result.exit_code == 0, result.output
         assert result.stdout.splitlines()[2] == (
-            "Cache: unknown (no home directory) (1h TTL)"
+            "Cache: unknown (no home directory) (6h TTL)"
         )
 
     def test_a_fresh_read_works(self) -> None:

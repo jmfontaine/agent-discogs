@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 
 # Passed to Discogs(cache_ttl=...); `status` and --debug show CACHE_TTL_LABEL.
-CACHE_TTL = 3600.0
+CACHE_TTL = 21600.0
 CACHE_TTL_LABEL = f"{CACHE_TTL / 3600:g}h"
 
 # The format description Discogs tags bootlegs, counterfeits and pirates with,

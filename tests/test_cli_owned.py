@@ -65,7 +65,7 @@ class TestOwnedRows:
         }
 
         again, sent = h.run(*_SEARCH, "--owned", "--json")
-        assert sent == []  # all cached for the hour
+        assert sent == []  # all cached
         assert again.stdout == result.stdout
 
         text, sent = h.run(*_SEARCH, "--owned")

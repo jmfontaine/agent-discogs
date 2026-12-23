@@ -199,7 +199,7 @@ class TestRenderPanel:
             "scan      2 API calls, 200 rows fetched, 5 kept, not capped",
             "scan      3 API calls, 30 rows fetched, 1 kept, stopped at --max-requests",
             "scan      4 API calls, 400 rows fetched, 2 kept, stopped by a 429",
-            "cache     ~/.cache/agent-discogs  3.0 KB  ttl 1h",
+            "cache     ~/.cache/agent-discogs  3.0 KB  ttl 6h",
             "output    854 chars, 12 lines, ≈213 tokens",
         ]
 
@@ -210,7 +210,7 @@ class TestRenderPanel:
         lines = panel.splitlines()
         assert lines[1] == "total     0ms"
         assert lines[-1].startswith("cache     ")
-        assert lines[-1].endswith("  0 B  ttl 1h")
+        assert lines[-1].endswith("  0 B  ttl 6h")
         assert not any(line.startswith("output") for line in lines)
 
     def test_megabytes(self, tmp_path: Path) -> None:
@@ -245,5 +245,5 @@ class TestRenderPanel:
 
         monkeypatch.setattr(Path, "stat", stat)
         panel = render_panel(Trace(), cache_dir=tmp_path, elapsed_ms=0)
-        expected = f"cache     {_tilde(tmp_path)}  {size}  ttl 1h"
+        expected = f"cache     {_tilde(tmp_path)}  {size}  ttl 6h"
         assert panel.splitlines()[-1] == expected
