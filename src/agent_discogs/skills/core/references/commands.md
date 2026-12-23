@@ -27,7 +27,7 @@ The `Next page:` / `Continue scan:` command printed under a list repeats `--cach
 
 With a tool-call time limit, pass `--max-requests`.
 
-In a filtered list's JSON `pagination`, `page` counts your pages of `--limit` matches, but `total_items` is the unfiltered total (the text header's `≤N`) and `total_pages` counts the 100-row Discogs pages the scan reads, so page 2 can report `"total_pages":28`. Neither says how many pages of matches remain: continue until `next_cursor` is `null` (in text, until no `Next page:` / `Continue scan:` is printed).
+In a filtered list's JSON `pagination`, `page` counts your pages of `--limit` matches, but `total_items` is the unfiltered total (the text header's `≤N`) and `total_pages` counts the 100-row Discogs pages the scan reads, so page 2 can report `"total_pages":28`. Neither says how many pages of matches remain: [Page Size and Completion](search-patterns.md#page-size-and-completion) says when a list is finished.
 
 ## Text encoding
 
@@ -68,7 +68,7 @@ agent-discogs search [type] <query> [--flags]
 
 **Flags:**
 
-**`--added-since` (experimental):** `search release ... --added-since YYYY-MM-DD` returns the releases added to Discogs on or after that day (inclusive, from midnight UTC), newest first, through the SDK's `releases_added_since()` helper. Discogs has no date filter and search results carry no added date, so it walks the undocumented `date_added` search order (100 results a page) and looks up each release, stopping at the first one older than the cutoff. Every row ends in `· added YYYY-MM-DD`, the UTC day the cutoff compares; `--json` gives `{"complete":true,"total":N,"results":[...]}` with no `pagination`, each row with `added` (RFC 3339). Cost: one request per release the search matches in the window (before `--release-type` filtering), plus one per 100 search results and one for the release that ends the scan; the lookups already made are free while their responses are cached (six hours from storage), so a repeat of a run that finished costs nothing and one that stopped at `--max-requests` or on a 429 continues past them. No cap by default; with `--max-requests N` the command stops after N sends, and the text ends with `Stopped at --max-requests N: the result may be incomplete` (`complete: false`). `--limit`, when you pass it, cuts the rows shown, not the requests. `--release-type official` (default) and `unofficial --format ...` filter on the looked-up formats at no extra request; `unofficial` alone is filtered by Discogs, so official releases are never looked up. Needs `search release`; `--sort`, `--desc`, `--page` and `--after` are rejected (`invalid_argument`, no request). A 429 partway fails the command with `rate_limited` (the CLI never waits); rerun after `retry_after`, and the lookups already made come from the cache. A broken date order fails with `bad_response`; those responses are cached, so a plain retry repeats it and only `--fresh` asks Discogs again. Under `--cached` an uncached lookup fails with `cache_miss`. With a tool-call time limit, pass `--max-requests`.
+**`--added-since` (experimental):** `search release ... --added-since YYYY-MM-DD` returns the releases added to Discogs on or after that day (inclusive, from midnight UTC), newest first. Discogs has no date filter and search results carry no added date, so it walks the undocumented `date_added` search order (100 results a page) and looks up each release, stopping at the first one older than the cutoff. Every row ends in `· added YYYY-MM-DD`, the UTC day the cutoff compares; `--json` gives `{"complete":true,"total":N,"results":[...]}` with no `pagination`, each row with `added` (RFC 3339). Cost: see Request costs above; the lookups already made are free while cached, so a repeat of a run that stopped at `--max-requests` or on a 429 continues past them. No cap by default; with `--max-requests N` the command stops after N sends, and the text ends with `Stopped at --max-requests N: the result may be incomplete` (`complete: false`). `--limit`, when you pass it, cuts the rows shown, not the requests. `--release-type official` (default) and `unofficial --format ...` filter on the looked-up formats at no extra request; `unofficial` alone is filtered by Discogs, so official releases are never looked up. Needs `search release`; `--sort`, `--desc`, `--page` and `--after` are rejected (`invalid_argument`, no request). A 429 partway fails the command with `rate_limited` (the CLI never waits); rerun after `retry_after`. A broken date order fails with `bad_response`; those responses are cached, so a plain retry repeats it and only `--fresh` asks Discogs again. Under `--cached` an uncached lookup fails with `cache_miss`. With a tool-call time limit, pass `--max-requests`.
 
 | Flag | Description |
 |------|-------------|
@@ -98,27 +98,15 @@ agent-discogs search [type] <query> [--flags]
 | `--track` | Match track titles; not on `search artist\|label` |
 | `--year` | Filter by release year |
 
-**Examples:**
+**Examples** (more in [search patterns](search-patterns.md)):
 
 ```bash
-agent-discogs search "The Downward Spiral"
 agent-discogs search release "The Downward Spiral" --year 1994
-agent-discogs search artist "Nine Inch Nails"
-agent-discogs search label "Nothing Records"
-agent-discogs search master "The Downward Spiral"
-agent-discogs search release --catno "INT-92346"
 agent-discogs search release --barcode "606949235024"
 agent-discogs search release --artist "Human League" --barcode "A3 TOWNHOUSE" --country UK --format LP --release-type all   # runout etching
-agent-discogs search release --artist "Horace Silver" --credit "Rudy Van Gelder" --format Vinyl
-agent-discogs search release "Blue Monday" --artist "New Order"
-agent-discogs search release "Pretty Hate Machine" --format "Vinyl" --country US
 agent-discogs search release "The Downward Spiral" --release-type all --page 2 --limit 10
 agent-discogs search release "The Downward Spiral" --after 2:5   # cursor copied from the previous footer
-agent-discogs search release "Pretty Hate Machine" --release-type all
 agent-discogs search release "When The Whip Comes Down" --release-type unofficial
-agent-discogs search release --artist "Nine Inch Nails" --sort date_added --desc   # newest additions first
-agent-discogs search release --artist "Nine Inch Nails" --release-type all --added-since 2026-07-08 --max-requests 60
-agent-discogs search release --artist "Nine Inch Nails" --release-type unofficial --added-since 2025-10-09   # unofficial releases (bootlegs, counterfeits, pirates) added in the last year
 ```
 
 ## get
@@ -145,7 +133,7 @@ Any number of refs, run in sequence. Text blocks are blank-line separated; a fai
 - `release` (`@r` or numeric ID) — title, artists `[@a...]`, label `[@l...]` + catalog number, format (one entry per physical format: `2×Vinyl (LP, Album, 180g); CD (Album)`), country, release date, `Added: YYYY-MM-DD` (the day it was added to Discogs, in the timestamp's own offset; JSON `added` is the full RFC 3339 timestamp), genres and styles (`;`-separated), community stats, market summary, master ref, full tracklist. Refs are always inline. `--verbose` adds notes, credits, and identifiers. `--compact` collapses the tracklist to `Tracks: 14 (65:01)` (just `Tracks: 14` when a track lacks a duration or has one that is not a number of minutes and seconds). A suite or medley split into parts counts as its parts, timed by their sum, or by the suite's own duration when a part is untimed. Combine with `-v` to compare pressings without paying for tracklists.
 - `releases` (`@a` or `@l`; a numeric ID is an artist) — paginated. `releases @a...` is the artist discography: ref, `[type]`, title, year, label, format, role, `have N · want N` (a master row: the master's, as Discogs sends them); `--sort year|title|format`, `--desc`. `releases @l...` is the label catalogue: ref, title, artist, year, catalog number, format, `have N · want N`. No server-side filters or sorting there (API limit): `--year` is a client-side scan that continues via `--after`, otherwise page with `--page`. Discogs sends some catalogue rows twice in a row: a row equal to the one before it is dropped, and the header notes `N repeated rows dropped` (JSON `pagination.duplicates_dropped`; totals still count them), so a page can be shorter than `--limit` (a `--year` page still fills). A pair split by a page break stays (`--limit 100` nearly always avoids it).
 - `tracklist` (`@r` or numeric ID; shortcut `tracks`) — numbered tracklist with durations and per-track artists (for VA releases). Index tracks (a suite or medley) list their parts indented beneath them; in `--json` an index row has `"type": "index"` and nests its parts under `sub_tracks`.
-- `versions` (`@m` or numeric ID) — paginated master release versions, one row per pressing: ref, year, country, label + catalog number, format, `have N · want N` (Discogs community counts). `--sort released` puts the earliest pressing first; `--year` narrows; `--owned` marks the ones you own; `--market` adds each pressing's count for sale and lowest price (1 request per row; `agent-discogs skills get marketplace`). `--release-type official|unofficial|all` filters on the "Unofficial Release" format description like `search`, but **defaults to `all`** (every version, unofficial ones included). `unofficial` is filtered by Discogs (exact total, `--page`); `official` is a client-side scan (`≤N`, continues via `--after`, takes `--max-requests`), as is `unofficial` with `--format`. "Partially Unofficial" versions count as official.
+- `versions` (`@m` or numeric ID) — paginated master release versions, one row per pressing: ref, year, country, label + catalog number, format, `have N · want N` (Discogs community counts). `--sort released` puts the earliest pressing first; `--year` narrows; `--owned` marks the ones you own; `--market` adds each pressing's count for sale and lowest price (1 request per row; `agent-discogs skills get marketplace`). `--release-type` **defaults to `all`** here, unlike `search`: every version, unofficial ones included ([its values](#additional-flags-for-versions)).
 
 The other nouns have their own skill: `collection`, `list`, `lists` and `owned` read the user's own collection and lists (`agent-discogs skills get collection`); `inventory`, `price`, `stats` and `wantlist` cover the Marketplace (`agent-discogs skills get marketplace`).
 
@@ -232,28 +220,22 @@ Each flag applies only to the nouns below. Any other flag fails with `invalid_ar
 ### Examples
 
 ```bash
-agent-discogs get release @r847868
 agent-discogs get release @r352665 --master-year
 agent-discogs get artist @a3857
 agent-discogs get master @m3719
 agent-discogs get label @l647
-agent-discogs get tracklist @r847868
 agent-discogs get credits @r847868
 agent-discogs get identifiers @r847868
-agent-discogs get releases @a3857
 agent-discogs get releases @a3857 --page 2 --limit 10
-agent-discogs get releases @a3857 --role Remix
 agent-discogs get releases @a3857 --role Remix --after 2:112   # cursor copied from the previous footer
 agent-discogs get releases @a3857 --role Remix --max-requests 5   # at most 5 requests, header lookup included
 agent-discogs get releases @a3857 --sort year --desc
 agent-discogs get releases @l647                       # label catalogue
 agent-discogs get releases @l647 --year 1999           # client-side scan; continue with the printed --after
-agent-discogs get versions @m3719
 agent-discogs get versions @m3719 --country US --format "Vinyl"
 agent-discogs get versions @m3719 --year 1994 --sort released
 agent-discogs get versions @m3719 --release-type official --limit 5 --json   # client-side scan; continue with next_cursor
 agent-discogs get versions @m3719 --release-type unofficial   # filtered by Discogs, pages with --page
-agent-discogs get release @r847868 --verbose
 ```
 
 ## auth
@@ -291,14 +273,12 @@ Print the agent guide bundled with the installed package, so it always matches t
 ```bash
 agent-discogs skills                     # list bundled skills, tagged with the installed version (same as `skills list`)
 agent-discogs skills list --json         # [{"name":...,"description":...,"version":...}], one object per skill, never colored
-agent-discogs skills get core            # this guide's SKILL.md
-agent-discogs skills get core --full     # SKILL.md followed by every references/*.md
-agent-discogs skills get marketplace     # another skill: collection, marketplace or pressings
+agent-discogs skills get marketplace     # one skill's SKILL.md; --full appends its references/*.md
 agent-discogs skills path                # directory holding the bundled skills
-agent-discogs skills path core           # directory of one skill: open references/<name>.md under it
+agent-discogs skills path core           # directory of one skill
 ```
 
-`skills get <name> --full` appends only that skill's own references. An unknown skill name prints `✗ Unknown skill '<name>'. Available: collection, core, marketplace, pressings` on stderr and exits 1.
+An unknown skill name prints `✗ Unknown skill '<name>'. Available: collection, core, marketplace, pressings` on stderr and exits 1.
 
 ## Aliases
 

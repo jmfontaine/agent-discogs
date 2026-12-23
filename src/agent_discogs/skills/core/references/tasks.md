@@ -30,7 +30,7 @@ Produced: scan the person's discography for the role. Engineered: discography ro
 
 ```bash
 agent-discogs get releases @a20661 --role Producer --limit 100 --max-requests 60
-agent-discogs search release --credit "Flood" --genre Rock --year 1994 --release-type all
+agent-discogs search release --credit "Flood" --genre Rock --year 1994 --release-type all --limit 100
 agent-discogs get credits @r847868
 ```
 
@@ -45,7 +45,7 @@ Would need: role filters on search and discographies (Discogs API limit).
 Status: works
 
 ```bash
-agent-discogs search release --track "Hurt" --artist "Nine Inch Nails" --release-type all
+agent-discogs search release --track "Hurt" --artist "Nine Inch Nails" --release-type all --limit 100
 ```
 
 Matches track titles only. Without `--artist` a common title matches thousands of releases; `search master --track ...` gives one row per album.

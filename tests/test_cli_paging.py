@@ -184,6 +184,49 @@ _LISTINGS: dict[str, tuple[str, int, list[list[int]]]] = {
 }
 
 
+@pytest.mark.parametrize(
+    ("release_type", "limit", "commands", "requests"),
+    [
+        ("all", "5", 7, 7),
+        ("all", "100", 1, 1),
+        # A client-side scan reads 100 rows a request whatever the limit.
+        ("official", "5", 7, 1),
+        ("official", "100", 1, 1),
+    ],
+)
+def test_reading_32_matches_to_the_end(
+    monkeypatch: pytest.MonkeyPatch,
+    release_type: str,
+    limit: str,
+    commands: int,
+    requests: int,
+) -> None:
+    def _search(_path: str, params: dict[str, str]) -> object:
+        page, per = int(params["page"]), int(params["per_page"])
+        ids = range((page - 1) * per, min(page * per, 32))
+        rows = [
+            {"id": i, "type": "release", "title": f"Row{i}e1", "format": ["CD"]}
+            for i in ids
+        ]
+        pagination = {"page": page, "pages": -(-32 // per), "items": 32}
+        return {"pagination": pagination, "results": rows}
+
+    api = _FakeAPI(monkeypatch, _search)
+    argv = ["search", "--release-type", release_type, "--limit", limit, "release", "x"]
+    shown: list[str] = []
+    runs = 0
+    while True:
+        result = CliRunner().invoke(cli, argv)
+        assert result.exit_code == 0, result.output
+        runs += 1
+        shown += [row for row, _ in _ROW.findall(result.stdout)]
+        if not _FOOTER.search(result.stdout):
+            break
+        argv = _continuation(result)
+    assert shown == [str(i) for i in range(32)]
+    assert (runs, len(api.sends)) == (commands, requests)
+
+
 class TestContinuation:
     """Running an emitted "Next page" / "Continue scan" command again
     continues the same listing under the same cache policy."""
