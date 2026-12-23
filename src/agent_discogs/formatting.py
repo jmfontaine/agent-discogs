@@ -456,6 +456,33 @@ def _stopped(stop: ScanStop) -> str:
     return f"stopped at --max-requests {stop.max_requests}"
 
 
+def format_budget_stop(
+    max_requests: int,
+    position: int,
+    total: int,
+    ref: str,
+    *,
+    partial: bool,
+    fresh: bool,
+) -> str:
+    """The last block of a `get` whose `--max-requests` ran out: the input
+    the budget stopped at, by position (a ref may repeat) and as typed, and
+    how to go on. `partial`: a block above holds what was read of it."""
+    advice = ""
+    if position > 1:
+        advice = " Run the command again with the inputs from that one on."
+    elif partial and total > 1:
+        advice = " The inputs after it were not read."
+    elif not partial and fresh:
+        advice = " --fresh sends every request again, so raise --max-requests."
+    elif not partial:
+        advice = " Run the command again: the responses already read are cached."
+    stop = f"Stopped at --max-requests {max_requests}"
+    return _text(
+        [f"{stop}: input {position} of {total}, {ref}, is unfinished.{advice}"]
+    )
+
+
 def _ownership_note(ownership: Ownership | None) -> list[Line]:
     """Why `owned ?` rows are undecided: the collection read stopped short."""
     if ownership is None or ownership.stop is None:

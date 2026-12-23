@@ -33,7 +33,7 @@ Errors under `--json` are a JSON document on stdout with exit code 1:
 {"error":{"code":"not_found","message":"Master @m... not found.","hint":"Try: agent-discogs search \"<title>\"","status":404}}
 ```
 
-Under `--jsonl`, an error of one ref is an `error` record holding the same object, and an error of the whole command (a rejected flag, a client that cannot be built, credentials that name no user for `get owned` or `--owned`) is this envelope, on one line ([JSON Lines](json-output.md#json-lines---jsonl)). Before any request, `invalid_argument` rejects `--json` with `--jsonl` (`--json and --jsonl are two output formats: pass one.`), `--jsonl` or `--progress` on a noun that takes no refs ([Flags per noun](commands.md#flags-per-noun): `--jsonl and --progress need a command that accepts several refs, and 'get collection' takes no ref: use --json.`), and `--progress` without `--jsonl` (`--progress requires --jsonl.`); `--full` without either keeps its message, `--full requires --json.`
+Running out of `--max-requests` is no error: [A run stopped by --max-requests](json-output.md#a-run-stopped-by---max-requests) tells the two apart. Under `--jsonl`, an error of one ref is an `error` record holding the same object, and an error of the whole command (a rejected flag, a client that cannot be built, credentials that name no user for `get owned` or `--owned`) is this envelope, on one line ([JSON Lines](json-output.md#json-lines---jsonl)). Before any request, `invalid_argument` rejects `--json` with `--jsonl` (`--json and --jsonl are two output formats: pass one.`), `--jsonl` or `--progress` on a noun that takes no refs ([Flags per noun](commands.md#flags-per-noun): `--jsonl and --progress need a command that accepts several refs, and 'get collection' takes no ref: use --json.`), and `--progress` without `--jsonl` (`--progress requires --jsonl.`); `--full` without either keeps its message, `--full requires --json.`
 
 Codes:
 
@@ -125,7 +125,7 @@ Under `--for-sale`, a 429 on a stats request ends the scan with the rows kept in
 
 ## get stats argument errors
 
-Before any request, `get stats` rejects with `invalid_argument` (no budget footer): an unknown `--currency` code (`--currency must be one of USD, GBP, EUR, CAD, AUD, JPY, CHF, MXN, BRL, NZD, SEK, ZAR ('xyz' given).`), and any other flag (`--limit does not apply to 'get stats'. 'get stats' takes --currency.`; [Flags per noun](commands.md#flags-per-noun)). A ref that is not a release fails that ref only, with no request for it ([A ref the noun cannot take](#a-ref-the-noun-cannot-take)). A 404, a 429 or a `--cached` miss on a ref's release or Marketplace stats fails that ref too, never printing half its numbers; the other refs still run, and the command exits 1 (see [stats](commands.md#stats)).
+Before any request, `get stats` rejects with `invalid_argument` (no budget footer): an unknown `--currency` code (`--currency must be one of USD, GBP, EUR, CAD, AUD, JPY, CHF, MXN, BRL, NZD, SEK, ZAR ('xyz' given).`), and a flag it does not take (`--limit does not apply to 'get stats'. 'get stats' takes --currency, --max-requests.`; [Flags per noun](commands.md#flags-per-noun)). A ref that is not a release fails that ref only, with no request for it ([A ref the noun cannot take](#a-ref-the-noun-cannot-take)). A 404, a 429 or a `--cached` miss on a ref's release or Marketplace stats fails that ref too, never printing half its numbers; the other refs still run, and the command exits 1 (see [stats](commands.md#stats)).
 
 ## get releases and get versions argument errors
 
@@ -133,7 +133,7 @@ Before any request, with `invalid_argument` (no budget footer): a blank value (e
 
 ## get versions --market argument errors
 
-Before any request, with `invalid_argument` (no budget footer): `--currency` without `--market` (`--currency needs --market with get versions.`), an unknown `--currency` code (the message `get stats` gives), `--max-price` (`get versions` takes none), `--market` on any other noun, and `--max-requests` with more than one ref. During the lookups, a 429 is no error: the rows read keep their numbers, the rest are unchecked, and the command exits 0 (see [--market](commands.md#--market)); any other failure of a lookup is the usual error for the whole command.
+Before any request, with `invalid_argument` (no budget footer): `--currency` without `--market` (`--currency needs --market with get versions.`), an unknown `--currency` code (the message `get stats` gives), `--max-price` (`get versions` takes none), and `--market` on any other noun. During the lookups, a 429 is no error: the rows read keep their numbers, the rest are unchecked, and the command exits 0 (see [--market](commands.md#--market)); any other failure of a lookup is the usual error for the whole command.
 
 ## get inventory argument errors
 

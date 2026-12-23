@@ -6,6 +6,6 @@ Two documents are not pages and have no `pagination`: `get collection --random` 
 
 `--full` is the complete record, SDK-normalized: `catalog_number`, `extra_artists`, `name_variation`, a track's `type`; absolute search-result `uri`s; RFC 3339 timestamps with offset, `null` if absent or unparseable; unmodeled fields as Discogs sends them; empty fields kept (`null` if unset).
 
-`--jsonl` (`get` with refs, `tracks`, `price`): one line per ref, flushed as it ends: `{"kind":"result","position":1,"ref":"@r...","result":{...}}` (its `--json` document); `kind` `error` holds `error`; `incomplete` has `stop_reason` (listing stopped short, partial `result` kept; `interrupted`: undone at Ctrl-C). Exit status, command errors: as `--json`. `--progress`: a stderr line per record but `interrupted`, best effort at Ctrl-C. Not with `--json`; costs as `--json`.
+`--jsonl` (`get` with refs, `tracks`, `price`): one line per ref, flushed as it ends: `{"kind":"result","position":1,"ref":"@r...","result":{...}}` (its `--json` document); `kind` `error` holds `error`; `incomplete` has `stop_reason` (listing stopped short, partial `result` kept; `max_requests`: the last record; `interrupted`: undone at Ctrl-C). Exit status, command errors: as `--json`. `--progress`: a stderr line per record but `interrupted`, best effort at Ctrl-C. Not with `--json`; costs as `--json`.
 
 Non-ASCII is literal on a UTF-8 stdout, else `\uXXXX`-escaped. Control, bidi, line-separator and invisible characters and lone surrogates are always escaped, losslessly.

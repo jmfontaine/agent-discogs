@@ -79,6 +79,7 @@ class Trace:
     # HTTP sends so far, kept as `record()` adds each event, so `sends()`
     # never walks `events`: a capped scan asks before every row.
     sends: int = 0
+    refused: bool = False
     scans: list[ScanNote] = field(default_factory=list)
     # The indexes in `events` of the 429 responses, of those not yet paired
     # with their exception, and the Retry-After in whole seconds (None: none
@@ -121,11 +122,14 @@ def begin(ctx: click.Context, *, debug: bool) -> None:
 def record(event: RequestEvent) -> None:
     """SDK `on_request` hook: one event per logical request, whether it was
     served from the cache, answered by the network, failed in transport
-    (`status_code` None, `source == "network"`), or refused by `cache_only()`
-    (`source == "miss"`)."""
+    (`status_code` None, `source == "network"`), refused by `cache_only()`
+    (`source == "miss"`), or refused by a spent `request_budget()`
+    (`source == "refused"`)."""
     _trace.events.append(event)
     if event.source == "network":
         _trace.sends += event.attempts
+    if event.source == "refused":
+        _trace.refused = True
     if event.source == "network" and event.status_code == _TOO_MANY_REQUESTS:
         _trace.rate_limited.append(len(_trace.events) - 1)
         _trace.unpaired.append(len(_trace.events) - 1)
@@ -205,6 +209,13 @@ def sends() -> int:
     and the footer counts. A running count, equal to `_count_sends()` of the
     events recorded."""
     return _trace.sends
+
+
+def budget_spent() -> bool:
+    """Whether the SDK refused a request of this invocation because its
+    `request_budget()` was spent. Sending the last allowed request refuses
+    nothing, and neither does a cache hit after it."""
+    return _trace.refused
 
 
 def render_footer(events: Sequence[RequestEvent], *, color: bool = False) -> str | None:
@@ -297,8 +308,9 @@ def render_panel(
     trace: Trace, *, cache_dir: Path | None, elapsed_ms: float, color: bool = False
 ) -> str:
     """The `--debug` panel: one row per response, from the cache or the
-    network, then scan, cache and output statistics. A `--cached` miss and a
-    transport failure have no response and get no row. Takes plain values;
+    network, then scan, cache and output statistics. A `--cached` miss, a
+    transport failure and a request `--max-requests` refused have no response
+    and get no row. Takes plain values;
     never touches the client or the network. `cache_dir` is None when it
     could not be resolved. `color` dims the rule and each row's timing."""
     rule = style.paint("── debug ".ljust(56, "─"), "dim", color=color)

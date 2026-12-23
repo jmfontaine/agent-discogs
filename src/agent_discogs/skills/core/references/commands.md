@@ -20,12 +20,16 @@ The `Next page:` / `Continue scan:` command printed under a list repeats `--cach
 
 ### Client-side scans
 
-`search` with `--release-type official` (the default) or `unofficial --format ...`, `get releases @a... --role`, `get releases @l... --year`, `get versions` with `--release-type official` or `unofficial --format ...`, `get collection` with a filter, and `get inventory` with a filter: these filter rows the API cannot filter. They read 100-row pages until `--limit` rows match or the list ends, with no cap by default: a dense filter costs one request, a sparse one over 2,000 results up to 20, plus the text header lookup for `get releases` and `get versions` and the username and folder list for `get collection`. `--max-requests N` (N ≥ 1, one ref, only on these listings; otherwise `invalid_argument` before any request) caps every HTTP send of the command, header lookups included, which run first; cache hits are free. A scan that stops early ends in `Continue scan:` and says why in its header:
+`search` with `--release-type official` (the default) or `unofficial --format ...`, `get releases @a... --role`, `get releases @l... --year`, `get versions` with `--release-type official` or `unofficial --format ...`, `get collection` with a filter, and `get inventory` with a filter: these filter rows the API cannot filter. They read 100-row pages until `--limit` rows match or the list ends, with no cap by default: a dense filter costs one request, a sparse one over 2,000 results up to 20, plus the text header lookup for `get releases` and `get versions` and the username and folder list for `get collection`. `--max-requests N` caps them ([below](#a-cap-over-several-refs)). A scan that stops early prints a `Continue scan:` command and says why in its header:
 
-- `scan stopped at --max-requests N`: the cap ran out (JSON: `capped: true`, `stop_reason: "max_requests"`). If the header lookup used the whole cap, the header reads `(--max-requests N ran out before the scan started)` with no counts, JSON `total_items` and `total_pages` are `null`, and the continuation starts the scan. Under `--fresh` the header adds `; --fresh sends the header lookup again on every run, so continue with a higher --max-requests`: the lookup is not cached, so the same cap would spend itself on it again.
+- `scan stopped at --max-requests N`: the cap ran out (JSON: `capped: true`, `stop_reason: "max_requests"`). If it refused the scan's first page (the header lookup or earlier refs spent it), the header reads `(--max-requests N ran out before the scan started)` with no counts, JSON `total_items` and `total_pages` are `null`, and the continuation starts the scan. Under `--fresh`, which caches no header lookup, it adds `; --fresh sends the header lookup again on every run, so continue with a higher --max-requests` when the same cap would be spent on it again.
 - `scan stopped: rate limited, retry in Ns`: Discogs answered 429 after at least one page, and the rows read so far are returned, exit 0 (JSON: `stop_reason: "rate_limited"`, `retry_after` when Discogs sent one). A 429 on the first page is the `rate_limited` error.
 
 With a tool-call time limit, pass `--max-requests`.
+
+### A cap over several refs
+
+`--max-requests N` (N ≥ 1) caps every HTTP send of the command, failed ones and header lookups included; cache hits are free. On a noun that takes refs, `tracks` and `price` it is one hard budget for all the refs, scan or not. The first request past it stops the command there: earlier results are kept, later refs are not read, even cached ones, and the output ends with the unfinished ref and its position (a ref can repeat): `Stopped at --max-requests 3: input 2 of 4, @r352665, is unfinished. ...`; `--json`: a last item `{"position":2,"ref":"@r352665","stop_reason":"max_requests"}`, keys added to the document itself when part of a listing was read, and to the only document with one ref. Run the rest from that position. A stop is not a failure: it has no `error` and exits 0 unless a ref failed (a failed ref has `error`, and the refs after it still run).
 
 In a filtered list's JSON `pagination`, `page` counts your pages of `--limit` matches, but `total_items` is the unfiltered total (the text header's `≤N`) and `total_pages` counts the 100-row Discogs pages the scan reads, so page 2 can report `"total_pages":28`. Neither says how many pages of matches remain: [Page Size and Completion](search-patterns.md#page-size-and-completion) says when a list is finished.
 
@@ -74,19 +78,14 @@ agent-discogs search [type] <query> [--flags]
 | Flag | Description |
 |------|-------------|
 | `--anv` | Match an artist name variation; `search artist` or untyped only |
-| `--artist` | Filter by artist name |
+| `--artist`, `--catno`, `--country`, `--format`, `--genre`, `--label`, `--style`, `--year` | Filter by that field (`--format Vinyl`) |
 | `--barcode` | Match identifier text (barcode, matrix/runout etching) |
-| `--catno` | Filter by catalog number |
-| `--country` | Filter by country |
 | `--credit` | Match a person credited on a release or master; not on `search artist\|label`. A broad match: see [search patterns](search-patterns.md#credit-track-and-title-searches) |
 | `--desc` | With `--sort`: descending (newest first) |
-| `--format` | Filter by format (e.g., "Vinyl", "CD") |
-| `--genre` | Filter by genre |
 | `--json` | JSON output: a compact projection of the text view, plus `url` on each result: its absolute Discogs web page (never in text). Errors become `{"error":{"code",...}}` on stdout |
 | `--full` | With `--json`: the complete record instead of the projection, normalized (consistent field names such as `catalog_number`, RFC 3339 timestamps, `null` for an absent or unparseable timestamp; unmodeled fields as Discogs sends them) |
-| `--label` | Filter by label name |
 | `--limit` | Results per page, 1-100 (default: 5) |
-| `--max-requests` | Cap the command's HTTP sends during a client-side scan (`--release-type official`, or `unofficial` with `--format`), `--added-since`, or the `--owned`/`--wanted` reads; cache hits are free. Default: no cap. Rejected on server-side pages without them. See Client-side scans above. |
+| `--max-requests` | Cap the command's HTTP sends (cache hits are free). Only with a client-side scan (above), `--added-since`, `--owned` or `--wanted`. Default: no cap |
 | `--owned` | Mark each release row with your own copies (needs a user): see `agent-discogs skills get collection`. |
 | `--wanted` | Mark each release row with your own wantlist (needs a user): see `agent-discogs skills get marketplace`. |
 | `--added-since` | `search release` only, experimental: releases added on or after `YYYY-MM-DD` (above) |
@@ -94,10 +93,8 @@ agent-discogs search [type] <query> [--flags]
 | `--after` | Continuation cursor copied from the previous `Next page:` / `Continue scan:` line (client-side filtered searches only: `--release-type official`, or `unofficial` with `--format`) |
 | `--release-type` | `official` (default): client-side scan, `≤N` total, continues with `--after`. `unofficial`: filtered by Discogs (`format=Unofficial Release`), exact total, pages with `--page`; with `--format` it falls back to the client-side scan. It returns every unofficial release: bootlegs, counterfeits and pirates alike; for bootlegs only, see Unofficial Releases in the pressings skill's `references/discogs-domain.md`. `all`: no filter. |
 | `--sort` | `date_added` only, and only on `search release ...`: order by when releases were added to Discogs (ascending; add `--desc` for newest first). Undocumented by Discogs and only seen working on release searches, so any other search, or `--desc` without `--sort`, fails with `invalid_argument` before any request. If Discogs drops it, results most likely come back in relevance order with no error. The filtered (default) path keeps the server's order. |
-| `--style` | Filter by style |
 | `--title` | Match release titles, sent as `release_title` (`search artist\|label`: the name) |
 | `--track` | Match track titles; not on `search artist\|label` |
-| `--year` | Filter by release year |
 
 **Examples** (more in [search patterns](search-patterns.md)):
 
@@ -164,7 +161,7 @@ Artist and label profiles (cut to about 300 characters, never inside a ref), rel
 | `--limit` | `releases`, `versions`, `collection`, `lists`, `wantlist`, `inventory`: results per page, 1-100 (default: 5); with a `collection` filter, `wantlist --for-sale` or an `inventory` filter, how many matches to collect |
 | `--page` | Page number, from 1 (server-side pages: `versions` without a `--release-type` scan, `collection` without a filter, `lists`, `wantlist`, `inventory` without a filter, `releases` without `--role` / label `--year`); rejected with a `collection` filter, `wantlist --for-sale`, an `inventory` filter and `versions --release-type official` (or `unofficial --format ...`) |
 | `--after` | Continuation cursor copied from the previous `Next page:` / `Continue scan:` line (`releases --role`, `releases @l... --year`, `versions --release-type official` or `unofficial --format ...`, `collection` with a filter, `wantlist --for-sale`, and `inventory` with a filter, one ref only) |
-| `--max-requests` | `releases --role`, `releases @l... --year`, `versions --release-type official` (or `unofficial --format ...`) or `--market`, `collection` with a filter (also with `--random`), `--count-by` or `--duplicates`, `inventory` with a filter or `--owned`, and `wantlist --for-sale` (3 or more there); one ref only: caps the command's HTTP sends, every lookup included (the text header first, then the username, folder list, wants and collection pages, stats). Default: no cap. `--owned` and `--wanted` send nothing on `releases` and `versions`, so there the cap needs a scan or `--market`. In text under `--fresh` the header is resent every run, so a cap it uses up ends in an empty capped page whose header says to continue with a higher `--max-requests`. See Client-side scans above. |
+| `--max-requests` | Cap the command's HTTP sends, over all its refs: [A cap over several refs](#a-cap-over-several-refs). Without refs, only `collection` with a filter (also with `--random`), `--count-by` or `--duplicates`, `inventory` with a filter or `--owned`, and `wantlist --for-sale` (3 or more there) take it. Default: no cap |
 | `--owned` | `releases`, `versions` and `inventory` only: mark each release row with your own copies (`releases` and `versions` rows carry the count: no extra request). Needs a token or OAuth; details: `agent-discogs skills get collection`. |
 | `--wanted` | `releases` and `versions` only: mark each release row with your own wantlist, from the row's count (no extra request). Needs a token or OAuth; details: `agent-discogs skills get marketplace`. |
 | `-v, --verbose` | `release` only: append notes, credits, and identifiers |
@@ -184,10 +181,7 @@ Artist and label profiles (cut to about 300 characters, never inside a ref), rel
 
 | Flag | Description |
 |------|-------------|
-| `--country` | Filter versions by country |
-| `--format` | Filter versions by format |
-| `--label` | Filter versions by label |
-| `--year` | Filter versions by release year |
+| `--country`, `--format`, `--label`, `--year` | Keep the versions of that country, format, label or release year |
 | `--sort` | `released`, `title`, `format`, `label`, `catno`, or `country` (server-side) |
 | `--desc` | With `--sort`: descending |
 | `--release-type` | `all` (default, unlike `search`, whose default is `official`): every version, unofficial ones included. `unofficial`: the versions whose format lists "Unofficial Release", filtered by Discogs (`format=Unofficial Release`), exact total, pages with `--page`; with `--format` a client-side scan instead. `official`: drops them in a client-side scan, `≤N` total, continues via `--after`, takes `--max-requests` (`--page` is `invalid_argument`). The match is on the whole description, so "Partially Unofficial" counts as official. Bootlegs, counterfeits and pirates all carry it: see Unofficial Releases in the pressings skill. |
@@ -195,20 +189,20 @@ Artist and label profiles (cut to about 300 characters, never inside a ref), rel
 
 ### Which flags apply where
 
-Each flag applies only to the nouns below. Any other flag fails with `invalid_argument` before a request is made, even one set to its default value (`--limit 5`). `--after` and `--max-requests` also need exactly one ref: a cursor continues one listing, and a capped listing continues one ref at a time.
+Each flag applies only to the nouns below. Any other flag fails with `invalid_argument` before a request is made, even one set to its default value (`--limit 5`). `--after` continues one listing: several refs are rejected.
 
 | Noun | Flags besides `--json`, `--full`; with refs `--jsonl`, `--progress` |
 |------|-----------------------------------|
-| `release` | `-v, --verbose`, `-c, --compact`, `--master-year` |
-| `releases @a...` | `--limit`, `--page`, `--role`, `--sort`, `--desc`, `--owned`, `--wanted`, `--after` and `--max-requests` (with `--role`) |
-| `releases @l...` | `--limit`, `--page`, `--year`, `--owned`, `--wanted`, `--after` and `--max-requests` (with `--year`) |
-| `versions` | `--limit`, `--page`, `--country`, `--format`, `--label`, `--year`, `--sort`, `--desc`, `--release-type`, `--owned`, `--wanted`, `--market`, `--currency` (with `--market`), `--after` (with a `--release-type` scan) and `--max-requests` (with a `--release-type` scan or `--market`) |
+| `release` | `-v, --verbose`, `-c, --compact`, `--master-year`, `--max-requests` |
+| `releases @a...` | `--limit`, `--page`, `--role`, `--sort`, `--desc`, `--owned`, `--wanted`, `--max-requests`, `--after` (with `--role`) |
+| `releases @l...` | `--limit`, `--page`, `--year`, `--owned`, `--wanted`, `--max-requests`, `--after` (with `--year`) |
+| `versions` | `--limit`, `--page`, `--country`, `--format`, `--label`, `--year`, `--sort`, `--desc`, `--release-type`, `--owned`, `--wanted`, `--market`, `--currency` (with `--market`), `--max-requests`, `--after` (with a `--release-type` scan) |
 | `collection` | no ref; `--limit`, `--page`, `--sort`, `--desc`, `--format`, `--genre`, `--style`, `--year`, `--label`, `--artist`, `--title`, `--folder`, `--fields`, `--after` and `--max-requests` (with a filter, not `--folder` or `--fields` alone); or `--count-by` with `--top`, the filters, `--folder` and `--max-requests`; or `--duplicates` with the filters, `--folder`, `--fields` and `--max-requests`; or `--random` with the filters, `--folder`, `--fields` and `--max-requests` (with a filter); or `--value` alone |
 | `lists` | no ref; `--limit`, `--page` |
 | `wantlist` | no ref; `--limit`, `--page`, `--for-sale`, `--max-price` and `--currency` (both with `--for-sale`), `--after` and `--max-requests` (with `--for-sale`) |
 | `inventory` | one username, not a ref; `--limit`, `--page`, `--sort`, `--desc`, `--owned`, `--condition`, `--sleeve`, `--ships-from`, `--in-wantlist`, `--max-price` and `--currency` (each needs the other), `--after` (with a filter) and `--max-requests` (with a filter or `--owned`) |
-| `stats` | `--currency` |
-| `artist`, `credits`, `identifiers`, `label`, `list`, `master`, `owned`, `price`, `tracklist` | none |
+| `stats` | `--currency`, `--max-requests` |
+| `artist`, `credits`, `identifiers`, `label`, `list`, `master`, `owned`, `price`, `tracklist` | `--max-requests` |
 
 ### Smart resolution
 

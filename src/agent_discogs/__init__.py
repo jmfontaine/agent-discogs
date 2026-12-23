@@ -84,8 +84,9 @@ Common options (after the command; <command> --help lists them all):
   --jsonl          get, tracks, price: one JSON line per ref, as each ends
   --limit N        Results per page, 1-100
   --page N         A server-side page, from 1 (a client-side scan: --after)
-  --after CURSOR   Continue a client-side scan, as its last line says
-  --max-requests N Cap the HTTP sends of a client-side scan
+  --after CURSOR   Continue a client-side scan, as its list says
+  --max-requests N Cap the HTTP sends of the whole command, all refs together;
+                   without refs, of a client-side scan
 
 Environment:
   DISCOGS_TOKEN        Personal access token (60 requests/min). Otherwise
@@ -99,7 +100,7 @@ Environment:
                        absolute path; otherwise ~/.cache/agent-discogs
 
 Output:
-  A paged text list with more rows ends with how to read on: a 'Next page:' or
+  A paged text list with more rows says how to read on: a 'Next page:' or
   'Continue scan:' command, or a note. A command that calls the API prints a
   budget line on stderr, as 'api: 3 requests · 43/60 left this minute'. A
   failure exits 1: with --json, an {"error":{"code",...}} document on stdout,

@@ -472,17 +472,9 @@ class TestUncappedScan:
         [
             "search x --release-type all",
             "search artist x",
-            "get versions @m1",
-            "get releases @a1",
-            "get releases @l1",
-            "get releases @a1 @a2 --role Main",
-            "get releases @l1 @l2 --year 1999",
-            # Nothing left to cap: Discogs filters, and --owned reads nothing.
-            "get versions @m1 --release-type unofficial",
-            "get versions @m1 --owned",
         ],
     )
-    def test_max_requests_needs_one_scan(
+    def test_a_server_side_search_takes_no_cap(
         self, monkeypatch: pytest.MonkeyPatch, argv: str
     ) -> None:
         self._api(monkeypatch)
@@ -655,15 +647,6 @@ class TestUncappedScan:
         )
         assert outcome == ("stuck" if fresh and cap == "1" else "finished")
 
-    def test_non_listing_noun_names_what_it_takes(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        self._api(monkeypatch)
-        result, sent = self._run("get", "artist", "@a1", "--max-requests", "3")
-        assert result.exit_code == 1
-        assert "--max-requests does not apply to 'get artist'" in result.stderr
-        assert sent == []
-
 
 # 250 versions of a master, 30 of them tagged "Unofficial Release" (ten on
 # each 100-row API page) and 5 "Partially Unofficial", all on the first.
@@ -832,8 +815,6 @@ class TestVersionsReleaseType:
             ["--release-type", "unofficial", "--after", "2:0"],
             ["--release-type", "all", "--after", "2:0"],
             ["--after", "2:0"],
-            ["--release-type", "unofficial", "--max-requests", "3"],
-            ["--max-requests", "3"],
         ],
     )
     def test_rejected_before_any_request(self, args: list[str]) -> None:

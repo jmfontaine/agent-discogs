@@ -31,6 +31,22 @@ In a filtered list, the totals describe the listing before the filter, not your 
 
 For example, the second page of `get releases @l647 --year 1994 --limit 2 --json` reported `"page":2,"total_items":2723,"total_pages":28`: 28 is the number of Discogs pages a full scan reads, not the number of pages of matches, which nothing tells in advance. Continue with `next_cursor` until it is `null`.
 
+## A run stopped by --max-requests
+
+When `--max-requests` runs out, `get` with refs, `tracks` and `price` end their `--json` output with the first unfinished input: its `position` (from 1), its `ref` as typed and `"stop_reason":"max_requests"`, exit 0 unless another ref failed.
+
+```bash
+agent-discogs get stats @r847868 @r352665 --max-requests 3 --json
+```
+
+```json
+[{"ref":"@r847868","title":"The Downward Spiral",...},{"position":2,"ref":"@r352665","stop_reason":"max_requests"}]
+```
+
+- With one ref, the document is that object alone, not a list.
+- When there is a document to keep, the same three keys are added to its document, so its rows and its cursor stay. A client-side scan always has one, even when it read no page; so do a `--market` page and the copies of a `get owned` ref once they are read: `{"pagination":{...,"stop_reason":"max_requests"},"results":[...],"position":1,"ref":"@a3857","stop_reason":"max_requests"}`.
+- **Telling them apart.** An item with `error` is a ref that failed. An item with `stop_reason` beside `position` is the stop: it is always the last item, and the refs past its position were not read. Any other item is the document of its ref. `--jsonl` says it with `kind`: [JSON Lines](#json-lines---jsonl).
+
 ## Releases added since a date
 
 `search release ... --added-since YYYY-MM-DD --json` (see [Releases added since a date](commands.md#releases-added-since-a-date)) returns the whole window at once, with no `pagination`, no `next_cursor` and no `--page`: there is nothing to continue.
@@ -67,7 +83,7 @@ Under `--owned` (`search`, `get versions`, `get releases`, `get inventory`; see 
 {"ref":"@m3719","owned":3,"releases":[{"ref":"@r847868","owned":1,"folders":["Vinyl"]},{"ref":"@r352665","owned":2,"folders":["Vinyl","Uncategorized"]}],"collection":{"complete":true,"records_read":250,"total_records":250}}
 ```
 
-`owned` is the total of copies across the master's releases: `0` when you own none (then there is no `releases`), `null` when a 429 or a [collection that changed between pages](caching-and-budget.md#lists-that-change-between-pages) stopped the read before any copy was found. Each `releases` item is what `get owned @r...` prints for that release, in the order of its first copy in the collection. Every master document carries the `collection` object above, complete or not, so `collection.complete` reads the same way everywhere. `--full` prints `{"instances":[...],"collection":{...}}`: the matching collection records as the SDK normalizes them, in collection order, folders by id.
+`owned` is the total of copies across the master's releases: `0` when you own none (then there is no `releases`), `null` when `--max-requests`, a 429 or a [collection that changed between pages](caching-and-budget.md#lists-that-change-between-pages) stopped the read before any copy was found. Each `releases` item is what `get owned @r...` prints for that release, in the order of its first copy in the collection. Every master document carries the `collection` object above, complete or not, so `collection.complete` reads the same way everywhere. `--full` prints `{"instances":[...],"collection":{...}}`: the matching collection records as the SDK normalizes them, in collection order, folders by id.
 
 ## Wanted rows
 
@@ -147,7 +163,7 @@ Under `--wanted` (`search`, `get versions`, `get releases`; see [Marking rows wi
 Under `get versions --market` (see [--market](commands.md#--market)) each row gets `market`, the object [`get stats`](#stats) prints, after `owned` and `wanted` when those flags are given, and the document gets `market_read` next to `pagination`:
 
 ```json
-{"pagination":{"page":1,"total_items":182,"total_pages":91},"results":[{"ref":"@r847868","title":"The Downward Spiral","released":"1994","country":"US","label":"Nothing Records","catno":"92346-2","format":"CD, Album","have":7621,"want":1354,"market":{"for_sale":45,"lowest":0.79,"currency":"EUR"}},{"ref":"@r352665","title":"The Downward Spiral","released":"2004","country":"US","label":"Interscope Records","catno":"B0003739-36","format":"Album, Deluxe Edition, Remastered","have":1978,"want":735,"market":null}],"market_read":{"complete":false,"rows_read":1,"rows":2,"stop_reason":"max_requests"}}
+{"pagination":{"page":1,"total_items":182,"total_pages":91},"results":[{"ref":"@r847868","title":"The Downward Spiral","released":"1994","country":"US","label":"Nothing Records","catno":"92346-2","format":"CD, Album","have":7621,"want":1354,"market":{"for_sale":45,"lowest":0.79,"currency":"EUR"}},{"ref":"@r352665","title":"The Downward Spiral","released":"2004","country":"US","label":"Interscope Records","catno":"B0003739-36","format":"Album, Deluxe Edition, Remastered","have":1978,"want":735,"market":null}],"market_read":{"complete":false,"rows_read":1,"rows":2,"stop_reason":"max_requests"},"position":1,"ref":"@m3719","stop_reason":"max_requests"}
 ```
 
 - `market` is `{"for_sale": int, "lowest": number, "currency": string}` (`lowest` and `currency` omitted without a price, `"blocked": true` added for a release blocked from sale), or `null` for a row whose lookup was not sent: `--max-requests` or a 429 stopped the lookups first. `null` is unchecked, not "nothing for sale", which is `{"for_sale": 0}`.
@@ -243,7 +259,7 @@ Fields the SDK does not model appear as Discogs sends them. Unlike the projectio
 
 ## JSON Lines (--jsonl)
 
-`get` with refs, `tracks` and `price` accept `--jsonl` in place of `--json`: one JSON object per line, one line per ref in the order given, each written and flushed as soon as its ref ends. A caller reads the first result while the later refs are still being looked up, and the lines already written stay valid if the run is interrupted. One ref gets one line in the same format, success or failure.
+`get` with refs, `tracks` and `price` accept `--jsonl` in place of `--json`: one JSON object per line, one line per ref in the order given, each written and flushed as soon as its ref ends (none past the ref at which `--max-requests` ran out). A caller reads the first result while the later refs are still being looked up, and the lines already written stay valid if the run is interrupted. One ref gets one line in the same format, success or failure.
 
 ```bash
 agent-discogs tracks @r847868 999999999 --jsonl
@@ -256,8 +272,8 @@ agent-discogs tracks @r847868 999999999 --jsonl
 
 Every record has `kind`, `position` (from 1, so a ref given twice has two positions) and `ref`, the argument as typed:
 
-- **`result`**: `result` holds the ref's `--json` document, exactly as `--json` prints it for that ref (with `--full`, the `--full` document: [--full](#--full)).
-- **`incomplete`**: work the command did not finish for this ref, with `stop_reason`. A listing that stopped short keeps its partial document in `result`, and `stop_reason` repeats the document's own (`max_requests`, `rate_limited` or `listing_changed`: [Pagination](#pagination)); a `get versions --market` row not in the cache under `--cached` gives `cache_miss` (the row carries its error, as with `--json`). An interruption (Ctrl-C) writes one record with `"stop_reason":"interrupted"` and no `result` for each ref not done, then exits 130.
+- **`result`**: `result` holds the ref's `--json` document, exactly as `--json` prints it for that ref, without the keys `--json` adds for a stop, which the record itself carries (with `--full`, the `--full` document: [--full](#--full)).
+- **`incomplete`**: work the command did not finish for this ref, with `stop_reason`. A listing that stopped short keeps its partial document in `result`, and `stop_reason` repeats the document's own (`max_requests`, `rate_limited` or `listing_changed`: [Pagination](#pagination)); a `get versions --market` row not in the cache under `--cached` gives `cache_miss` (the row carries its error, as with `--json`). When `--max-requests` runs out, the record of that ref is the last one, with `result` when there is a document to keep: a client-side scan always has one, its `pagination` holding the cursor to continue from even when the scan read no page. An interruption (Ctrl-C) writes one record with `"stop_reason":"interrupted"` and no `result` for each ref not done, then exits 130.
 - **`error`**: `error` holds the error object a `--json` list gives the ref (`code`, `message`, `hint` ...: [Errors under --json](errors.md#errors-under---json)). The later refs still run.
 
 The exit status is the one `--json` gives: 1 when a ref failed (an `error` record, or a `cache_miss`), 0 otherwise, a stopped listing included. An error of the whole command, such as a rejected flag, is the usual `{"error":{...}}` envelope on one line, with no `kind`, and no record follows.

@@ -994,7 +994,7 @@ class TestGetCommand:
                 ["get", "artist", "@a3857", "--limit", "5"],
                 (
                     "--limit does not apply to 'get artist'. "
-                    "'get artist' takes only --json, --jsonl, --full and --progress."
+                    "'get artist' takes --max-requests."
                 ),
             ),
             (
@@ -1029,7 +1029,8 @@ class TestGetCommand:
                 ["get", "release", "@r847868", "--limit", "5"],
                 (
                     "--limit does not apply to 'get release'. "
-                    "'get release' takes --compact, --master-year, --verbose."
+                    "'get release' takes --compact, --master-year, --max-requests, "
+                    "--verbose."
                 ),
             ),
             (

@@ -13,9 +13,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from discogs_sdk import CacheMissError, RateLimitError
+from discogs_sdk import (
+    CacheMissError,
+    RateLimitError,
+    RequestBudgetExhaustedError,
+)
 
-from agent_discogs import trace
 from agent_discogs.pagination import ScanStop, rate_limited_stop
 
 if TYPE_CHECKING:
@@ -80,21 +83,17 @@ def read_markets(
     rows: list[Any],
     *,
     currency: CurrencyCode | None,
-    max_requests: int | None,
     listing_stop: ScanStop | None,
 ) -> MarketRead:
     """One `/marketplace/stats/{id}` lookup per row, in row order, cached
-    like any request. A lookup is sent only while the command's sends are
-    below `max_requests` (cache hits are free), and a 429 stops the lookups
-    with the rows read so far; any other failure propagates. After a
-    listing scan stopped by a 429 (`listing_stop`) nothing is asked."""
+    like any request. A lookup the command's request budget
+    (`--max-requests`) refuses, or a 429, stops the lookups with the rows
+    read so far; any other failure propagates. After a listing scan stopped
+    by a 429 (`listing_stop`) nothing is asked."""
     if listing_stop is not None and listing_stop.reason == "rate_limited":
         return MarketRead(len(rows), stop=listing_stop, unsent=True)
     read = MarketRead(len(rows))
     for row in rows:
-        if max_requests is not None and trace.sends() >= max_requests:
-            read.stop = ScanStop("max_requests", max_requests=max_requests)
-            break
         stats = client.releases.get(row.id).marketplace_stats.get(curr_abbr=currency)
         try:
             market = market_of(stats)
@@ -103,6 +102,9 @@ def read_markets(
             continue
         except RateLimitError as exc:
             read.stop = rate_limited_stop(exc)
+            break
+        except RequestBudgetExhaustedError as exc:
+            read.stop = ScanStop("max_requests", max_requests=exc.limit)
             break
         read.markets[row.id] = market
         if stats.blocked_from_sale:

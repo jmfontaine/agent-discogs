@@ -307,16 +307,9 @@ class TestOwnedRows:
             "search label x --owned",
             "search master x --owned",
             "search release x --owned --added-since 2024-01-01",
-            "get versions @m1 --max-requests 3",
-            "get versions @m1 --owned --max-requests 3",
-            "get versions @m1 @m2 --owned --release-type official --max-requests 3",
-            "get releases @a1 --max-requests 3",
-            "get releases @a1 --owned --max-requests 3",
-            "get releases @l1 --owned --max-requests 3",
             "get release @r1 --owned",
             "get owned @r1 --owned",
             "get owned @m77 --owned",
-            "get owned @m77 --max-requests 3",
             "get owned @m77 --limit 5",
         ],
     )
@@ -454,17 +447,6 @@ class TestOwnedFromStats:
             "@r4": "not owned",
             "@r5": "not owned",
         }
-
-    @pytest.mark.parametrize("argv", list(_LISTINGS))
-    def test_max_requests_with_owned_alone_has_nothing_to_cap(
-        self, monkeypatch: pytest.MonkeyPatch, argv: str
-    ) -> None:
-        h = _AccountHarness(monkeypatch, _Account())
-        result, sent = h.run(*argv.split(), "--owned", "--max-requests", "3", "--json")
-        error = json_error(result)
-        assert error["code"] == "invalid_argument"
-        assert "--owned" not in error["message"]
-        assert sent == []
 
 
 _WANTS = f"{_USER}/wants"
@@ -744,8 +726,6 @@ class TestWantedRows:
             "search label x --wanted",
             "search master x --wanted",
             "search release x --wanted --added-since 2024-01-01",
-            "get versions @m1 --wanted --max-requests 3",
-            "get releases @a1 --wanted --max-requests 3",
             "get release @r1 --wanted",
             "get owned @r1 --wanted",
             "get wantlist --wanted",

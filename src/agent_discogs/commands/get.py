@@ -16,9 +16,15 @@ from typing import Any
 
 import click
 from click.core import ParameterSource
-from discogs_sdk import CacheMissError, CurrencyCode, Discogs, NotFoundError
+from discogs_sdk import (
+    CacheMissError,
+    CurrencyCode,
+    Discogs,
+    NotFoundError,
+    RequestBudgetExhaustedError,
+)
 
-from agent_discogs import account, sanitize, style
+from agent_discogs import account, sanitize, style, trace
 from agent_discogs.account import require_user
 from agent_discogs.client import get_client
 from agent_discogs.collection import (
@@ -37,6 +43,7 @@ from agent_discogs.commands.get_collection import (
 )
 from agent_discogs.commands.get_common import (
     CURRENCIES,
+    fresh,
     option_flag,
     parse_currency,
     price_error,
@@ -50,7 +57,6 @@ from agent_discogs.commands.get_releases import (
     artist_year_error,
     get_releases,
     get_versions,
-    releases_cap_error,
     releases_error,
     versions_error,
     versions_scan,
@@ -60,6 +66,7 @@ from agent_discogs.config import RELEASE_TYPES
 from agent_discogs.errors import classify, error_document, fail, format_error
 from agent_discogs.formatting import (
     format_artist,
+    format_budget_stop,
     format_credits,
     format_identifiers,
     format_label,
@@ -77,6 +84,7 @@ from agent_discogs.inventory import GRADES, grade
 from agent_discogs.json_output import Mode, dump, dump_line, full_dump
 from agent_discogs.pagination import (
     DEFAULT_LIMIT,
+    ScanStop,
     fetch_page,
     max_requests_error,
     next_page_cmd,
@@ -479,11 +487,26 @@ def _complete_sort(
     return [k for k in keys if k.startswith(incomplete)]
 
 
-# Which `get` options each noun takes, by click parameter name. Every other
-# noun takes only the output flags (--json, --jsonl, --full, --progress, in
-# `_JSON_OPTIONS`). The per-ref nuances of `releases` (--role and
-# --sort need an artist, --year a label) are checked in _flag_error.
+# Which `get` options each noun takes, by click parameter name, besides the
+# output flags (--json, --jsonl, --full, --progress, in `_JSON_OPTIONS`).
+# Every noun that takes refs takes --max-requests. The per-ref nuances of
+# `releases` (--role and --sort need an artist, --year a label) are checked
+# in _flag_error.
 NOUN_OPTIONS: dict[str, frozenset[str]] = {
+    **dict.fromkeys(
+        (
+            "artist",
+            "credits",
+            "identifiers",
+            "label",
+            "list",
+            "master",
+            "owned",
+            "price",
+            "tracklist",
+        ),
+        frozenset({"max_requests"}),
+    ),
     "collection": frozenset(
         {
             "after",
@@ -526,7 +549,7 @@ NOUN_OPTIONS: dict[str, frozenset[str]] = {
             "sort",
         },
     ),
-    "release": frozenset({"compact", "master_year", "verbose"}),
+    "release": frozenset({"compact", "master_year", "max_requests", "verbose"}),
     "releases": frozenset(
         {
             "after",
@@ -541,7 +564,7 @@ NOUN_OPTIONS: dict[str, frozenset[str]] = {
             "year",
         },
     ),
-    "stats": frozenset({"currency"}),
+    "stats": frozenset({"currency", "max_requests"}),
     "versions": frozenset(
         {
             "after",
@@ -583,7 +606,7 @@ class GetOptions:
     parameter names and with click's defaults, plus `explicit`, the
     noun-specific options the user supplied (`_explicit_options()`). `get`
     builds it once from what click hands over; the `tracks` and `price`
-    shortcuts use `GetOptions()`, every default and nothing explicit. It
+    shortcuts give it their one option, `--max-requests`. It
     travels as `options` through `_flag_error()`, `_dispatch()` and
     `_run_one()`, while the noun handlers and validators keep narrow keyword
     signatures. A new flag is its click declaration, a field here (a test
@@ -669,8 +692,7 @@ def _explicit_options() -> frozenset[str]:
     """The noun-specific options the user supplied, by parameter name.
 
     Uses click's parameter source rather than the value, so an explicit value
-    equal to the default (`--limit 5`) still counts as supplied. The `tracks`
-    and `price` shortcuts have none of these options, so their set is empty.
+    equal to the default (`--limit 5`) still counts as supplied.
     """
     ctx = click.get_current_context()
     defaults = (None, ParameterSource.DEFAULT, ParameterSource.DEFAULT_MAP)
@@ -740,11 +762,9 @@ def _flag_error(
     `releases --year` on a label, `versions --release-type official` (or
     `unofficial` with `--format`), `collection` with a filter, `wantlist
     --for-sale` and `inventory` with any of its filters. `--max-requests`
-    caps one scan, so it is accepted only where something scans (those
-    listings, `inventory --owned`, `versions --market`, a view of the whole
-    collection), with at most one ref (the nouns that take none reject any
-    ref in their own validator) and at least 1
-    (`pagination.max_requests_error()`).
+    caps the whole command on every noun that takes refs, however many it is
+    given; on the other nouns it is accepted only where something scans
+    (their own checks). It is at least 1 (`pagination.max_requests_error()`).
     """
     noun_error = _noun_error(noun, refs, options, mode)
     if noun_error:
@@ -795,19 +815,10 @@ def _flag_error(
             "--after continues one listing, so it takes exactly one ref "
             f"({len(refs)} given)."
         )
-    if max_requests is not None and noun in ("releases", "versions"):
-        uncapped = releases_cap_error(noun, scans=filtered, market=options.market)
-        if uncapped:
-            return uncapped
     if max_requests is not None and noun == "inventory":
         uncapped = inventory_cap_error(scans=filtered, owned=options.owned)
         if uncapped:
             return uncapped
-    if max_requests is not None and len(refs) > 1:
-        return (
-            "--max-requests caps one scan, so it takes exactly one ref "
-            f"({len(refs)} given): a capped listing continues one ref at a time."
-        )
     if filtered and options.page is not None:
         return (
             "--page is not available while results are filtered client-side "
@@ -822,15 +833,11 @@ def _flag_error(
             parse_cursor(after)
         except ValueError as exc:
             return str(exc)
-    accepted = NOUN_OPTIONS.get(noun, frozenset())
+    accepted = NOUN_OPTIONS[noun]
     rejected = sorted(option_flag(name) for name in explicit - accepted)
     if rejected:
         verb = "does" if len(rejected) == 1 else "do"
-        takes = (
-            ", ".join(sorted(option_flag(name) for name in accepted))
-            if accepted
-            else "only --json, --jsonl, --full and --progress"
-        )
+        takes = ", ".join(sorted(option_flag(name) for name in accepted))
         return (
             f"{', '.join(rejected)} {verb} not apply to 'get {noun}'. "
             f"'get {noun}' takes {takes}."
@@ -976,6 +983,25 @@ def _run_one(
     return _get_tracklist(client, entity_id, mode), False
 
 
+def _budget(
+    client: Discogs, max_requests: int | None
+) -> contextlib.AbstractContextManager[object]:
+    """The `--max-requests` budget shared by every ref of the command: the
+    SDK counts each send against it and refuses the one past it
+    (`RequestBudgetExhaustedError`), so no request, a header or a shared
+    lookup included, can exceed it. Cache hits cost nothing."""
+    if max_requests is None:
+        return contextlib.nullcontext()
+    return client.request_budget(max_requests)
+
+
+def _budget_stop(position: int, ref: str) -> dict[str, Any]:
+    """What `--json` says of the input the budget stopped at, beside the
+    keys of the document when its listing was read in part."""
+    stop = ScanStop("max_requests").document()
+    return {"position": position, "ref": ref, **stop}
+
+
 # The objects in which a ref noun's JSON document reports a read that
 # stopped short (`ScanStop.document()`), in the order they are read.
 _STOP_KEYS = {
@@ -1008,16 +1034,22 @@ def _record(
     `result` with the ref's `--json` document; `incomplete` with it when its
     read stopped short (the document's own `stop_reason`, or `cache_miss`
     for a `get versions --market` row not cached, which fails the command
-    as with `--json`); `error` with the error object of a `--json` list."""
+    as with `--json`), and without it when `--max-requests` ran out before
+    there was one; `error` with the error object of a `--json` list."""
     record: dict[str, Any] = {"kind": "result", "position": position, "ref": ref}
     try:
         document, missed = _run_one(client, noun, ref, options, mode)
+    except RequestBudgetExhaustedError:
+        record.update(_budget_stop(position, ref), kind="incomplete")
+        return record, False
     except Exception as e:  # noqa: BLE001
         record.update(kind="error", error=error_document(e, f"{noun.title()} {ref}"))
         return record, True
     stop = _stop_reason(noun, document) or ("cache_miss" if missed else None)
     if stop is not None:
         record.update(kind="incomplete", stop_reason=stop)
+    if trace.budget_spent():
+        record.update(_budget_stop(position, ref), kind="incomplete")
     record["result"] = document
     return record, missed
 
@@ -1079,7 +1111,8 @@ def _stream(
     progress: bool,
 ) -> None:
     """`--jsonl`: each ref's record (`_record()`), written and flushed as the
-    ref ends, the previous one released before the next lookup. An
+    ref ends, the previous one released before the next lookup. The record
+    of the ref at which `--max-requests` ran out is the last one. An
     interruption (Ctrl-C), from the credential check on, writes an
     `incomplete` record with `stop_reason` `interrupted` for each ref not
     done, then exits 130 as any interrupted command. A command-level error
@@ -1096,15 +1129,19 @@ def _stream(
     failed = False
     done = 0
     try:
-        for position, ref in enumerate(refs, 1):
-            record, ref_failed = _record(client, noun, ref, position, options, mode)
-            with _interrupt_deferred():
-                dump_line(record)
-                done = position
-            failed = failed or ref_failed
-            if progress:
-                _report(record, len(refs))
-            del record
+        with _budget(client, options.max_requests):
+            for position, ref in enumerate(refs, 1):
+                record, ref_failed = _record(client, noun, ref, position, options, mode)
+                with _interrupt_deferred():
+                    dump_line(record)
+                    # Nothing follows a budget stop, an interruption included.
+                    done = len(refs) if trace.budget_spent() else position
+                failed = failed or ref_failed
+                if progress:
+                    _report(record, len(refs))
+                del record
+                if trace.budget_spent():
+                    break
     except KeyboardInterrupt:
         _write_interrupted(refs, done)
         raise
@@ -1149,7 +1186,9 @@ def _dispatch(
     "compare these pressings" is one command; there is no cap on their
     number, and a ref repeated is looked up again (a cache hit when the first
     was cached). A ref that fails, a 429 included, does not stop the later
-    ones, which still send their uncached requests. Output is one block per
+    ones, which still send their uncached requests. `--max-requests` running
+    out does: the ref it stopped at is the last one reported, by position,
+    and a stop alone is no failure. Output is one block per
     ref in ref order, blank-line separated, on stdout: a failing ref
     contributes its `✗` error block and the rest still run; JSON becomes a
     list with `{"ref", "error"}` items for failures. Exit 1 if any ref
@@ -1284,24 +1323,59 @@ def _dispatch(
             print(output)
         return
 
+    _print_refs(client, noun, refs, options, mode)
+
+
+def _print_refs(
+    client: Discogs,
+    noun: str,
+    refs: tuple[str, ...],
+    options: GetOptions,
+    mode: Mode,
+) -> None:
+    """Text or `--json` for the nouns that take refs (see `_dispatch()`): one
+    block per ref, in order, all printed once the last one ended."""
     single = len(refs) == 1
     blocks: list[Any] = []  # one per ref, in order: text/document or error
     failed = False
-    for ref in refs:
-        context = f"{noun.title()} {ref}"
-        try:
-            output, missed = _run_one(client, noun, ref, options, mode)
-            blocks.append(output)
-            failed = failed or missed
-        except Exception as e:  # noqa: BLE001
-            if single:
-                fail(e, context, json_output=mode.json)
-            failed = True
-            if mode.json:
-                blocks.append({"ref": ref, "error": error_document(e, context)})
-            else:
-                # The block goes to stdout with the others.
-                blocks.append(format_error(e, context, color=style.enabled(sys.stdout)))
+    with _budget(client, options.max_requests):
+        for position, ref in enumerate(refs, 1):
+            context = f"{noun.title()} {ref}"
+            output: Any = None
+            try:
+                output, missed = _run_one(client, noun, ref, options, mode)
+                failed = failed or missed
+            except RequestBudgetExhaustedError:
+                pass  # reported below, as the stop of a partial listing is
+            except Exception as e:  # noqa: BLE001
+                if single:
+                    fail(e, context, json_output=mode.json)
+                failed = True
+                output = (
+                    {"ref": ref, "error": error_document(e, context)}
+                    if mode.json
+                    # The block goes to stdout with the others.
+                    else format_error(e, context, color=style.enabled(sys.stdout))
+                )
+            stopped = trace.budget_spent()
+            if stopped and mode.json:
+                partial = output if isinstance(output, dict) else {}
+                output = {**partial, **_budget_stop(position, ref)}
+            if output is not None:
+                blocks.append(output)
+            if stopped and not mode.json and options.max_requests is not None:
+                blocks.append(
+                    format_budget_stop(
+                        options.max_requests,
+                        position,
+                        len(refs),
+                        ref,
+                        partial=output is not None,
+                        fresh=fresh(),
+                    )
+                )
+            if stopped:
+                break
 
     if mode.json:
         dump(blocks[0] if single else blocks)
@@ -1349,6 +1423,19 @@ def _json_options(command: Any) -> Any:
     for option in reversed(_JSON_OPTIONS):
         command = option(command)
     return command
+
+
+def _max_requests_option(where: str = "") -> Any:
+    """`--max-requests` for `get` and its shortcuts; `where` names the nouns
+    without refs that take it."""
+    return click.option(
+        "--max-requests",
+        type=int,
+        metavar="N",
+        help="Send at most N HTTP requests in the whole command, all refs "
+        "together (cache hits are free), and name the first unfinished ref "
+        f"(default: no cap){where}",
+    )
 
 
 def _negative_counts(args: list[str], takes_value: frozenset[str]) -> list[str]:
@@ -1526,14 +1613,10 @@ class _GetCommand(click.Command):
     help="versions: add each row's Marketplace numbers, copies for sale and the "
     "lowest price (one stats request per row)",
 )
-@click.option(
-    "--max-requests",
-    type=int,
-    help="releases --role / @l --year, versions --release-type official (or "
-    "unofficial with --format) or --market, a collection filter (not --folder "
-    "alone; with --random too), --count-by or --duplicates, wantlist --for-sale, "
-    "or an inventory filter or --owned: cap the command's HTTP sends (default: "
-    "no cap)",
+@_max_requests_option(
+    "; collection: with a filter (not --folder alone; with --random too), "
+    "--count-by or --duplicates; wantlist: with --for-sale; inventory: with a "
+    "filter or --owned"
 )
 @click.option(
     "--owned",
@@ -1660,7 +1743,9 @@ def get(
     fails with the fix in the error. Several refs run in sequence, with no
     limit on their number: each costs its own requests (1 for most nouns),
     and a ref that fails, a 429 included, does not stop the later ones,
-    which still send their uncached requests. --jsonl writes each ref's
+    which still send their uncached requests. --max-requests bounds them all
+    together: it stops at the first ref it cannot finish, names it and its
+    position, and exits 0 unless a ref failed. --jsonl writes each ref's
     record as it ends (not for collection, lists, wantlist or inventory).
     """
     if not refs and noun not in REFLESS_NOUNS:
@@ -1685,37 +1770,53 @@ def _shortcut(
     jsonl: bool,
     full: bool,
     progress: bool,
+    max_requests: int | None,
 ) -> None:
     mode = _mode(noun, json_output, full, jsonl, progress)
-    _dispatch(noun, refs, GetOptions(), mode, progress=progress)
+    options = GetOptions(max_requests=max_requests, explicit=_explicit_options())
+    _dispatch(noun, refs, options, mode, progress=progress)
 
 
 @click.command()
 @click.argument("refs", nargs=-1, required=True, metavar="REF...")
 @_json_options
+@_max_requests_option()
 def tracks(
-    refs: tuple[str, ...], json_output: bool, jsonl: bool, full: bool, progress: bool
+    refs: tuple[str, ...],
+    json_output: bool,
+    jsonl: bool,
+    full: bool,
+    progress: bool,
+    max_requests: int | None,
 ) -> None:
     """Shortcut for: get tracklist REF...
 
     REF is a release ref (@r123) or raw id; a master ref fails with how to
     list its releases. Several refs run in sequence, 1 request each (none
     when cached), with no limit on their number; after a 429 the later refs
-    still send theirs. --jsonl writes each ref's record as it ends."""
-    _shortcut("tracklist", refs, json_output, jsonl, full, progress)
+    still send theirs. --max-requests bounds them all together and names the
+    first ref it cannot finish. --jsonl writes each ref's record as it ends."""
+    _shortcut("tracklist", refs, json_output, jsonl, full, progress, max_requests)
 
 
 @click.command()
 @click.argument("refs", nargs=-1, required=True, metavar="REF...")
 @_json_options
+@_max_requests_option()
 def price(
-    refs: tuple[str, ...], json_output: bool, jsonl: bool, full: bool, progress: bool
+    refs: tuple[str, ...],
+    json_output: bool,
+    jsonl: bool,
+    full: bool,
+    progress: bool,
+    max_requests: int | None,
 ) -> None:
     """Shortcut for: get price REF...
 
     REF is a release ref (@r123) or raw id; a master ref fails with how to
     list its releases. Several refs run in sequence, 3 requests each (2 with
     --full, none when cached), with no limit on their number; after a 429
-    the later refs still send theirs. --jsonl writes each ref's record as it
-    ends."""
-    _shortcut("price", refs, json_output, jsonl, full, progress)
+    the later refs still send theirs. --max-requests bounds them all together
+    and names the first ref it cannot finish. --jsonl writes each ref's record
+    as it ends."""
+    _shortcut("price", refs, json_output, jsonl, full, progress, max_requests)
