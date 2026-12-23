@@ -15,6 +15,11 @@ agent-discogs --cached price @r352665      # serve only from the cache; never to
 agent-discogs --fresh get release @r352665 # bypass the cache; go to the API
 ```
 
+Most commands need neither. A command without a flag serves what the cache holds and sends only the requests it lacks, so there is no need to try it under `--cached` first: with one of two releases cached, `get release` on both sends one request.
+
+- `--cached` is for when nothing may be sent: working offline, no requests left this minute, or reprocessing responses already fetched. A miss says only that the response is not in the cache. It is not an answer from Discogs, so it never means that something does not exist, is not owned or is not for sale.
+- `--fresh` is for an answer that must be current ([When to use --fresh](#when-to-use---fresh)). It neither reads the cache nor stores what it fetches.
+
 `--cached` fails with a `cache_miss` error (exit code 1) on any request the cache cannot serve, before any network I/O. `auth login`, whose token check must reach Discogs, refuses to run under it ([auth login under --cached](errors.md#auth-login-under---cached)). With several refs, hits print normally and each miss reports inline, exactly like other per-ref failures; under `--json` the miss item carries `error.code == "cache_miss"`. Three lookups instead report a miss inline, beside the data that was read: the want rows of `get wantlist --for-sale` (exit 1), the rows of `get versions --market` (exit 1) and the master of `get release --master-year` (exit 0); all are described below.
 
 The check is exact: it uses the real cache key at the real moment, so a command that issues several requests fails at the first one that is not cached. There is no separate "is it cached?" query because the answer depends on the whole request sequence a command issues.

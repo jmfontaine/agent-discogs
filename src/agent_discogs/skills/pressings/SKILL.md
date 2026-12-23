@@ -130,7 +130,7 @@ One search per barcode, digits only:
 agent-discogs search release --barcode "606949235024" --release-type all
 ```
 
-A barcode can match several pressings (reissues reuse it, counterfeits copy it): keep every row and confirm with A2 when the runouts are at hand. After an interruption, rerun the batch under `--cached` first: the barcodes already searched cost nothing.
+A barcode can match several pressings (reissues reuse it, counterfeits copy it): keep every row and confirm with A2 when the runouts are at hand. After an interruption, rerun the batch as it was: the barcodes still cached cost nothing.
 
 Cost: 1 per barcode, so 60 barcodes a minute.
 
