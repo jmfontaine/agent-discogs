@@ -19,13 +19,27 @@ jobs:
 
   # The one status check `main` requires. It needs `checks`, which holds every
   # job, so adding, renaming or resizing a job (or a matrix) never touches the
-  # ruleset. Keep its `needs` in step with the jobs of this workflow.
+  # ruleset, only EXPECTED_JOBS in scripts/check_ci_jobs.py. Keep its `needs`
+  # in step with the jobs of this workflow.
   ci-passed:
     name: CI passed
     needs: [checks]
     if: always()
     runs-on: ubuntu-26.04
+    permissions:
+      actions: read # to list the jobs of this run
+      contents: read
     steps:
-      - name: Fail unless every job passed
+      - name: Fail when a job failed
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that every job succeeded
+        # `needs` does not show a job that GitHub canceled for want of a
+        # runner, so ask for the conclusion of each job.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_ci_jobs.py "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 60

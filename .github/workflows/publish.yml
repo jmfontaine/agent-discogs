@@ -12,12 +12,18 @@ jobs:
     uses: ./.github/workflows/checks.yml
 
   # This workflow runs for any `v*` tag, however it was made, and a version on
-  # PyPI can never be replaced: upload nothing unless the built version is a
-  # plain X.Y.Z, the tag names it, and the tagged commit is on main.
+  # PyPI can never be replaced: upload nothing unless every job of `checks`
+  # succeeded, the built version is a plain X.Y.Z, the tag names it, and the
+  # tagged commit is on main.
   release-check:
     name: Release check
     runs-on: ubuntu-26.04
     needs: [checks]
+    permissions:
+      actions: read # to list the jobs of this run
+      contents: read
+    outputs:
+      passed: ${{ steps.passed.outputs.passed }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,6 +32,12 @@ jobs:
           # whether the tagged commit is on main.
           fetch-depth: 0
           persist-credentials: false
+      - name: Check that every job succeeded
+        # `needs` does not show a job that GitHub canceled for want of a
+        # runner, so ask for the conclusion of each job.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_ci_jobs.py "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 60
       - name: Setup uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -39,11 +51,17 @@ jobs:
       - name: Check the tag against the built version
         # GITHUB_REF_NAME is the tag, GITHUB_SHA the commit it points to.
         run: uv run --no-project python scripts/check_release.py dist "$GITHUB_REF_NAME" "$GITHUB_SHA"
+      - name: Record that every check passed
+        id: passed
+        run: echo "passed=true" >> "$GITHUB_OUTPUT"
 
   publish:
     name: Publish
     runs-on: ubuntu-26.04
     needs: [checks, release-check]
+    # An output, not only `needs`: a release check that never got a runner sets
+    # none, whatever result GitHub gives it.
+    if: needs.release-check.outputs.passed == 'true'
     environment: pypi
     permissions:
       contents: read
