@@ -47,6 +47,20 @@ agent-discogs get stats @r847868 @r352665 --max-requests 3 --json
 - When there is a document to keep, the same three keys are added to its document, so its rows and its cursor stay. A client-side scan always has one, even when it read no page; so do a `--market` page and the copies of a `get owned` ref once they are read: `{"pagination":{...,"stop_reason":"max_requests"},"results":[...],"position":1,"ref":"@a3857","stop_reason":"max_requests"}`.
 - **Telling them apart.** An item with `error` is a ref that failed. An item with `stop_reason` beside `position` is the stop: it is always the last item, and the refs past its position were not read. Any other item is the document of its ref. `--jsonl` says it with `kind`: [JSON Lines](#json-lines---jsonl).
 
+## Which shape a command prints
+
+Check the shape before you match output with inputs. A command that takes refs prints one of these:
+
+| Output | Exit | Meaning |
+|---|---|---|
+| Nothing on stdout, `Usage:` and `Error:` text on stderr | 2 | A usage error, such as an unknown option (`--jsn`). Nothing ran, with `--json` or without. Fix the command line |
+| One object `{"error":{...}}`, several refs given or `--jsonl` | 1 | An error of the whole command, such as `--limit` on `get release`. It belongs to no input, not even the first. The message says what to change. Under `--jsonl` it can follow records already written, when the `--resume` file can no longer be written: those stay valid |
+| One object, one ref given with `--json` | 0 or 1 | The document of that ref, or its `error`; the error of the whole command looks the same |
+| A list, several refs given with `--json` | 0 or 1 | One item per ref in the order given, a failed one as `{"ref","error"}`. After a `--max-requests` stop, the stop is the last item and the later refs have none |
+| Lines with `kind`, under `--jsonl` | 0, 1 or 130 | One record per input reported, with its `position`: a `--max-requests` stop leaves out the later inputs, `--resume` the finished ones ([JSON Lines](#json-lines---jsonl)) |
+
+`--json` prints once every ref is done, so an interruption loses what was read. For a long list, `--jsonl` with [`--resume`](#resuming-a-run---resume) keeps each result as it comes and finishes the rest later. Match records with inputs by `position`: a ref can be given twice, and the number of lines is not the number of inputs done, since the last line can be an unfinished one.
+
 ## Releases added since a date
 
 `search release ... --added-since YYYY-MM-DD --json` (see [Releases added since a date](commands.md#releases-added-since-a-date)) returns the whole window at once, with no `pagination`, no `next_cursor` and no `--page`: there is nothing to continue.
@@ -292,7 +306,7 @@ agent-discogs get stats @r847868 @r352665 @r847868 --jsonl --resume run.jsonl --
 
 Run the same command again until it says `nothing left to run` on stderr: every input then has its final record, and that command sends and prints nothing else. Anything else means that something ran or stopped it: records, the `{"error":{...}}` envelope of an error of the whole command, or exit 130 after an interruption.
 
-- **What runs.** With no `FILE`, or an empty one, everything. Otherwise only the inputs `FILE` has no `result` or `error` for, in order and at their original positions; a ref given twice is two inputs. A finished input is never looked up again, whatever the cache holds. An `incomplete` one starts over, a listing from where the command starts it (`--page`, `--after`), not from its partial result: what is still cached is free, but with `--fresh`, or once the cache has expired, a cap below what that input needs stops it at the same place every time, so raise the cap. A `get versions --market` row missing from the cache under `--cached` likewise stays `incomplete` until another command has cached it, and a `listing_changed` stop until the cached pages expire or `agent-discogs cache clear` removes them (adding `--fresh`, as its hint says, makes another run).
+- **What runs.** With no `FILE`, or an empty one, everything. Otherwise only the inputs `FILE` has no `result` or `error` for, in order and at their original positions; a ref given twice is two inputs. A finished input is never looked up again, whatever the cache holds. An `incomplete` one starts over, a listing from where the command starts it (`--page`, `--after`), not from its partial result: what is still cached is free, but with `--fresh`, or once the cache has expired, a cap below what that input needs stops it at the same place every time, so raise the cap. A `get versions --market` row missing from the cache under `--cached` likewise stays `incomplete` until another command has cached it, a `rate_limited` one until the wait is over, and a `listing_changed` stop until the cached pages expire or `agent-discogs cache clear` removes them (adding `--fresh`, as its hint says, makes another run).
 - **What is printed.** On stdout, only the records of this command. On stderr, when `FILE` holds finished inputs, `resume: 3 of 5 inputs done, 1 of them failed; continuing at input 4, @r352665`. The exit status is that of the whole run: 1 when an input failed, in an earlier command too.
 - **What must stay the same.** The noun, every input and its order, and each option that changes a result: the noun's own flags, `--full`, `--cached` and `--fresh`. A `FILE` of another command is refused before any request, naming the difference ([Errors under --json](errors.md#errors-under---json)). `--max-requests`, `--wait`, `--progress`, `--debug`, `--budget-json` and `--color` may change from one command to the next. The account is not recorded: with `get owned`, `--owned` or `--wanted`, keep the same one.
 - **What `FILE` holds.** JSON Lines: first the run, `{"kind":"run","version":1,"noun":"stats","refs":[...],"options":{...}}`, then each record as printed, but for the `interrupted` ones. It holds no credential, but it does hold the results, your own copies and notes included. Each record goes to `FILE` before stdout. Use one command at a time per `FILE`, and never redirect stdout to it.
@@ -303,7 +317,7 @@ The results of the whole run are in `FILE`, at most one final record per positio
 jq -c -s 'map(select(.kind == "result" or .kind == "error")) | sort_by(.position)[]' run.jsonl
 ```
 
-**Retrying failures.** An `error` ends its input, so a rerun does not repeat it. For a failure worth retrying (`rate_limited`, `connection_error`), leave its record out of a copy, and resume the copy with the same command:
+**Retrying failures.** An `error` ends its input, so a rerun does not repeat it. A retry can help after `rate_limited` (once the wait is over), `bad_response`, an `api_error` whose `status` is 5xx, and a `connection_error` whose hint says to retry. After `invalid_argument` the input itself must change. After `not_found`, check the ref, whether the credentials can see it (a private list), and what else the command looks up (`--market` reads each row's release). A corrected list is another run, with its own `FILE`. To retry, leave the records of those failures out of a copy, and resume the copy with the same command:
 
 ```bash
 jq -c 'select(.error.code != "rate_limited")' run.jsonl > retry.jsonl

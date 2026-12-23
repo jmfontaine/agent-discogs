@@ -2,25 +2,11 @@
 
 ## Type-Specific Strategies
 
-### Finding a specific album pressing
+### Finding an artist, a label, an album or a pressing
 ```bash
-# Start broad, narrow with filters
-agent-discogs search release "The Downward Spiral" --year 1994 --country US
-agent-discogs search release "The Downward Spiral" --format "Vinyl" --label "Nothing Records"
-```
-
-### Finding an artist or a label
-```bash
-# The type avoids release noise
-agent-discogs search artist "Nine Inch Nails"
-agent-discogs search label "Nothing Records"
-```
-
-### Finding all pressings of an album
-```bash
-# Search for the master, then explore versions
-agent-discogs search master "The Downward Spiral"
-agent-discogs get versions @m3719
+agent-discogs search artist "Nine Inch Nails"   # the type avoids release noise; labels alike
+agent-discogs search master "The Downward Spiral"   # then every pressing: get versions @m3719
+agent-discogs search release "The Downward Spiral" --year 1994 --country US   # one pressing: narrow with filters
 ```
 
 ### Finding the newest additions
@@ -48,9 +34,7 @@ Effective filter combinations for narrowing results:
 | Goal | Filters |
 |------|---------|
 | Original pressing | `--year <original-year> --country <origin-country>` |
-| Specific format | `--format "Vinyl"` or `--format "CD"` |
 | Label + catalog | `--label "Nothing Records" --catno "INT-92346"` |
-| Region-specific | `--country US` or `--country UK` or `--country Japan` |
 | Genre exploration | `--genre "Electronic" --style "Industrial"` (Electronic requires a style) |
 
 ## Catalog Number, Barcode and Runout Searches
@@ -67,10 +51,6 @@ agent-discogs search artist --anv "Trane"   # artists credited under that name v
 ```
 
 `--credit` is broad: quoting the name does not make it a phrase match and a role word (`"Rudy Van Gelder Engineer"`) returns nothing, so narrow it with `--artist`, `--genre`, `--format` or `--year`. `get releases @a... --role Engineer` can match nothing (discography rows carry few roles); `get credits @r...` shows who did what on one release. Discogs answers a filter it cannot match with an empty page, so `--credit` or `--track` on `search artist|label` and `--anv` on `search release|master|label` fail with `invalid_argument` before any request.
-
-## Handling Ambiguous Results
-
-A popular album has hundreds of pressings: add a year, country or format filter, or find its master (`search master`) and compare with `get versions` and its filters.
 
 ## Page Size and Completion
 
