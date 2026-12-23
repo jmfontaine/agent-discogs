@@ -22,6 +22,8 @@ The output of each, line by line and in JSON, is in [references/commands.md](ref
 
 **"Price data requires seller settings"** (`seller_settings_required`) from `price`: not a bad ref. The release exists, but Discogs only serves price suggestions to accounts with seller settings filled out. Nothing to retry: use `get stats @r...` for the count for sale and the lowest price, with its currency, instead.
 
+**An unchecked row is not a "no".** A `--market` row with no `for sale:` tail or with a `✗`, and a row marked `· wanted ?`, are *unresolved*, not "none for sale" or "not wanted": see Reporting Results in `agent-discogs skills get core`.
+
 ## What the API cannot filter or find
 
 **What `get wantlist --for-sale` cannot filter:** condition, sleeve condition, seller location and shipping. The Discogs API has no endpoint listing a release's copies for sale, only per-release stats (the count and one lowest price across every condition and location), so for those, send the user to the release's Marketplace page on the Discogs website. `get inventory` filters on condition, sleeve and ships-from, but only within one seller you already know.
