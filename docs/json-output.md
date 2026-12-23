@@ -20,7 +20,7 @@ Errors under `--json` are described in [Errors](errors.md#errors-under---json).
 
 ## Pagination
 
-A page of a listing is wrapped as `{"pagination":{...},"results":[...]}`. Two documents have their own shape instead: [`get collection --random`](#collection) (`{"random":{...},"results":[...]}`) and [`search release ... --added-since`](#releases-added-since-a-date) (`{"complete","total","results"}`). The `pagination` envelope is the exception to omitted empty fields:
+A page of a listing is wrapped as `{"pagination":{...},"results":[...]}`. Two documents have their own shape instead: [`get collection --random`](#collection) (`{"random":{...},"results":[...]}`) and [`search release ... --added-since`](#releases-added-since-a-date) (`{"complete","total","boundary","results"}`). The `pagination` envelope is the exception to omitted empty fields:
 
 - `page`, `total_items` and `total_pages` are always present, with `null` totals only when a scan stopped before reading any page;
 - a filtered list always adds `filtered`, `capped` and `next_cursor`, `null` when nothing remains;
@@ -36,13 +36,14 @@ For example, the second page of `get releases @l647 --year 1994 --limit 2 --json
 `search release ... --added-since YYYY-MM-DD --json` (see [Releases added since a date](commands.md#releases-added-since-a-date)) returns the whole window at once, with no `pagination`, no `next_cursor` and no `--page`: there is nothing to continue.
 
 ```json
-{"complete":true,"total":1,"results":[{"ref":"@r847868","url":"https://www.discogs.com/release/847868-Nine-Inch-Nails-The-Downward-Spiral","title":"Nine Inch Nails - The Downward Spiral","year":1994,"country":"US","label":"Nothing Records","catno":"92346-2","formats":"CD (Album)","added":"2026-09-01T10:15:00-07:00","master":"@m3719"}]}
+{"complete":true,"total":1,"boundary":{"ref":"@r352665","added":"2005-01-03T23:17:26-08:00"},"results":[{"ref":"@r847868","url":"https://www.discogs.com/release/847868-Nine-Inch-Nails-The-Downward-Spiral","title":"Nine Inch Nails - The Downward Spiral","year":1994,"country":"US","label":"Nothing Records","catno":"92346-2","formats":"CD (Album)","added":"2026-09-01T10:15:00-07:00","master":"@m3719"}]}
 ```
 
 - `complete` is `false` when `--max-requests` stopped the walk before it reached the first release older than the cutoff, so releases may be missing.
 - `total` counts the rows found, after `--release-type`, before an explicit `--limit`, which cuts `results` only.
+- `boundary` is the first release the scan found before the cutoff, with its `ref` and `added` timestamp. It is not a match: `total` and `results` leave it out, and it is taken before any local `--release-type` filtering, so it may be of another release type. The key is absent when the search ran out of results before the cutoff, or when `complete` is `false`. What it proves rests on the [order Discogs returns](commands.md#releases-added-since-a-date).
 - A row is `ref`, `url`, `title` (`Artist - Title`), `year`, `country`, `label`, `catno`, `formats`, `added` and `master`, with empty fields dropped. `formats` is one string, as `get release` gives it, not the `format` array of a search row; `added` is the full RFC 3339 timestamp of when the release was added to Discogs.
-- Under `--json --full` each row is the SDK's release record.
+- Under `--json --full` each row is the SDK's release record; `boundary` stays the same two fields.
 
 ## Owned rows
 

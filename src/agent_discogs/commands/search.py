@@ -29,7 +29,11 @@ from agent_discogs.pagination import (
     parse_cursor,
     sort_params,
 )
-from agent_discogs.projections import project_added_release, project_search_result
+from agent_discogs.projections import (
+    project_added_release,
+    project_boundary,
+    project_search_result,
+)
 from agent_discogs.style import off_for_json
 
 if TYPE_CHECKING:
@@ -217,7 +221,10 @@ def _search_added_since(
     `releases_added_since()` helper walks the date-sorted search and looks up each
     release, so every row has its `date_added`. `keep` ("official" or
     "unofficial") filters on the looked-up formats, at no extra request;
-    `limit` (an explicit `--limit`) cuts the rows shown, not the requests."""
+    `limit` (an explicit `--limit`) cuts the rows shown, not the requests.
+    The boundary, the release before the cutoff that ended the scan, is
+    reported as the SDK gives it: neither the filter nor the limit applies,
+    and a scan that ran out of results or was stopped has none."""
     try:
         # Discogs' largest pages: the fewest search requests per window.
         found = releases_added_since(
@@ -239,13 +246,15 @@ def _search_added_since(
 
     if json_output:
         try:
-            document = {
+            document: dict[str, Any] = {
                 "complete": found.complete,
                 "total": len(releases),
-                "results": [
-                    full_dump(r) if full else project_added_release(r) for r in shown
-                ],
             }
+            if found.boundary is not None:
+                document["boundary"] = project_boundary(found.boundary)
+            document["results"] = [
+                full_dump(r) if full else project_added_release(r) for r in shown
+            ]
         except Exception as e:  # noqa: BLE001
             fail(e, "Search", json_output=True)
         dump(document)
@@ -258,6 +267,7 @@ def _search_added_since(
             since=since.isoformat(),
             total=len(releases),
             complete=found.complete,
+            boundary=found.boundary,
             max_requests=max_requests,
         )
     except Exception as e:  # noqa: BLE001
@@ -271,7 +281,8 @@ def _search_added_since(
     "--added-since",
     type=click.DateTime(formats=["%Y-%m-%d"]),
     help="search release only: releases added on or after YYYY-MM-DD, newest "
-    "first (experimental)",
+    "first, then the first older release, the boundary, when the scan met one "
+    "(experimental)",
 )
 @click.option(
     "--after",

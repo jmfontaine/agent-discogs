@@ -6,6 +6,8 @@ its web link as `url`. It is not field for field. Where the JSON differs from
 the text:
 
 - `url`, which the text never prints;
+- the timestamp of the `--added-since` `boundary` as Discogs sent it, where
+  the text converts it to UTC;
 - timestamps in full (RFC 3339) where the text prints a day: release and
   `--added-since` `added`, collection `added`, `get lists` `changed`,
   inventory `listed`;
@@ -59,6 +61,8 @@ from agent_discogs.rows import (
 )
 
 if TYPE_CHECKING:
+    from discogs_sdk.helpers import ReleaseBoundary
+
     from agent_discogs.wantlist import Market
 
 
@@ -174,6 +178,16 @@ def project_added_release(rel: Any) -> dict[str, Any]:
             "master": make_ref("master", master_id) if master_id else None,
         }
     )
+
+
+def project_boundary(boundary: ReleaseBoundary) -> dict[str, Any]:
+    """The release that ended a `search --added-since` scan, the first one
+    before the cutoff. The SDK result carries its id and date only, so there
+    is no `url`; `--full` has no longer record and uses this too."""
+    return {
+        "ref": make_ref("release", boundary.id),
+        "added": _timestamp(boundary.date_added),
+    }
 
 
 def project_release(
