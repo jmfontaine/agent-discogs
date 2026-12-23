@@ -33,10 +33,10 @@ Links to `references/...` in a guide are paths under its own skill's directory. 
 
 Each skill holds recipes for recurring requests, by stable ID: the commands, what they cost, and a status, `works` (one command, small output), `works, costly` (the cost is stated) or `not possible` (with why), one per part of the request when its parts differ. A `works, costly` or `not possible` entry ends with what would make it cheaper or possible. Load the skill that holds the task:
 
-- core ([references/tasks.md](references/tasks.md)): names, credits, label catalogues, big jobs: F3, F4, G1, G3, H1, I1, I2
+- core ([references/tasks.md](references/tasks.md)): names, credits, label catalogues, new additions, big jobs: F3, F4, G1, G3, H1, I1, I2, I3
 - collection: what I own, where, how many, and its value: A4, B1, B2, B3, B4, B5, B6, B7, B8, B9, B10, B11, B12, C1, C2, C3, D6, F5, G4
 - marketplace: prices, copies for sale, the wantlist, inventories: C4, C5, C6, C7, C8, D1, D2, D3, D4, D5, E1, E2, E3, E5, H2
-- pressings: barcodes, runouts, catalog numbers, originals, matching files: A1, A2, A3, A5, A6, E4, F1, F2
+- pressings: barcodes, runouts, catalog numbers, originals, matching files: A1, A2, A3, A5, A6, A7, E4, F1, F2
 - tracks: non-album, bonus, appearances, versions, remixes: G2, G5, G6, G7, G8, G9, G10, G11
 
 ## Setup
@@ -101,7 +101,7 @@ Color is off when stdout is a pipe, and a `--json` command is never colored. If 
 | Label catalogue | `get releases @l...` — copy `@l...` from a release's `Label:` line; a page can be short: [repeated rows dropped](references/commands.md#get) |
 | Band → member → solo work | `get artist @a...` → copy a `[@a...]` from `Members:` → `get releases @a...` |
 | Newest additions first | `search release --artist "<name>" --sort date_added --desc` (release searches only; undocumented by Discogs) |
-| Recently added releases / unofficial releases | `search release --artist "<name>" --release-type all --added-since YYYY-MM-DD --max-requests 60` (experimental; one request per release in the window); `--release-type unofficial`: [search patterns](references/search-patterns.md#releases-or-unofficial-releases-added-since-a-date) |
+| Recently added releases / unofficial releases | `search release --artist "<name>" --release-type all --added-since YYYY-MM-DD --max-requests 60` (experimental; 1 request per release in the window): I3; `--release-type unofficial`: [search patterns](references/search-patterns.md#releases-or-unofficial-releases-added-since-a-date) |
 | Which are bootlegs, how many? | First follow Unofficial releases in `agent-discogs skills get pressings`: `--release-type unofficial` lists counterfeits and pirates too |
 | Release notes, credits, identifiers, companies (pressing plant) | `get release @r... -v` (`--json`: image URLs too) |
 | Who produced / engineered / played on this? | `get credits @r...` → follow a `[@a...]` into `get releases @a...` |

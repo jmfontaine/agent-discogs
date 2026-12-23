@@ -26,7 +26,9 @@ _SKILLS_DIR = REPO_ROOT / "src" / "agent_discogs" / "skills"
 
 # The skill each task belongs to.
 SKILL_OF = {
-    **dict.fromkeys(("A1", "A2", "A3", "A5", "A6", "E4", "F1", "F2"), "pressings"),
+    **dict.fromkeys(
+        ("A1", "A2", "A3", "A5", "A6", "A7", "E4", "F1", "F2"), "pressings"
+    ),
     **dict.fromkeys(
         ("A4", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9", "B10", "B11"),
         "collection",
@@ -37,15 +39,18 @@ SKILL_OF = {
         "marketplace",
     ),
     **dict.fromkeys(("E3", "E5", "H2"), "marketplace"),
-    **dict.fromkeys(("F3", "F4", "G1", "G3", "H1", "I1", "I2"), "core"),
+    **dict.fromkeys(("F3", "F4", "G1", "G3", "H1", "I1", "I2", "I3"), "core"),
     **dict.fromkeys(("G2", "G5", "G6", "G7", "G8", "G9", "G10", "G11"), "tracks"),
 }
 # The tasks nothing can do today; every other task has a recipe test below.
 NOT_POSSIBLE = ("B10", "C7", "D3", "E3", "F4", "H1", "H2")
 # What the docs write in place of a value the user supplies.
 PLACEHOLDERS = {
+    "<another pick>": "@r900003",
     "<etching>": "INTD-92346",
     "<folder>": "CDs",
+    "<other edition>": "@r900003",
+    "<pick>": "@r900005",
     "<seller>": "melomane",
     "<your username>": "me",
 }
@@ -123,9 +128,19 @@ LISTINGS = 120  # listings of any seller's inventory: 2 pages
 TDS = "The Downward Spiral"
 NIN = {"id": 3857, "name": "Nine Inch Nails", "join": ""}
 NOTHING = {"id": 647, "name": "Nothing Records", "catno": "INT-92346"}
-# The versions of master 3719; 900003 shares 847868's barcode.
+# The versions of master 3719; 900003 shares 847868's barcode, under another
+# catalog number.
 VERSIONS = [847868, 352665, *range(900001, 900011)]
 VINYL = {352665, 900002, 900004, 900006, 900008, 900010}
+# When a release was added to Discogs, newest first: what a search sorted by
+# date lists. The last two are older than I3's cutoff.
+ADDED = {
+    900005: "2026-11-20T10:00:00-08:00",
+    900004: "2026-09-14T10:00:00-07:00",
+    900003: "2026-08-02T10:00:00-07:00",
+    352665: "2005-01-03T23:17:26-08:00",
+    900006: "2004-05-01T10:00:00-07:00",
+}
 # Copy number: (release id, folder id). Every other copy n is release
 # 2000 + n, in Uncategorized (1).
 COPIES = {0: (847868, 5), 1: (352665, 1), 140: (847868, 1)}
@@ -171,6 +186,11 @@ def for_sale(release_id: int) -> int:
     return 45 if release_id == 847868 else release_id % 4
 
 
+def catno_of(release_id: int) -> str:
+    """The catalog number on the sleeve of a pressing."""
+    return "INTSD-92346" if release_id == 900003 else "INT-92346"
+
+
 def lowest(release_id: int) -> float:
     return 0.8 if release_id == 847868 else 5.0 + release_id % 40
 
@@ -203,7 +223,7 @@ def _tds(release_id: int) -> dict[str, Any]:
         "title": TDS,
         "year": 2004 if release_id == 352665 else 1994,
         "artists": [NIN],
-        "labels": [NOTHING],
+        "labels": [{**NOTHING, "catno": catno_of(release_id)}],
         "formats": [{"name": "Vinyl" if release_id in VINYL else "CD"}],
         "genres": ["Electronic", "Rock"],
         "styles": ["Industrial"],
@@ -331,6 +351,7 @@ def _release(release_id: int) -> dict[str, Any]:
             }
         ],
         "images": [{"type": "primary", "uri": f"https://img/{release_id}.jpg"}],
+        "date_added": ADDED.get(release_id),
     }
 
 
@@ -343,6 +364,8 @@ def _search(params: dict[str, str]) -> dict[str, Any]:
     ids = [847868, 900003] if "barcode" in params else [847868, 352665]
     if "catno" in params:
         ids = [847868]
+    if params.get("sort") == "date_added":
+        ids = list(ADDED)
     rows = [
         {
             "id": i,
@@ -351,7 +374,7 @@ def _search(params: dict[str, str]) -> dict[str, Any]:
             "year": "1994",
             "country": "US",
             "label": ["Nothing Records"],
-            "catno": "INT-92346",
+            "catno": catno_of(i),
             "format": ["Vinyl", "LP"] if i in VINYL else ["CD", "Album"],
             "master_id": 3719,
             "community": {"have": 7618, "want": 1355},
@@ -368,7 +391,7 @@ def _version(release_id: int) -> dict[str, Any]:
         "released": "2004" if release_id == 352665 else "1994",
         "country": "US",
         "label": "Nothing Records",
-        "catno": "INT-92346",
+        "catno": catno_of(release_id),
         "format": "Vinyl, LP, Album" if release_id in VINYL else "CD, Album",
         "stats": _stats(release_id),
     }
@@ -685,9 +708,12 @@ def _account(path: str, params: dict[str, str]) -> object:
         return _VALUE
     if path == f"{_ME}/wants":
         return _page([_want(n) for n in range(WANTS)], params, "wants")
+    records = [_record(n) for n in range(COLLECTION)]
+    if path.startswith(f"{_ME}/collection/releases/"):
+        release_id = int(path.rpartition("/")[2])
+        return _page([r for r in records if r["id"] == release_id], params, "releases")
     folder = _FOLDER.fullmatch(path)
     assert folder, path
-    records = [_record(n) for n in range(COLLECTION)]
     if folder_id := int(folder[1]):
         records = [r for r in records if r["folder_id"] == folder_id]
     return _page(records, params, "releases")
@@ -779,6 +805,12 @@ class Run(NamedTuple):
         return [
             line.split()[0] for line in self.stdout.splitlines() if line[:2] == "@r"
         ]
+
+    def fitting(self, clue: str) -> list[str]:
+        """The refs of the `get release -c -v` entries that carry `clue`, a
+        text seen on the copy."""
+        entries = re.split(r"^(?=@r\d+ \[release\])", self.stdout, flags=re.MULTILINE)
+        return [entry.split()[0] for entry in entries if clue in entry]
 
     def json(self) -> Any:
         return json.loads(self.stdout)
@@ -895,11 +927,38 @@ def test_every_task_has_a_status() -> None:
 
 @recipe("A1", "works")
 def test_a1_barcode_with_ownership_and_wants(discogs: World) -> None:
-    (search,) = commands("A1")
+    search, *_ = commands("A1")
     run = discogs.run(search)
     assert len(run.sent) == 1 + 1 + pages(COLLECTION) + pages(WANTS)
     assert run.row("@r847868").endswith("→ @m3719 · owned ×2 · not wanted")  # noqa: RUF001
     assert run.row("@r900003").endswith("→ @m3719 · not owned · wanted")
+
+
+@pytest.mark.parametrize("copies", [0, 1])
+def test_a1_partial_read_leaves_an_edition_undecided(
+    discogs: World, monkeypatch: pytest.MonkeyPatch, copies: int
+) -> None:
+    """The cap reads 1 of the 2 collection pages. `owned ?` is the same whether
+    page 2 holds a copy of 900003 or not; only the later reads tell."""
+    if copies:
+        monkeypatch.setitem(COPIES, 120, (900003, 1))
+    _, capped, check = commands("A1")
+    run = discogs.run(capped)  # exit 0
+    assert len(run.sent) == 3
+    assert "stopped at --max-requests 3 (100 of 150 records read)" in run.stdout
+    assert run.row("@r847868").endswith("· owned")  # the copy on page 2 is missing
+    assert run.row("@r900003").endswith("· owned ?")
+
+    answer = "owned: Uncategorized" if copies else "not owned"
+    run = discogs.run(check)
+    assert len(run.sent) == 2 + 1  # 1 per edition, the folder list
+    assert run.row("@r847868") == "@r847868 owned ×2: CDs, Uncategorized"  # noqa: RUF001
+    assert run.row("@r900003") == f"@r900003 {answer}"
+
+    run = discogs.run(capped)  # reads on past the cached page
+    assert len(run.sent) == pages(COLLECTION) - 1
+    assert run.row("@r847868").endswith("· owned ×2")  # noqa: RUF001
+    assert run.row("@r900003").endswith("· owned" if copies else "· not owned")
 
 
 @recipe("A2", "works, costly")
@@ -948,6 +1007,30 @@ def test_a6_identifiers_and_notes(discogs: World) -> None:
     assert "Notes: Mastered at Future Disc." in run.stdout
     assert "Barcode: 606949235024" in run.stdout
     assert "Mastered At: Future Disc [@l265644]" in run.stdout
+
+
+@recipe("A7", "works, costly", "not possible")
+def test_a7_runout_and_sleeve_disagree(discogs: World) -> None:
+    search, compare = commands("A7")
+    run = discogs.run(search)
+    assert len(run.sent) == 1
+    assert run.sent[0][1]["barcode"] == "606949235024"
+    candidates = run.refs()
+    assert candidates == ["@r847868", "@r900003"]
+    run = discogs.run(compare)
+    assert len(run.sent) == len(candidates)  # 1 per edition
+    assert run.fitting("Barcode: 606949235024") == candidates
+    # Clues seen on the copy, which no response carries as such: the runout
+    # read off the disc, and the catalog number in a seller's photo.
+    runout, sleeve = "INTD-92346 847868 TB", "(INTSD-92346)"
+    assert run.fitting(runout) == ["@r847868"]
+    assert run.fitting(sleeve) == ["@r900003"]  # no edition fits both: unresolved
+    # What a photo of both together could show instead: one edition fits both.
+    assert run.fitting("INTD-92346 900003 TB") == run.fitting(sleeve)
+    assert run.fitting("(INT-92346)") == run.fitting(runout)
+    images = discogs.run([*compare, "--json"])
+    assert images.sent == []
+    assert images.stdout.count("https://img/") == len(candidates)
 
 
 @recipe("E4", "works, costly")
@@ -1364,6 +1447,55 @@ def test_i2_no_username_needed(discogs: World) -> None:
     run = discogs.run(wantlist)
     assert paths(run.sent) == ["/oauth/identity", "/users/me/wants"]
     assert run.stdout.startswith("Wantlist: me ")
+
+
+@recipe("I3", "works, costly", "works")
+def test_i3_date_window_then_details_from_the_cache(discogs: World) -> None:
+    scan, details = commands("I3")
+    window = [f"@r{i}" for i, added in ADDED.items() if added >= "2026-07-08"]
+    run = discogs.run(scan)
+    assert run.refs() == window
+    assert "Boundary: @r352665 · added 2005-01-04T07:17:26Z" in run.stdout
+    assert len(run.sent) == pages(len(ADDED)) + len(window) + 1
+    picks = [arg for arg in details if arg.startswith("@")]
+    assert set(picks) < set(window)
+    for noun in ("credits", "identifiers"):
+        assert discogs.run(["get", noun, *picks]).sent == []
+    run = discogs.run(details)
+    assert run.sent == []
+    for pick in picks:
+        assert run.fitting(f"INTD-92346 {pick[2:]} TB") == [pick]
+
+
+def test_i3_capped_window_is_partial(discogs: World) -> None:
+    scan, details = commands("I3")
+    capped = [*scan[:-1], "3"]
+    assert scan[-2] == "--max-requests"
+    run = discogs.run(capped)
+    assert len(run.sent) == 3
+    assert run.refs() == ["@r900005", "@r900004"]  # 900003 is in the window too
+    assert "Stopped at --max-requests 3: the result may be incomplete" in run.stdout
+    # Only the pick the scan did not reach is asked for.
+    assert paths(discogs.run(details).sent) == ["/releases/900003"]
+    run = discogs.run(capped)
+    assert paths(run.sent) == ["/releases/352665"]  # the release that ends it
+    assert run.refs() == ["@r900005", "@r900004", "@r900003"]
+    assert "Stopped at" not in run.stdout
+
+
+def test_i3_window_without_an_older_release(discogs: World) -> None:
+    scan, _ = commands("I3")
+    run = discogs.run([*scan, "--added-since", "2004-01-01"])
+    assert "Boundary:" not in run.stdout
+    assert len(run.sent) == pages(len(ADDED)) + len(ADDED)
+
+
+def test_i3_fresh_reuses_no_lookup(discogs: World) -> None:
+    scan, details = commands("I3")
+    discogs.run(["--fresh", *scan])  # stores nothing
+    assert len(discogs.run(details).sent) == 2
+    discogs.run(scan)
+    assert len(discogs.run(["--fresh", *details]).sent) == 2
 
 
 # tracks:
