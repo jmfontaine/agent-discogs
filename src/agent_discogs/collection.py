@@ -18,6 +18,7 @@ names each copy's notes and custom fields (`custom_fields()`,
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import random
 from collections import Counter
@@ -26,7 +27,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import click
-from discogs_sdk import RateLimitError
+from discogs_sdk import RateLimitError, RequestBudgetExhaustedError
 
 from agent_discogs import account, rows, trace
 from agent_discogs.inventory import short_grade
@@ -433,10 +434,10 @@ def unread(stop: ScanStop) -> CollectionRead:
 
 def _collection_read(client: Discogs) -> Ownership:
     """The collection `get owned @m...` answers from: the same read as
-    `--owned`, once per invocation, uncapped (`get owned` takes no
-    `--max-requests`). A 429 is a stop (the part read answers); any other
-    error, `CacheMissError` included, propagates, and the next master ref
-    tries the read again."""
+    `--owned`, once per invocation. Under `--max-requests`, `get`'s own
+    request budget caps it, so no cap is passed on: a refused page is a stop,
+    as is a 429 (the part read answers); any other error, `CacheMissError`
+    included, propagates, and the next master ref tries the read again."""
     meta = click.get_current_context().meta
     if _OWNERSHIP not in meta:
         meta[_OWNERSHIP] = _read_ownership(
@@ -667,14 +668,19 @@ def field_values(record: Any, fields: dict[int, CustomField]) -> dict[str, str]:
 
 def copies(client: Discogs, release_id: int, *, folders: bool) -> Copies:
     """One request for the release's instances, plus, with `folders` and at
-    least one copy, the folder list (once per invocation) to name them."""
+    least one copy, the folder list (once per invocation) to name them. When
+    `--max-requests` refuses the folder list, the copies are kept with their
+    folders named by id (`folder 5`), and `get` reports the stop."""
     user = account.user(client)
     page = fetch_page(
         user.collection.releases.get(release_id).list, page=1, per_page=MAX_LIMIT
     )
     names: list[str] = []
     if folders and page.items:
-        names = folders_of(folder_names(user), page.items)
+        known: dict[int, str] = {}
+        with contextlib.suppress(RequestBudgetExhaustedError):
+            known = folder_names(user)
+        names = folders_of(known, page.items)
     # fetch_page always reports a total; it counts copies past the first 100.
     return Copies(page.total_items or len(page.items), page.items, names)
 
@@ -711,7 +717,9 @@ def master_copies(client: Discogs, master_id: int, *, folders: bool) -> MasterCo
     list (once per invocation) to name their folders. A 429 on the folder
     list keeps the answer, its folders named by id (`folder 5`): like a 429
     in the read, it never fails a master ref, and the list is not asked for
-    again in this invocation (every later ref names folders by id too)."""
+    again in this invocation (every later ref names folders by id too). A
+    folder list `--max-requests` refuses keeps the answer the same way, and
+    `get` reports the stop."""
     ownership = _collection_read(client)
     found = [r for r in ownership.records if master_id and _master_id(r) == master_id]
     by_release: dict[int, list[Any]] = {}
@@ -721,6 +729,8 @@ def master_copies(client: Discogs, master_id: int, *, folders: bool) -> MasterCo
     if folders and found:
         try:
             names = folder_names(account.user(client))
+        except RequestBudgetExhaustedError:
+            pass
         except RateLimitError as exc:
             trace.note_rate_limit(exc)
             click.get_current_context().meta[_FOLDER_NAMES] = names

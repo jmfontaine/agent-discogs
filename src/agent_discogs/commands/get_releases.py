@@ -1,6 +1,7 @@
 """`get releases` (an artist's discography or a label's catalogue) and `get
 versions` (a master's versions): the handlers and the flag checks only they
-use."""
+use. `max_requests` only goes into the continuation these print: the request
+budget `get` opens caps what they send."""
 
 from __future__ import annotations
 
@@ -52,27 +53,6 @@ def versions_error(currency: str | None, *, market: bool) -> str | None:
     if currency is not None and not market:
         return "--currency needs --market with get versions."
     return price_error(None, currency)
-
-
-def releases_cap_error(noun: str, *, scans: bool, market: bool) -> str | None:
-    """`--max-requests` on `get releases` or `get versions` with nothing to
-    cap. `--owned` and `--wanted` read nothing on these nouns (each row
-    carries the user's own counts), so only a client-side scan (`scans`) or
-    the `--market` lookups are left to cap."""
-    if scans or (noun == "versions" and market):
-        return None
-    if noun == "versions":
-        return (
-            "--max-requests caps a client-side filtered scan (get versions "
-            "--release-type official, or unofficial with --format) or the "
-            "--market lookups. This listing pages server-side and sends one "
-            "request per page."
-        )
-    return (
-        "--max-requests caps a client-side filtered scan (get releases "
-        "--role, or get releases @l... --year). This listing pages "
-        "server-side and sends one request per page."
-    )
 
 
 def artist_year_error(refs: tuple[str, ...], *, explicit: frozenset[str]) -> str | None:
@@ -137,6 +117,14 @@ def _page_json(
     return document
 
 
+def _header_resent(max_requests: int | None) -> bool:
+    """Whether the continuation of a scan that read no page would stop there
+    again: under `--fresh` it sends its one header request anew, which only a
+    cap of 1 leaves nothing after. A higher cap was spent by earlier refs,
+    which the continuation does not repeat."""
+    return fresh() and max_requests == 1
+
+
 def _get_label_releases(
     client: Discogs,
     entity_id: int,
@@ -168,7 +156,6 @@ def _get_label_releases(
             limit=limit,
             keep=keep,
             cursor=after,
-            max_requests=max_requests,
         )
         result.duplicates_dropped = keep.dropped
     else:
@@ -200,7 +187,7 @@ def _get_label_releases(
         filtered=result.filtered,
         stop=result.stop,
         dropped=result.duplicates_dropped,
-        header_resent=fresh(),
+        header_resent=_header_resent(max_requests),
         owned=owned,
         wanted=wanted,
     )
@@ -254,7 +241,6 @@ def get_releases(
             limit=limit,
             keep=lambda item: role_lower in (getattr(item, "role", "") or "").lower(),
             cursor=after,
-            max_requests=max_requests,
         )
     else:
         result = fetch_page(listing, page=page or 1, per_page=limit)
@@ -285,7 +271,7 @@ def get_releases(
         footer_cmd,
         filtered=result.filtered,
         stop=result.stop,
-        header_resent=fresh(),
+        header_resent=_header_resent(max_requests),
         owned=owned,
         wanted=wanted,
     )
@@ -350,10 +336,12 @@ def get_versions(
 
     master_ref = make_ref("master", master_id)
     scan = versions_scan(release_type, by_format=bool(format))
-    # Before a scan or the --market lookups the header goes first, so
-    # --max-requests counts it first; otherwise it stays lazy, read only once
-    # the listing succeeded, so a listing that fails costs its one request.
-    early_title = titled.title if (scan or market) and not mode.json else None
+    # Before a scan or the --market lookups, and under --max-requests, the
+    # header goes first, so the budget counts it first and never refuses it
+    # after rows were read; otherwise it stays lazy, read only once the
+    # listing succeeded, so a listing that fails costs its one request.
+    header_first = scan or market or max_requests is not None
+    early_title = titled.title if header_first and not mode.json else None
 
     # The SDK drops the filters left unset; `released` is the API's year filter.
     # Discogs filters `unofficial` itself, on the whole description, so it
@@ -374,7 +362,6 @@ def get_versions(
             limit=limit,
             keep=lambda version: _is_unofficial_version(version) == unofficial,
             cursor=after,
-            max_requests=max_requests,
         )
     else:
         result = fetch_page(listing, page=page or 1, per_page=limit)
@@ -385,7 +372,6 @@ def get_versions(
             client,
             result.items,
             currency=currency,
-            max_requests=max_requests,
             listing_stop=result.stop,
         )
         if market
@@ -429,7 +415,7 @@ def get_versions(
         footer_cmd,
         filtered=result.filtered,
         stop=result.stop,
-        header_resent=fresh(),
+        header_resent=_header_resent(max_requests),
         owned=owned,
         wanted=wanted,
         market=read,

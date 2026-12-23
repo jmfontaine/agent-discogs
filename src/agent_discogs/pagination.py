@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 import click
-from discogs_sdk import RateLimitError, SyncPage
+from discogs_sdk import RateLimitError, RequestBudgetExhaustedError, SyncPage
 
 from agent_discogs import sanitize, trace
 
@@ -344,6 +344,10 @@ def fetch_filtered_page(
     lookups included: once the trace counts that many, no further page is
     asked for, so the page can be short or empty. A 429 after at least one
     page returns the rows read so far; a 429 on the first page propagates.
+    Under the SDK's own budget, which `get` opens around the nouns that take
+    refs, `max_requests` stays None: the page the budget refuses stops the
+    scan the same way, on any page, and a cached page is read however little
+    is left.
 
     With `keep_sends`, `keep` itself may send a request (the wantlist's
     `--for-sale` stats lookup): the cap is then checked before each row too,
@@ -401,6 +405,9 @@ def fetch_filtered_page(
             if not api_calls:
                 raise
             stop = rate_limited_stop(exc)
+            break
+        except RequestBudgetExhaustedError as exc:
+            stop = ScanStop("max_requests", max_requests=exc.limit)
             break
         api_calls += 1
         rows += len(result.items)

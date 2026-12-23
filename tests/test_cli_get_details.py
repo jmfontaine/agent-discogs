@@ -919,9 +919,8 @@ class TestMasterYear:
         [
             ["get", "master", "@m3719", "--master-year"],
             ["get", "versions", "@m3719", "--master-year"],
-            ["get", "release", "@r1", "--master-year", "--max-requests", "2"],
         ],
-        ids=["master", "versions", "max-requests"],
+        ids=["master", "versions"],
     )
     def test_rejected_where_it_does_not_apply(
         self, monkeypatch: pytest.MonkeyPatch, argv: list[str]
@@ -938,5 +937,5 @@ class TestMasterYear:
         result = CliRunner().invoke(cli, ["get", "master", "@m3719", "--master-year"])
         assert (
             "--master-year does not apply to 'get master'. "
-            "'get master' takes only --json, --jsonl, --full and --progress."
+            "'get master' takes --max-requests."
         ) in text_error(result)

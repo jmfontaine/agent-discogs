@@ -377,7 +377,6 @@ class TestGetStats:
         [
             "get stats @r1 --currency XYZ",
             "get stats @r1 --limit 5",
-            "get stats @r1 --max-requests 3",
             "get stats @r1 --owned",
             "get stats @r1 --compact",
             "get stats @r1 --max-price 5 --currency EUR",
@@ -395,7 +394,8 @@ class TestGetStats:
         h = _Harness(monkeypatch)
         result, sent = h.run("get", "stats", "@r1", "--limit", "5")
         assert text_error(result).startswith(
-            "✗ --limit does not apply to 'get stats'. 'get stats' takes --currency."
+            "✗ --limit does not apply to 'get stats'. 'get stats' takes --currency, "
+            "--max-requests."
         )
         result, _ = h.run("get", "stats", "@r1", "--currency", "xyz")
         assert text_error(result).startswith(
@@ -551,7 +551,6 @@ class TestVersionsMarket:
             "get versions @m1 --market --max-price 5 --currency EUR",
             "get releases @a1 --market",
             "get stats @r1 --market",
-            "get versions @m1 @m2 --market --max-requests 5",
         ],
     )
     def test_rejected_before_any_request(
@@ -608,7 +607,9 @@ class TestVersionsMarket:
         h = _Harness(monkeypatch)
         result, sent = h.run(*argv)
         assert result.exit_code == 0, result.output
-        assert _paths(sent) == ["/masters/1", _VERSIONS]
+        # The text header is that one send: the page is refused.
+        assert _paths(sent) == ["/masters/1"]
+        assert result.stdout.startswith("Stopped at --max-requests 1: ")
 
     def test_cached_header_leaves_the_budget_to_the_lookups(
         self, monkeypatch: pytest.MonkeyPatch

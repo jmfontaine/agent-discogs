@@ -186,6 +186,27 @@ class TestRecords:
         ]
         assert [path for path, _ in api.sends] == ["/releases/1"]
 
+    def test_a_ctrl_c_while_writing_the_budget_stop_adds_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The record of the ref at which --max-requests ran out stays last."""
+        _FakeAPI(monkeypatch, _catalogue)
+        dumps = json_output.dumps
+
+        def interrupted_dumps(data: Any) -> str:
+            if data["kind"] == "incomplete":
+                signal.raise_signal(signal.SIGINT)
+            return dumps(data)
+
+        monkeypatch.setattr(json_output, "dumps", interrupted_dumps)
+        argv = ("release", "@r1", "@r2", "@r3", "--jsonl", "--max-requests", "1")
+        result = _run("get", *argv)
+        assert result.exit_code == 130
+        assert [(r["position"], r.get("stop_reason")) for r in _records(result)] == [
+            (1, None),
+            (2, "max_requests"),
+        ]
+
     @pytest.mark.parametrize("handler", [signal.SIG_IGN, signal.SIG_DFL])
     def test_a_ctrl_c_while_writing_goes_to_the_handler_it_found(
         self, monkeypatch: pytest.MonkeyPatch, handler: signal.Handlers
@@ -294,7 +315,10 @@ class TestRecords:
         assert record["kind"] == "incomplete"
         assert record["stop_reason"] == "max_requests"
         assert record["result"]["pagination"]["stop_reason"] == "max_requests"
-        assert record["result"] == json.loads(_run(*argv, "--json").stdout)
+        # --json has the position, the ref and the stop beside the document.
+        document = json.loads(_run(*argv, "--json").stdout)
+        stop = {"position": 1, "ref": "@a1", "stop_reason": "max_requests"}
+        assert document == record["result"] | stop
 
     def test_a_cache_miss_on_a_row_is_incomplete(self, api: _FakeAPI) -> None:
         """Under --cached, a `get versions --market` row whose stats are not
