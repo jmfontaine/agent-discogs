@@ -7,6 +7,7 @@ from __future__ import annotations
 import errno
 import json
 import os
+import re
 import shlex
 from pathlib import Path
 from typing import Any
@@ -17,18 +18,20 @@ from click.testing import CliRunner, Result
 
 import agent_discogs.client as client_module
 from agent_discogs import cli
-from tests.conftest import _FakeAPI, json_error, text_error
+from tests.conftest import REPO_ROOT, _FakeAPI, json_error, text_error
 
 
 class World:
     """Release N is `RN`; release 404 does not exist. Artist 1 has 300
     releases, 3 of them by role Main. `stop_at` holds the paths that press
-    Ctrl-C, once each; `header` is one the transport refuses to send."""
+    Ctrl-C and `failing` those that answer 429, once each;
+    `header` is one the transport refuses to send."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
         self._monkeypatch = monkeypatch
         self.file = path
         self.stop_at: set[str] = set()
+        self.failing: set[str] = set()
         self.header: str | None = None
         self.empty_cache()
 
@@ -40,6 +43,9 @@ class World:
         if path in self.stop_at:
             self.stop_at.remove(path)
             raise KeyboardInterrupt
+        if path in self.failing:
+            self.failing.remove(path)
+            return httpx2.Response(429, json={"message": "Too many requests."})
         if self.header:
             text = f"Illegal header value {self.header.encode()!r}"
             raise httpx2.LocalProtocolError(text)
@@ -67,6 +73,15 @@ class World:
         saved = ["--resume", str(self.file)] if resume else []
         args = [*shlex.split(argv), "--jsonl", *saved, *more]
         return CliRunner().invoke(cli, args)
+
+    def follow(self, args: list[str], *, runs: int = 10) -> list[Result]:
+        """Reading many refs, step 2, as a caller does it: the same command
+        until stderr says that nothing is left to run."""
+        results: list[Result] = []
+        while not results or "nothing left to run" not in results[-1].stderr:
+            assert len(results) < runs, "the run never ends"
+            results.append(CliRunner().invoke(cli, args))
+        return results
 
     @property
     def sent(self) -> list[str]:
@@ -457,3 +472,103 @@ class TestFlag:
         assert json_error(world.run("get release @r1 --limit 5"))
         assert json_error(world.run("get lists"))
         assert not world.file.exists()
+
+
+class TestReadingManyRefs:
+    """The recipe of `Reading many refs` in core's `references/commands.md`,
+    followed as written: no result lost, no input passed over."""
+
+    def _args(self, world: World, *refs: str, cap: int = 60) -> list[str]:
+        """The recipe's command, its refs, its file and its cap replaced."""
+        guide = "src/agent_discogs/skills/core/references/commands.md"
+        text = (REPO_ROOT / guide).read_text(encoding="utf-8")
+        section = text.split("\n### Reading many refs\n")[1].split("\n## ")[0]
+        (command,) = re.findall(r"^agent-discogs (.*)$", section, re.MULTILINE)
+        args = [arg for arg in shlex.split(command) if not arg.startswith("@")]
+        at = args.index("stats") + 1
+        args[args.index("run.jsonl")] = str(world.file)
+        args[args.index("60")] = str(cap)
+        return [*args[:at], *refs, *args[at:]]
+
+    def test_one_command_is_enough_under_the_cap(self, world: World) -> None:
+        for refs in (["@r1"], ["@r1", "@r2", "@r1"]):
+            world.empty_cache()
+            world.file.unlink(missing_ok=True)
+            first, last = world.follow(self._args(world, *refs))
+            assert first.exit_code == last.exit_code == 0
+            assert _shape(_records(first)) == [
+                ("result", n, ref) for n, ref in enumerate(refs, 1)
+            ]
+            assert last.stdout == ""
+            assert len(world.sent) == 2 * len(set(refs))  # 2 requests a ref
+            assert world.final() == _records(first)
+
+    def test_a_usage_error_prints_no_document(self, world: World) -> None:
+        result = CliRunner().invoke(cli, [*self._args(world, "@r1"), "--jsn"])
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert "--jsn" in result.stderr
+        assert not world.file.exists()
+
+    @pytest.mark.parametrize("output", ["--json", "--jsonl"])
+    def test_a_flag_error_is_one_envelope_for_every_input(
+        self, world: World, output: str
+    ) -> None:
+        argv = ["get", "stats", "@r1", "@r2", output, "--limit", "5"]
+        result = CliRunner().invoke(cli, argv)
+        assert json_error(result)["code"] == "invalid_argument"
+        assert json.loads(result.stdout).keys() == {"error"}
+        assert world.sent == []
+
+    def test_the_shapes_of_json(self, world: World) -> None:
+        """One document for one ref; a list by position for several."""
+        run = CliRunner().invoke
+        assert json.loads(run(cli, ["get", "stats", "@r1", "--json"]).stdout)["ref"]
+        argv = ["get", "stats", "@r1", "@r404", "@r2", "@r3", "--json"]
+        items = json.loads(run(cli, [*argv, "--max-requests", "2"]).stdout)
+        assert items[0]["ref"] == "@r1"
+        assert items[1].keys() == {"ref", "error"}
+        assert items[2] == {
+            "position": 3,
+            "ref": "@r2",
+            "stop_reason": "max_requests",
+        }
+        assert len(items) == 3
+        # @r1 from the cache, @r404, the first half of @r2.
+        assert world.sent[2:] == ["/releases/404", "/releases/2"]
+
+    def test_a_failure_a_stop_and_an_interruption(self, world: World) -> None:
+        """A cap of 3 stops inside the second ref; Ctrl-C comes in the fifth;
+        the third does not exist and the first comes back as the fourth."""
+        refs = ("@r1", "@r2", "@r404", "@r1", "@r3", "@r4")
+        whole = _records(CliRunner().invoke(cli, self._args(world, *refs)))
+        world.file.unlink()
+        world.empty_cache()
+        world.stop_at = {"/marketplace/stats/3"}
+        results = world.follow(self._args(world, *refs, cap=3))
+        printed = [_shape(_records(r)) for r in results]
+        assert printed[0] == [("result", 1, "@r1"), ("incomplete", 2, "@r2")]
+        assert 130 in [r.exit_code for r in results]
+        assert world.final() == whole
+        finals = [r for shapes in printed for r in shapes if r[0] != "incomplete"]
+        assert finals == _shape(whole)  # each input answered once, in order
+
+    def test_a_retry_repeats_only_the_failures_worth_one(self, world: World) -> None:
+        refs = ("@r404", "@r1", "@r2")
+        world.failing = {"/releases/1"}
+        world.follow(self._args(world, *refs))
+        assert [r["kind"] for r in world.final()] == ["error", "error", "result"]
+        kept = [
+            line
+            for line in world.lines
+            if line.get("error", {}).get("code") != "rate_limited"
+        ]
+        world.file.write_text("".join(json.dumps(line) + "\n" for line in kept))
+        world.api.sends.clear()
+        world.follow(self._args(world, *refs))
+        assert world.sent == ["/releases/1", "/marketplace/stats/1"]
+        assert _shape(sorted(world.final(), key=lambda r: r["position"])) == [
+            ("error", 1, "@r404"),
+            ("result", 2, "@r1"),
+            ("result", 3, "@r2"),
+        ]

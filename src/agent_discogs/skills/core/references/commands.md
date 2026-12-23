@@ -10,7 +10,7 @@ Global flags precede the command (`agent-discogs --cached price @r847868`). Afte
 |------|-------------|
 | `--cached` | Serve only from the response cache. A request the cache cannot serve fails with `cache_miss` (exit 1; per ref with several); nothing is sent (`auth login` refuses it). A cache that cannot be opened fails with `cache_error` instead. A client-side scan reads cached pages until its page is full and fails with `cache_miss` at the first uncached one (cache hits never count against `--max-requests`). The collection and marketplace skills say which of their requests (username, folder list, pages) fail so. |
 | `--fresh` | Bypass the cache for this command. Every request goes to the API and is not stored: a later run without it may still see the older cached entry (6h TTL). A read under it never opens the cache, so it works when others fail with `cache_error` (not `cache clear`). Mutually exclusive with `--cached` (exit 2). When to use it: Anti-Patterns in SKILL.md. |
-| `--wait` | For a read longer than a minute's allowance: after a response that leaves no request, or a 429, the next request waits (the `Retry-After`, 60s at most, else 60s) instead of being sent at once. Cache hits, `--cached` misses and requests `--max-requests` refuses never wait. No failed request is sent again: a 429 still fails its ref or command, or stops its scan, but the refs after it can succeed. Per command: the first request never waits, so heed the last command's `⚠`. Expect about a minute per 60 requests; bound it with `--max-requests` under a tool-call time limit. `auth login` never waits. |
+| `--wait` | For a read longer than a minute's allowance: after a response that leaves no request, or a 429, the next request waits (the `Retry-After`, 60s at most, else 60s) instead of being sent at once. Cache hits, `--cached` misses and requests `--max-requests` refuses never wait. No failed request is sent again: a 429 still fails its ref or command, or stops its scan, but the refs after it can succeed. Per command: the first request never waits, so heed the last command's `⚠`. Expect about a minute per 60 requests. `auth login` never waits. |
 | `--debug` | Trace panel on stderr after the budget line: one row per response (path, status, timing or `cache`; a `--cached` miss or a failed connection has no row), scan statistics, cache size (or `unknown`), output size with a token estimate, plus the SDK's log lines, live. `AGENT_DISCOGS_DEBUG=1` does the same. stdout and the exit code are unchanged. |
 | `--budget-json` | Last stderr line `api-budget: {...}`: `requests` (failed sends included), `cache_hits`, `cache_misses`, `rate_limited` (429s), `remaining`/`limit` (last reported), `retry_after` (last 429's, s); `null`: unknown. None without a request. |
 | `--color auto\|always\|never` | Color the text output's framing (refs, section labels, the `✗` of an error, the `⚠` budget warning, page counts and the `Next page:` prefix), never a Discogs value. `auto` (the default) colors stdout and stderr separately, each only when it is a terminal, `NO_COLOR` is unset or empty, and `TERM` is not `dumb`; `always` and `never` override that. A pipe gets no color. In a pseudo-terminal harness, set `NO_COLOR=1` or `--color never`. A `--json` command is never colored, stderr included, and neither are `--help` and `skills`. |
@@ -26,11 +26,9 @@ The `Next page:` / `Continue scan:` command printed under a list repeats `--cach
 - `scan stopped at --max-requests N`: the cap ran out (JSON: `capped: true`, `stop_reason: "max_requests"`). If it refused the scan's first page (the header lookup or earlier refs spent it), the header reads `(--max-requests N ran out before the scan started)` with no counts, JSON `total_items` and `total_pages` are `null`, and the continuation starts the scan. Under `--fresh`, which caches no header lookup, it adds `; --fresh sends the header lookup again on every run, so continue with a higher --max-requests` when the same cap would be spent on it again.
 - `scan stopped: rate limited, retry in Ns`: Discogs answered 429 after at least one page, and the rows read so far are returned, exit 0 (JSON: `stop_reason: "rate_limited"`, `retry_after` when Discogs sent one). A 429 on the first page is the `rate_limited` error.
 
-With a tool-call time limit, pass `--max-requests`.
-
 ### A cap over several refs
 
-`--max-requests N` (N ≥ 1) caps every HTTP send of the command, failed ones and header lookups included; cache hits are free. On a noun that takes refs, `tracks` and `price` it is one hard budget for all the refs, scan or not. The first request past it stops the command there: earlier results are kept, later refs are not read, even cached ones, and the output ends with the unfinished ref and its position (a ref can repeat): `Stopped at --max-requests 3: input 2 of 4, @r352665, is unfinished. ...`; `--json`: a last item `{"position":2,"ref":"@r352665","stop_reason":"max_requests"}`, keys added to the document itself when part of a listing was read, and to the only document with one ref. Run the rest from that position. A stop is not a failure: it has no `error` and exits 0 unless a ref failed (a failed ref has `error`, and the refs after it still run).
+`--max-requests N` (N ≥ 1) caps every HTTP send of the command, failed ones and header lookups included; cache hits are free. On a noun that takes refs, `tracks` and `price` it is one hard budget for all the refs, scan or not. The first request past it stops the command: earlier results are kept, later refs are not read, even cached ones, and the output ends with the unfinished input's position and ref: `Stopped at --max-requests 3: input 2 of 4, @r352665, is unfinished. ...`, or in `--json` a last item `{"position":2,"ref":"@r352665","stop_reason":"max_requests"}` (keys added to the document when part of a listing was read, and with one ref). Run the rest from that position. A stop has no `error` and exits 0 unless a ref failed.
 
 In a filtered list's JSON `pagination`, `page` counts your pages of `--limit` matches, but `total_items` is the unfiltered total (the text header's `≤N`) and `total_pages` counts the 100-row Discogs pages the scan reads, so page 2 can report `"total_pages":28`. Neither says how many pages of matches remain: [Page Size and Completion](search-patterns.md#page-size-and-completion) says when a list is finished.
 
@@ -116,11 +114,11 @@ Get entity details or paginated lists.
 agent-discogs get <noun> <ref-or-id>... [--flags]
 ```
 
-Any number of refs, run in sequence. Text blocks are blank-line separated; a failing ref reports inline and the others still run and send, so after a 429 most of a long list fails too without `--wait` (exit 1 if any failed). `--json` gives a list, with `{"ref","error"}` items for failures; one ref, the single document.
+Any number of refs, run in sequence. Text blocks are blank-line separated; a failing ref reports inline and the others still run and send (exit 1 if any failed), so after a 429 most of a long list fails too without `--wait`: [Reading many refs](#reading-many-refs).
 
-`collection`, `lists` and `wantlist` are the exceptions: they take no ref (`agent-discogs get collection [--flags]`, `agent-discogs get lists [--flags]`, `agent-discogs get wantlist [--flags]`; a ref is `invalid_argument`) and print one document for your own collection, lists or wantlist. `list` takes list ids, plain numbers only: lists have no ref prefix, so a typed ref such as `@r123` is `invalid_argument`.
+`collection`, `lists` and `wantlist` take no ref (one is `invalid_argument`) and print one document, your own. `list` takes list ids, plain numbers only: lists have no ref prefix.
 
-`inventory` is the third kind: it takes exactly one Discogs username in place of a ref (`agent-discogs get inventory <username> [--flags]`), the seller's, not yours. Two usernames or a blank one is `invalid_argument`, none is a click usage error (exit 2). A username starting with `-` goes after `--` (`get inventory -- -name`); printed continuations do it for you.
+`inventory` takes exactly one Discogs username in place of a ref, the seller's, not yours. Two, or a blank one, is `invalid_argument`, none a usage error (exit 2). One starting with `-` goes after `--` (`get inventory -- -name`); printed continuations do it for you.
 
 ### Nouns
 
@@ -212,23 +210,37 @@ Each flag applies only to the nouns below. Any other flag fails with `invalid_ar
 ### Examples
 
 ```bash
-agent-discogs get release @r352665 --master-year
-agent-discogs get artist @a3857
-agent-discogs get master @m3719
-agent-discogs get label @l647
-agent-discogs get credits @r847868
-agent-discogs get identifiers @r847868
-agent-discogs get releases @a3857 --page 2 --limit 10
-agent-discogs get releases @a3857 --role Remix --after 2:112   # cursor copied from the previous footer
 agent-discogs get releases @a3857 --role Remix --max-requests 5   # at most 5 requests, header lookup included
-agent-discogs get releases @a3857 --sort year --desc
-agent-discogs get releases @l647                       # label catalogue
-agent-discogs get releases @l647 --year 1999           # client-side scan; continue with the printed --after
-agent-discogs get versions @m3719 --country US --format "Vinyl"
-agent-discogs get versions @m3719 --year 1994 --sort released
-agent-discogs get versions @m3719 --release-type official --limit 5 --json   # client-side scan; continue with next_cursor
-agent-discogs get versions @m3719 --release-type unofficial   # filtered by Discogs, pages with --page
+agent-discogs get releases @a3857 --role Remix --after 2:112   # cursor copied from the previous footer
+agent-discogs get releases @l647 --year 1999           # label catalogue; client-side scan
 ```
+
+### Reading many refs
+
+For a list too long for one minute or one tool call. Plan by [requests](#request-costs): refs × the noun's cost, a cached response free. `run.jsonl` is a new file:
+
+```bash
+agent-discogs --wait get stats @r847868 @r352665 @r847868 --jsonl --progress --resume run.jsonl --max-requests 60
+```
+
+`--max-requests` is what one command may send: about 60 per minute of a tool-call time limit; without a limit, leave it out. `--wait` is optional and paces one command only: at a `⚠` footer, pause before the next command even with it. `--progress` reports each ref on stderr as it ends.
+
+1. **Check the shape** before giving any output to an input:
+
+   | Output | Meaning |
+   |---|---|
+   | Exit 2, no stdout, `Error: No such option ...` on stderr | A usage error: nothing ran. Fix the command line. |
+   | One `{"error":{...}}` with no `kind` | The command failed, not its first ref: an option the noun does not take, say. Do what the message says; keep any records before it. |
+   | `"kind":"result"` or `"error"` | The final record of input `position`. An `error` did not stop the inputs after it. |
+   | `"kind":"incomplete"` | Input `position` is unfinished. With `max_requests`, no failure: the budget ran out, and no later input was read. |
+
+2. **Repeat the same command** until stderr says `nothing left to run`. Never work out where to go on from the number of lines printed: the last can be an unfinished input, and an interruption can cut one. Stuck on `max_requests`: raise the cap; on another stop: [JSON Output](json-output.md).
+3. **Read `run.jsonl`** by `position`, never by `ref`, which can repeat: its `result` and `error` lines are the answer, in any order, its `incomplete` ones are not.
+4. **Failed inputs.** Retry once after `rate_limited` (when the wait is over), `bad_response`, an `api_error` with a 5xx `status`, or a `connection_error` whose hint says to: delete those lines and go back to step 2. Correct an `invalid_argument`; for `not_found`, check the ref and the access. Run a corrected ref on its own.
+
+Plain `--json` prints only once every ref is done, so an interruption loses it all. Several refs give a list in input order (`{"ref","error"}` for a failure, the stop last); one ref gives its document alone, and its failure looks like the command's.
+
+`--resume` finishes a list of refs; the `--after` cursor of a `Continue scan:` reads on in one listing.
 
 ## auth
 

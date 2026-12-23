@@ -23,15 +23,15 @@ With `--json`, errors are a JSON document on stdout and exit code 1: `{"error":{
 
 **`bad_response` (exit 1):** Discogs answered with something the CLI cannot read: a non-JSON body (a gateway error page), a record that does not fit the SDK's models, or a malformed results page (`"results" is an object, expected an array`). The message names the problem (a validation failure names its first failing field, never the value), bounded to one line. It is never caused by your arguments, so do not change the command: retry in a moment. Such a response is not cached, so a plain retry asks Discogs again; `--fresh` matters only for `search --added-since`, whose responses are cached before its order check fails.
 
-**`bad_response` with an unknown format (exit 1):** `get collection --value` reads numbers out of the formatted amounts Discogs sends (`"€1.250,00"`) and the currency from your profile's `curr_abbr`. An amount in a shape it does not know, or a profile without a currency code, is `bad_response` too, but its hint says the format is unknown and asks for a report at https://github.com/jmfontaine/agent-discogs/issues: retrying will not help. The message names the field (`the collection value's median`, `currency_code`), never the value; `get collection --value --json --full` prints the amounts as sent.
+**`bad_response` with an unknown format (exit 1):** `get collection --value` cannot parse an amount, or the profile's `curr_abbr` is absent or malformed. The hint says so and asks for a report at https://github.com/jmfontaine/agent-discogs/issues: retrying will not help. The message names the field, never the value.
 
 ## cache_error
 
-The local response cache cannot be used: its directory cannot be created, `cache.db` is not a regular file you own, SQLite cannot open it, or it has no location (no home directory and no absolute `XDG_CACHE_HOME`). Or `cache clear` could not purge it (locked, read-only, or damaged; left as it was). The message says what failed, the hint what to fix. Do not delete anything yourself: relay both to the user. Meanwhile `--fresh` still works for lookups (not `cache clear`), but every request then spends budget.
+The local response cache cannot be used: its directory cannot be created, `cache.db` is not a regular file you own, SQLite cannot open it, or it has no location (no home directory and no absolute `XDG_CACHE_HOME`). Or `cache clear` could not purge it (locked, read-only, or damaged; left as it was). The message says what failed, the hint what to fix. Relay both to the user; `--fresh` still works meanwhile (not for `cache clear`).
 
 ## connection_error
 
-The message names the cause (`Connection error: [Errno 61] Connection refused`). Follow the hint: `Check your network and retry.` means a transient failure (refused or dropped connection, timeout), so one retry may succeed; `Retrying will not help: ...` means a proxy, URL-scheme or protocol failure that repeats every time, so fix the configuration instead of retrying.
+The message names the cause, never a header's value. `Check your network and retry.` means a refused or dropped connection or a timeout: one retry may succeed. `Retrying will not help: ...` means a proxy, URL-scheme or protocol failure that repeats every time: fix the configuration.
 
 ## invalid_argument
 

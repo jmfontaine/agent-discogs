@@ -109,7 +109,7 @@ Color is off when stdout is a pipe, and a `--json` command is never colored. If 
 
 ## Machine-Readable Output
 
-`search`, `get`, `tracks`, and `price` support `--json`, and so do `auth whoami`, `cache clear` and `skills list`; `status` and the rest of `skills` are text-only. The JSON is a compact projection of what the text view shows, with refs as strings you can pass straight back, and each release, master, artist, label, and search result carries `url`, its Discogs web page. Empty fields are omitted: test for the key, not for null. For many refs, `--jsonl` prints a line per ref as it ends. Shapes, `--full` and escaping: [references/json-output.md](references/json-output.md).
+`search`, `get`, `tracks`, and `price` support `--json`, and so do `auth whoami`, `cache clear` and `skills list`; `status` and the rest of `skills` are text-only. The JSON is a compact projection of what the text view shows, with refs as strings you can pass straight back, and each release, master, artist, label, and search result carries `url`, its Discogs web page. Empty fields are omitted: test for the key, not for null. For many refs, `--jsonl` prints a line per ref as it ends, and `--resume` finishes an interrupted run: [Reading many refs](references/commands.md#reading-many-refs). Shapes, `--full` and escaping: [references/json-output.md](references/json-output.md).
 
 ```bash
 agent-discogs search release "The Downward Spiral" --year 1994 --country US --json
