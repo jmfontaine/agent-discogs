@@ -5,7 +5,7 @@
 ### Finding an artist, a label, an album or a pressing
 ```bash
 agent-discogs search artist "Nine Inch Nails"   # the type avoids release noise; labels alike
-agent-discogs search master "The Downward Spiral"   # then every pressing: get versions @m3719
+agent-discogs search master "The Downward Spiral"   # its versions: get versions @m3719
 agent-discogs search release "The Downward Spiral" --year 1994 --country US   # one pressing: narrow with filters
 ```
 
@@ -32,7 +32,7 @@ Effective filter combinations for narrowing results:
 
 | Goal | Filters |
 |------|---------|
-| Original pressing | `--year <original-year> --country <origin-country>` |
+| One market and year | `--year 1994 --country US`: a guess hides the original (pressings, A3) |
 | Label + catalog | `--label "Nothing Records" --catno "INT-92346"` |
 | Genre exploration | `--genre "Electronic" --style "Industrial"` (Electronic requires a style) |
 

@@ -135,6 +135,9 @@ NOTHING = {"id": 647, "name": "Nothing Records", "catno": "INT-92346"}
 # catalog number.
 VERSIONS = [847868, 352665, *range(900001, 900011)]
 VINYL = {352665, 900002, 900004, 900006, 900008, 900010}
+# A promo of the master with no date, and an edition with no master, listed a
+# year before every version.
+UNDATED, UNGROUPED = 900009, 900020
 # When a release was added to Discogs, newest first: what a search sorted by
 # date lists. The last two are older than I3's cutoff.
 ADDED = {
@@ -320,16 +323,21 @@ def _title(i: int) -> str:
 def _release(release_id: int) -> dict[str, Any]:
     """`/releases/{id}`: a pressing of The Downward Spiral in full, any other
     release bare."""
+    if release_id == UNGROUPED:
+        return {"id": release_id, "title": TDS, "year": 1993, "country": "US"}
     if release_id not in VERSIONS:
         return {"id": release_id, "title": f"Release {release_id}", "year": 1990}
     vinyl = release_id in VINYL
+    undated = {"year": 0} if release_id == UNDATED else {}
+    descriptions = ["Album", "Promo"] if undated else ["Album"]
     return {
         **_tds(release_id),
+        **undated,
         "country": "US",
         "formats": [
             {"name": "Vinyl", "qty": "2", "descriptions": ["LP", "Album"]}
             if vinyl
-            else {"name": "CD", "qty": "1", "descriptions": ["Album"]}
+            else {"name": "CD", "qty": "1", "descriptions": descriptions}
         ],
         "notes": "Mastered at Future Disc.",
         "identifiers": [
@@ -364,7 +372,7 @@ def _search(params: dict[str, str]) -> dict[str, Any]:
     if params.get("type") == "master":
         rows = [{"id": 3719, "type": "master", "title": f"Nine Inch Nails - {TDS}"}]
         return _page(rows, params, "results")
-    ids = [847868, 900003] if "barcode" in params else [847868, 352665]
+    ids = [847868, 900003] if "barcode" in params else [847868, 352665, UNGROUPED]
     if "catno" in params:
         ids = [847868]
     if params.get("sort") == "date_added":
@@ -374,12 +382,12 @@ def _search(params: dict[str, str]) -> dict[str, Any]:
             "id": i,
             "type": "release",
             "title": f"Nine Inch Nails - {TDS}",
-            "year": "1994",
+            "year": "1993" if i == UNGROUPED else "1994",
             "country": "US",
             "label": ["Nothing Records"],
             "catno": catno_of(i),
             "format": ["Vinyl", "LP"] if i in VINYL else ["CD", "Album"],
-            "master_id": 3719,
+            "master_id": 0 if i == UNGROUPED else 3719,
             "community": {"have": 7618, "want": 1355},
         }
         for i in ids
@@ -388,14 +396,19 @@ def _search(params: dict[str, str]) -> dict[str, Any]:
 
 
 def _version(release_id: int) -> dict[str, Any]:
+    released = {352665: "2004", UNDATED: ""}
     return {
         "id": release_id,
         "title": TDS,
-        "released": "2004" if release_id == 352665 else "1994",
+        "released": released.get(release_id, "1994"),
         "country": "US",
         "label": "Nothing Records",
         "catno": catno_of(release_id),
-        "format": "Vinyl, LP, Album" if release_id in VINYL else "CD, Album",
+        "format": "Vinyl, LP, Album"
+        if release_id in VINYL
+        else "CD, Album, Promo"
+        if release_id == UNDATED
+        else "CD, Album",
         "stats": _stats(release_id),
     }
 
@@ -1060,11 +1073,33 @@ def test_a2_runout_then_identifiers(discogs: World) -> None:
 
 @recipe("A3", "works, costly")
 def test_a3_versions_then_credits_and_runouts(discogs: World) -> None:
-    versions, compare = commands("A3")
+    versions, outside, compare = commands("A3")
     run = discogs.run(versions)
-    assert len(run.sent) == 2
+    assert len(run.sent) == 1 + pages(len(VERSIONS))
     assert dict(run.sent)["/masters/3719/versions"]["sort"] == "released"
     assert run.stdout.count(" · have ") == len(VERSIONS)
+    # What the entry says not to settle by the first row: retail CDs that share
+    # the earliest year, and a promo with no year.
+    tied = [ref for ref in run.refs() if run.row(ref).startswith(f"{ref} 1994 US")]
+    retail = [ref for ref in tied if "CD, Album ·" in run.row(ref)]
+    assert retail[:2] == ["@r847868", "@r900001"]
+    undated = run.row(f"@r{UNDATED}")
+    assert undated.startswith(f"@r{UNDATED} US · ")
+    assert "Promo" in undated
+    assert "Next page:" not in run.stdout  # every version read
+    run = discogs.run(outside)
+    assert len(run.sent) == 1  # 1 per 100 rows
+    (alone,) = (ref for ref in run.refs() if "→ @m" not in run.row(ref))
+    assert alone == f"@r{UNGROUPED}"
+    assert " 1993 US" in run.row(alone)
+    # The candidates' own pages: one is earlier than the master's year, one
+    # still has no date.
+    shown = discogs.run(["get", "release", alone, f"@r{UNDATED}", "-c"]).stdout
+    first, second = shown.split(f"@r{UNDATED} [release]")
+    assert "(1993)" in first
+    assert "Master:" not in first
+    assert "Format: CD (Album, Promo)" in second
+    assert "1994" not in second
     run = discogs.run(compare)
     assert len(run.sent) == 2  # 1 per release
     for line in (
