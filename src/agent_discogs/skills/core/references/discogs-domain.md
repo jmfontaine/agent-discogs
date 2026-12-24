@@ -118,10 +118,13 @@ The most prominent number on the release, as printed, or "none". Amazon ASINs (B
 
 Discogs lists a day (1997-09-02), a month (`1997-09-00`) or a year only. How agent-discogs prints them (unknown parts and a year `0` left out): Dates, in the Output Conventions of SKILL.md.
 
-### Copyright vs release date
+### Which date is it?
 
-Releases carry two copyright symbols:
-- **(c)** Copyright: covers packaging, artwork, layout. Usually updated with each release.
-- **(p)** Phonographic copyright: covers the sound recording. Usually does not change across reissues.
+- **`Released:`** dates this edition in its market, as Discogs lists it. It can be missing or a guess.
+- **℗** is the copyright of the sound recording. Reissues usually keep it.
+- **©** is that of the release: media, packaging, artwork. Often updated, not always.
+- **A recording date** is that of a session or concert, in the notes or credits.
 
-A CD with "(p) 1985" and "(c) 2003" was likely originally recorded in 1985 and reissued in 2003. Be suspicious of CDs with copyright dates before 1984 (the CD format launched in 1982).
+"℗ 1985" and "© 2003" on a CD date copyrights. Neither proves when it was recorded or when this CD came out ([§8.1](https://support.discogs.com/hc/en-us/articles/360005055093-Database-Guidelines-8-Release-Date)). A CD copyright before 1984 is suspect.
+
+Quote a printed date as it is, no more precise. If no words say what it dates, ask for the text around it or a photo: Dates on the Packaging, pressings `--ref discogs-domain`.

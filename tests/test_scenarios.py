@@ -912,15 +912,20 @@ class Run(NamedTuple):
 
 class World:
     """The real SDK client, with a token and an in-memory cache, over
-    `world`; `cold()` starts again with an empty cache."""
+    `world`, or another `answer`; `cold()` starts again with an empty cache."""
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        answer: Callable[[str, dict[str, str]], object] = world,
+    ) -> None:
         self._monkeypatch = monkeypatch
+        self._answer = answer
         monkeypatch.setenv("DISCOGS_TOKEN", "test-token")
         self.cold()
 
     def cold(self) -> None:
-        self._api = _FakeAPI(self._monkeypatch, world)
+        self._api = _FakeAPI(self._monkeypatch, self._answer)
 
     def run(self, argv: list[str]) -> Run:
         start = len(self._api.sends)
@@ -956,6 +961,109 @@ def page(argv: list[str], number: int) -> list[str]:
 
 def paths(sent: Sent) -> list[str]:
     return [path for path, _ in sent]
+
+
+# The unofficial releases of the pressings guide: a tagged release, a promo
+# tagged in part, one with both tags, and a concert recording nobody tagged, all
+# in one master.
+_TAGGED, _PARTIAL, _BOTH, _UNTAGGED = 990001, 990002, 990003, 990004
+_TAGS = {
+    _TAGGED: ["CD", "Album", "Unofficial Release"],
+    _PARTIAL: ["CD", "Album", "Promo", "Partially Unofficial"],
+    _BOTH: ["CD", "Album", "Partially Unofficial", "Unofficial Release"],
+    _UNTAGGED: ["CD", "Album"],
+}
+
+
+def _unofficial_world(path: str, params: dict[str, str]) -> object:
+    """`world`, whose search, versions and collection hold the releases of
+    `_TAGS`. As at Discogs, `format` keeps a whole description."""
+    kept = [i for i, tags in _TAGS.items() if params.get("format", "CD") in tags]
+    common = {"title": TDS, "country": "US"}
+    if path == "/database/search":
+        rows = [
+            {"id": i, "type": "release", "format": _TAGS[i], "master_id": 3719}
+            for i in kept
+        ]
+        return _page([{**common, **row} for row in rows], params, "results")
+    if path == "/masters/3719/versions":
+        rows = [{"id": i, "format": ", ".join(_TAGS[i])} for i in kept]
+        return _page([{**common, **row} for row in rows], params, "versions")
+    if _FOLDER.fullmatch(path):
+        records = [
+            {
+                "id": i,
+                "instance_id": i,
+                "folder_id": 1,
+                "basic_information": {
+                    "id": i,
+                    "title": TDS,
+                    "artists": [NIN],
+                    "formats": [{"name": name, "descriptions": descriptions}],
+                },
+            }
+            for i, (name, *descriptions) in _TAGS.items()
+        ]
+        return _page(records, params, "releases")
+    return world(path, params)
+
+
+@pytest.mark.parametrize(
+    ("argv", "default"),
+    [
+        (["search", "release", TDS], "official"),
+        (["get", "versions", "@m3719"], "all"),
+        (["get", "collection"], "all"),
+    ],
+)
+def test_official_means_untagged_not_authorized(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], default: str
+) -> None:
+    discogs = World(monkeypatch, _unofficial_world)
+    kept = {
+        "official": [f"@r{_PARTIAL}", f"@r{_UNTAGGED}"],
+        "unofficial": [f"@r{_TAGGED}", f"@r{_BOTH}"],
+        "all": [f"@r{i}" for i in _TAGS],
+    }
+    assert discogs.run(argv).refs() == kept[default]
+    for release_type, refs in kept.items():
+        discogs.cold()
+        run = discogs.run([*argv, "--release-type", release_type])
+        assert run.refs() == refs
+        asked = {params["format"] for _, params in run.sent if "format" in params}
+        by_discogs = release_type == "unofficial" and argv[-1] != "collection"
+        assert asked == ({"Unofficial Release"} if by_discogs else set())
+    # The guide's way to list all that have the partial tag.
+    if argv[0] == "search":
+        partly = ["--release-type", "all", "--format", "Partially Unofficial"]
+        assert discogs.run([*argv, *partly]).refs() == [f"@r{_PARTIAL}", f"@r{_BOTH}"]
+
+
+def test_an_unfinished_scan_cannot_rule_out_an_untagged_version(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The versions check of the pressings guide, on a master whose only
+    untagged version is on the second page."""
+    text = (_SKILLS_DIR / "pressings/references/discogs-domain.md").read_text("utf-8")
+    (check,) = re.findall(
+        r"`(get versions @m\.\.\. --release-type official .+?)`", text
+    )
+    argv = shlex.split(check.replace("@m...", "@m3719"))
+    tags = dict.fromkeys(range(991000, 991100), _TAGS[_TAGGED])
+    tags |= {991050: _TAGS[_PARTIAL], _UNTAGGED: _TAGS[_UNTAGGED]}
+    monkeypatch.setattr(f"{__name__}._TAGS", tags)
+    discogs = World(monkeypatch, _unofficial_world)
+    stopped = discogs.run([*argv, "--max-requests", "1"]).json()
+    (partial,) = stopped["results"]
+    assert partial["ref"] == "@r991050"
+    assert "Partially Unofficial" in partial["format"]
+    assert stopped["pagination"]["capped"] is True
+    assert stopped["pagination"]["stop_reason"] == "max_requests"
+    cursor = stopped["pagination"]["next_cursor"]
+    assert cursor is not None  # not "none in this master"
+    rest = discogs.run([*argv, "--after", cursor]).json()
+    assert [row["ref"] for row in rest["results"]] == [f"@r{_UNTAGGED}"]
+    assert rest["pagination"]["next_cursor"] is None
 
 
 # The help of a noun.

@@ -14,7 +14,7 @@ A release is one product with its own label, catalog number, country, format and
 
 ## Telling releases apart
 
-- **Versions** — `get versions @m...` lists one row per pressing, with Discogs' community counts (`have N · want N`); `--sort released` orders them by the date Discogs lists (a row with no year is undated), and `--country`, `--format`, `--label` and `--year` narrow it. Unlike `search`, its `--release-type` defaults to `all`, so unofficial versions are listed too: pass `--release-type official` to drop them. `--owned` and `--wanted` mark each row with the user's own copies and wantlist at no extra request (`· owned ×2 · not wanted`; needs a token or OAuth): see `agent-discogs skills get collection` and `skills get marketplace`. `--market` ends each row with its Marketplace numbers (`· for sale: 6 from EUR 427.50`, `· for sale: 0`; `--currency CODE` for another currency), at 1 request per row: keep `--limit` small or pass `--max-requests` (details: `agent-discogs skills get marketplace`).
+- **Versions** — `get versions @m...` lists one row per pressing, with Discogs' community counts (`have N · want N`); `--sort released` orders them by the date Discogs lists (a row with no year is undated), and `--country`, `--format`, `--label` and `--year` narrow it. Unlike `search`, its `--release-type` defaults to `all`, so unofficial versions are listed too: pass `--release-type official` to drop the tagged ones. `--owned` and `--wanted` mark each row with the user's own copies and wantlist at no extra request (`· owned ×2 · not wanted`; needs a token or OAuth): see `agent-discogs skills get collection` and `skills get marketplace`. `--market` ends each row with its Marketplace numbers (`· for sale: 6 from EUR 427.50`, `· for sale: 0`; `--currency CODE` for another currency), at 1 request per row: keep `--limit` small or pass `--max-requests` (details: `agent-discogs skills get marketplace`).
 - **Catalog number and barcode** — `search release --catno ...` and `search release --barcode ...` give leads: several editions, from different plants, can share them.
 - **Identifiers** — `get identifiers @r...` prints barcodes, matrix/runout etchings, label codes and rights societies. Compare the item with a whole variant, all sides. An identifier Discogs lacks is unknown, not different.
 - **Several at once** — `get release @r... @r... -c` compares formats, labels, countries and dates without the tracklists; add `-v` for notes, credits, identifiers and companies.
@@ -25,10 +25,10 @@ A release is one product with its own label, catalog number, country, format and
 
 ## Unofficial releases
 
-Bootlegs, counterfeits and pirate copies all carry the format description "Unofficial Release", so `--release-type unofficial` returns the three kinds together and no field tells them apart.
+One tag, "Unofficial Release", covers bootlegs, counterfeits and pirate copies, so `--release-type unofficial` returns the three kinds together and no field tells them apart. `official` means no such tag, not verified authorization: an unofficial release nobody tagged is in it, and so is one tagged only "Partially Unofficial".
 
-- **"All unofficial releases"**: that list is the answer.
-- **"Bootlegs"**, unreleased live or studio material: that list only holds the candidates. No master, a stopped scan or a format description does not confirm one. Open [Unofficial Releases](references/discogs-domain.md#unofficial-releases-bootlegs-counterfeits-pirates), check each candidate and report confirmed, probable and unresolved ones apart, without the counterfeits and pirates.
+- **"All unofficial releases"**: that list is the answer, of the tagged ones.
+- **"Bootlegs"**, here unreleased live or studio material (some collectors mean more: say which): that list only holds the candidates. No master, a stopped scan or a format description does not confirm one. Open [Unofficial Releases](references/discogs-domain.md#unofficial-releases-bootlegs-counterfeits-pirates), check each candidate and report confirmed, probable and unresolved ones apart, without the counterfeits and pirates.
 
 ## Common Patterns
 
