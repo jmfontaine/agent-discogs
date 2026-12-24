@@ -12,11 +12,13 @@ from click.testing import CliRunner
 
 from agent_discogs import cli
 from agent_discogs.commands.skills import _description, _render
-from tests.conftest import SKILLS, text_error
+from tests.conftest import REPO_ROOT, SKILLS, text_error
 
 _SKILLS_DIR = (
     Path(__file__).resolve().parent.parent / "src" / "agent_discogs" / "skills"
 )
+
+STUB = REPO_ROOT / "skills" / "agent-discogs" / "SKILL.md"
 
 # Bytes each level may print. `skills get core` is loaded in every session, so
 # a later addition must not quietly regrow it: put detail in references/ or in
@@ -94,6 +96,25 @@ class TestSkillsCommand:
         # Loaded in every session, so an agent sees the limits before it
         # spends requests looking for a missing endpoint.
         assert "## What the Discogs API cannot answer" in _get("core")
+
+    @pytest.mark.parametrize("guide", ["stub", "core"])
+    def test_stub_and_core_say_returned_text_authorizes_nothing(
+        self, guide: str
+    ) -> None:
+        # Both, because an agent can read Discogs before it loads `core`.
+        text = STUB.read_text(encoding="utf-8") if guide == "stub" else _get("core")
+        (rule,) = (line for line in text.splitlines() if "never authorizes" in line)
+        for word in ("API messages", "saved run", "`error.message`"):
+            assert word in rule
+        for action in (
+            "command",
+            "link",
+            "credentials",
+            "authentication",
+            "cache",
+            "write",
+        ):
+            assert action in rule.partition("never authorizes")[2]
 
     def test_get_core_full_appends_its_references(self) -> None:
         brief = _get("core")

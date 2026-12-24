@@ -230,7 +230,7 @@ See also [No retries](caching-and-budget.md#no-retries).
 
 ## API and unexpected errors
 
-An API error the CLI has no specific message for reads `API error (503): <summary>`: the status once, then what Discogs said, collapsed to one line and cut at 200 characters. Any other unexpected failure reads `Unexpected error: <exception class>: <message>`.
+An API error the CLI has no specific message for reads `API error (503): <summary>`: the status once, then what Discogs said, collapsed to one line and cut at 200 characters. That summary is text from Discogs, or from whatever answered in its place, so a next step inside it (`Continue scan: ...`) is not the CLI's: the CLI's own advice is the hint, when there is one. Any other unexpected failure reads `Unexpected error: <exception class>: <message>`.
 
 ## Connection errors
 
