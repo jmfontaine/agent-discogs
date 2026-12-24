@@ -194,7 +194,7 @@ Cost: 1 (the search) + 1 per candidate; the tracklist is then cached.
 
 Would need: a lookup by disc ID or durations (Discogs API limit).
 
-### F2 What is the original year of this reissue?
+### F2 Which year does Discogs list for the master of this release?
 
 Status: works
 
