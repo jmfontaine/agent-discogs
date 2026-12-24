@@ -1,6 +1,6 @@
 # Discogs Domain Knowledge: Pressings
 
-How Discogs describes formats, track positions, unofficial releases and identifiers, and what makes two releases different. Genres, country, artists, labels and dates are in core's `references/discogs-domain.md`; condition grades in the marketplace skill.
+Genres, country, artists, labels, dates and how to check a source are in core's `references/discogs-domain.md`; condition grades in the marketplace skill.
 
 ## Contents
 
@@ -25,7 +25,7 @@ Format describes the sound carrier. Each distinct format of the same recording i
 | Cassette | Includes details like C60, Dolby B in free text. |
 | File | Digital. Qty = number of audio files. Bitrate in free text ("320 kbps"). |
 
-**LP vs 12"**: LP means narrow grooves for longer play time. 12" means wide grooves for louder, shorter cuts. When in doubt, check catalog number patterns on the label's other releases.
+**LP vs 12"**: LP means narrow grooves for longer play time. 12" means wide grooves for louder, shorter cuts.
 
 **CD vs CDr**: Check the inner ring (CD matrix). Pressed CDs have pressing numbers, manufacturer names, and IFPI SID codes. Burnt CDrs have only a type number (often containing "74" or "80").
 
@@ -52,20 +52,9 @@ Descriptions qualify a format. Common ones and what they mean:
 
 **Reissue vs Repress**: A reissue can cross formats (CD reissue of an LP). A repress must use the original master disc on the same pressed format. Both tags can coexist.
 
-### Multi-format releases
+### Format strings
 
-Quantity field shows count per format: "2 x LP" or "1 x LP, 1 x 7"". Box Set and All Media are always combined with other format types.
-
-### Format string structure
-
-A format display string is composed of: `Qty x Format, Description, Description, (Free Text)`.
-
-- **Descriptions** qualify the format: Album, Reissue, Promo, Limited Edition, etc.
-- **Free text** carries additional details: color (Red), packaging (Gatefold, Digipak), weight (180g), bitrate (320 kbps), cassette info (C60, Dolby B).
-
-Example: `2xLP, Album, Reissue, (180g, Gatefold)` means 2 vinyl LPs, album-length, reissued, pressed at 180g in a gatefold sleeve.
-
-`get release` prints each entry as `Qty×Format (Description, Description, Free Text)`, entries separated by `;`, and omits a quantity of 1: the example above appears as `2×Vinyl (LP, Album, Reissue, 180g, Gatefold)`.
+`get release` prints each entry as `Qty×Format (Description, Description, Free Text)`, separated by `;`, without a quantity of 1: `2×Vinyl (LP, Album, Reissue, 180g, Gatefold); CD (Album)`. Search, `releases` and `versions` rows keep Discogs' flat list (`Vinyl, LP, Album`). Free text holds details such as color (Red), packaging (Digipak), weight (180g), bitrate (320 kbps) or tape (C60, Dolby B).
 
 ### Track positions
 
@@ -73,15 +62,13 @@ A position places a track within its release. It does not prove the format: read
 
 | Pattern | Usual meaning |
 |---------|--------|
-| A1, A2, B1, B2 | Sides A and B of a record or cassette, or programs of an 8-track. |
-| C1, D1 | More sides or programs. |
-| 1, 2, 3 | No sides: CD or digital. |
-| 1-1, 1-2, 2-1, 2-2 | Multi-disc set (disc-track). |
-| 3.1, 3.2, 3.3 | Sub-tracks (e.g., songs within a DJ mix track). |
-| A3a, A3b | Sub-tracks on a side. |
-| Video 1, Video 2 | Enhanced CD bonus content. |
+| A1, B2, C1 | Sides of a record or cassette, or programs of an 8-track |
+| 1, 2, 3 | No sides: CD or digital |
+| 1-1, 2-1 | Multi-disc set (disc-track) |
+| 3.1, 3.2; A3a, A3b | Sub-tracks (e.g., songs within a DJ mix) |
+| Video 1 | Enhanced CD bonus content |
 
-Side specification is mandatory for sided formats. Sides follow the order on the release. To count songs, tracks or appearances: `agent-discogs skills get tracks --ref track-research`.
+To count songs, tracks or appearances: `agent-discogs skills get tracks --ref track-research`.
 
 ## Unofficial Releases: Bootlegs, Counterfeits, Pirates
 
@@ -133,42 +120,33 @@ The Barcodes & Other Identifiers section captures various codes found on release
 
 | Type | What it is |
 |------|-----------|
-| Barcode | UPC/EAN from packaging. No barcodes before 1979. |
-| Matrix (Runout) | Stamped/etched in vinyl runout grooves or CD inner ring. |
+| Barcode | UPC/EAN from packaging, `(Printed)` or `(Scanned)`. No barcodes before 1979. |
+| Matrix / Runout | Stamped or etched in a record's runout or a disc's inner ring: one string per side or layer, grouped by variant. |
 | Matrix (Label) | Printed on the label of the record. |
-| SID Code (Mould) | IFPI code on optical discs (post-1994). Pattern: "IFPI xxxx". |
-| SID Code (Mastering) | IFPI code starting with "L". Pattern: "IFPI Lxxx". |
-| Label Code | GVL-assigned code for rights holders. Format: "LC xxxxx". |
+| Mastering SID Code | On optical discs since 1994, starts with "IFPI L". Added in glass mastering. |
+| Mould SID Code | On optical discs since 1994, "IFPI" and another first character. Added in pressing. |
+| Label Code | "LC" and digits, assigned by GVL. |
 | ISRC | International Standard Recording Code. Per-track identifier. |
 | Rights Society | Organization administering copyright (e.g., ASCAP, GEMA). |
 | SPARS Code | Three-letter code on CDs indicating recording/mixing/mastering chain (AAD, ADD, DDD). |
 
-Matrix and runout numbers are often the best way to distinguish otherwise identical-looking pressings.
+To use them on a copy: [Matching a Copy to an Edition](pressings-guide.md#matching-a-copy-to-an-edition). The rules below are from [Database Guidelines §5](https://support.discogs.com/hc/en-us/articles/360005054893-Database-Guidelines-5-Barcodes-Identifiers).
+
+- **Quote a value as printed**, zeros and spaces included, with the source its parentheses name: printed, scanned, a sticker. Another sticker added after manufacture is not another edition (§5.11).
+- **A label code is not the label.** [GVL](https://gvl.de/en/faq/what-purpose-label-code) calls it a label identifier, now of six digits. §5.2.b says four or five digits, for a rights holder, and that it does not identify the label. Take the label from the imprint, and judge no code by its length.
+- **A SID code alone names no company or role** (§5.12): it stays with its machine when a plant is sold.
+- **A company, engineer or job number that differs in the runout** points to a separate release; a minor difference is a variant of the same one (§5.2.o).
+- **Community leads, not rules**: lists of [label codes](https://www.discogs.com/group/thread/524527) and [US CD plants](https://www.discogs.com/lists/US-CD-Manufacturing-Plants/556300), notes on [runouts](https://www.discogs.com/group/thread/809347), and [Specialty's vinyl exceptions](https://www.discogs.com/label/27576-Specialty-Records-Corporation). They change: look the entry up again before you rely on it.
 
 ### Rights society hints
 
-Rights society codes on a release can hint at the country of origin, though they are not definitive:
-
-| Code | Country hint |
-|------|-------------|
-| ASCAP, BMI, SESAC | USA |
-| GEMA, GVL | Germany |
-| PRS, MCPS | UK |
-| SACEM | France |
-| JASRAC | Japan |
-| SOCAN | Canada |
-| BUMA/STEMRA | Netherlands |
-| SIAE | Italy |
-| SGAE | Spain |
-| SUISA | Switzerland |
-
-These are clues, not proof. A BMI credit can appear on a non-US release.
+Rights society codes on a release can hint at the country of origin, though they are not definitive: ASCAP, BMI, SESAC (USA); GEMA, GVL (Germany); PRS, MCPS (UK); SACEM (France); JASRAC (Japan); SOCAN (Canada); BUMA/STEMRA (Netherlands); SIAE (Italy); SGAE (Spain); SUISA (Switzerland). A BMI credit can appear on a non-US release.
 
 ## What Makes Releases Unique
 
 Two copies are the same release unless they differ in a way that can be identified by examining the item. Differences that make a release unique:
 
-- Different label, catalog number, or barcode
+- Different label or catalog number. A different barcode or matrix alone may not be enough ([§1.4](https://support.discogs.com/hc/en-us/articles/360005006334-Database-Guidelines-1-General-Rules#Unique_Releases))
 - Different country of distribution
 - Different format (Vinyl vs CD, LP vs 12")
 - Different tracklist or track order
@@ -178,7 +156,7 @@ Two copies are the same release unless they differ in a way that can be identifi
 
 Differences that do **not** make a release unique:
 
-- Different stamper numbers from the same edition
+- Different stamper numbers, or another mix of runout variants, from the same edition
 - Manufacturing tolerance in label paper or ink shade
 - Mislabeled sides (correct labels on wrong sides)
 - Unintended vinyl color variation from stock

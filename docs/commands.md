@@ -233,7 +233,7 @@ Glass Mastered At: Specialty Records Corporation [@l27576]
 Pressed By: Specialty Records Corporation [@l27576]
 ```
 
-They tell apart pressings that share a barcode and a catalog number but come from different plants. A company with no id prints without a ref, one with no name as `(no name)`, and a release with none as `(no companies listed)`. The names come with the release: no company is looked up.
+They can tell apart pressings that share a barcode and a catalog number but come from different plants. A company with no id prints without a ref, one with no name as `(no name)`, and a release with none as `(no companies listed)`. The names come with the release: no company is looked up.
 
 Images are in JSON output only (`--json` or `--jsonl`): `release -v --json`, or `release --include images --json`, lists the URL of each full-size image, such as a label photo, under [`images`](json-output.md#companies-and-images). The CLI never downloads an image.
 
@@ -257,7 +257,7 @@ An opening tag Discogs never closes ends with the field, and a closing tag with 
 
 `credits` lists who did what on a release, grouped by role, each person with an artist ref unless Discogs links the credit to no artist. It includes credits Discogs files on individual tracks and sub-tracks: each person appears once per role with the tracks the credit covers, and no track list means all tracks or tracks Discogs does not specify.
 
-`identifiers` lists barcodes, matrix/runout etchings, and other codes: the data that tells two pressings with the same catalog number apart.
+`identifiers` lists barcodes, matrix/runout etchings, and other codes: the data that can tell two pressings with the same catalog number apart. When a release lists no runout, its runout is unknown, not different.
 
 ### stats
 
