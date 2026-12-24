@@ -64,7 +64,7 @@ Would need: aggregate queries (Discogs API limit).
 
 Status: works, costly
 
-One listing (a list of refs instead: [Reading many refs](commands.md#reading-many-refs)). With no time limit on the command, let it wait for the allowance, a minute at a time:
+One listing (a list of refs instead: [Reading Many Refs](many-refs.md)). With no time limit on the command, let it wait for the allowance, a minute at a time:
 
 ```bash
 agent-discogs --wait get releases @a20661 --role Producer --limit 100

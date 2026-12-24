@@ -18,7 +18,7 @@ This skill assumes you have read `agent-discogs skills get core` (setup, refs, b
 - **Is anything I want for sale, and under what price?** `get wantlist --for-sale`, optionally `--max-price X --currency EUR`: the wants with copies for sale now, each with the count and the lowest price. It costs 1 request per want checked: always pass `--max-requests N` and paste the printed `Continue scan:` for the rest.
 - **What does this seller have?** `get inventory <username>`: one seller's listings, with grades, price and origin; no user needed (any credentials do). `--condition` and `--sleeve` (minimum grades), `--ships-from`, `--max-price X --currency` (in the seller's currency) and `--in-wantlist` (needs a token or OAuth) keep the matching listings, scanning 100 listings a request (against an empty wantlist, `--in-wantlist` reads 1 page, not a scan): pass `--max-requests N`.
 
-The output of each, line by line and in JSON, is in [references/commands.md](references/commands.md); the grades, in [references/discogs-domain.md](references/discogs-domain.md), both under the directory `agent-discogs skills path marketplace` prints.
+The output of each, line by line and in JSON, is in [commands](references/commands.md); the grades, in [discogs-domain](references/discogs-domain.md). Print either with `agent-discogs skills get marketplace --ref <name>`.
 
 **"Price data requires seller settings"** (`seller_settings_required`) from `price`: not a bad ref. The release exists, but Discogs only serves price suggestions to accounts with seller settings filled out. Nothing to retry: use `get stats @r...` for the count for sale and the lowest price, with its currency, instead.
 

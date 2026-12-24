@@ -48,7 +48,15 @@ agent-discogs skills get tracks        # track research: non-album and bonus tra
 
 The `tracks` skill is a guide; `agent-discogs tracks @r847868` is a command, which prints one release's tracklist.
 
-Reuse a loaded guide for later questions. Load it again only after an upgrade you saw, a switch to another installation, or when its instructions are no longer in your context. No version check is needed before a command: when one contradicts a guide, `agent-discogs skills list` prints the installed version and the guides it ships. To read a single reference, open its file in `references/` under the directory `agent-discogs skills path core` prints (or that of another skill).
+Reuse a loaded guide for later questions. Load it again only after an upgrade you saw, a switch to another installation, or when its instructions are no longer in your context. No version check is needed before a command: when one contradicts a guide, `agent-discogs skills list` prints the installed version and the guides it ships.
+
+Each guide names its references and when to read one. Load one alone, only when the task needs it:
+
+```bash
+agent-discogs skills get core --ref many-refs   # a long list of refs, or an interrupted run to finish
+```
+
+If the CLI rejects `--ref`, the installed agent-discogs is older than this file. Its own guide names the references it has: open one in `references/` under the directory `agent-discogs skills path core` prints, or, without file access, run `agent-discogs skills get core --full`, the guide and all its references. Before you say that version cannot do something, check its `--help`.
 
 Do not guess commands or flags from memory or from this file; they change between releases.
 

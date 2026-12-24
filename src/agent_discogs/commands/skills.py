@@ -1,8 +1,11 @@
 """Skills command — serve the bundled agent guide from the installed package.
 
 Every directory of `src/agent_discogs/skills/` holding a `SKILL.md` is a
-skill, with optional `references/*.md` that `--full` appends; all of it ships
-in the wheel. `skills list` pads the names to the longest; `skills list
+skill, with optional `references/*.md`: `--full` appends them all, `--ref NAME`
+prints one alone, for an agent that cannot read the files `skills path` points
+at. A name is only ever looked up among the skill's own references
+(`_references()`), never joined to a path. All of it ships in the wheel.
+`skills list` pads the names to the longest; `skills list
 --json` prints `[{"name", "description", "version"}]` through
 `json_output.dump()`, its `--json` uncolored by `off_for_json` like every
 other."""
@@ -41,37 +44,58 @@ def _description(skill_md: str) -> str:
     return ""
 
 
+def _references(skill_dir: Traversable) -> dict[str, Traversable]:
+    """The skill's `references/*.md`, by name without the extension."""
+    refs = skill_dir / "references"
+    if not refs.is_dir():
+        return {}
+    return {
+        ref.name.removesuffix(".md"): ref
+        for ref in sorted(refs.iterdir(), key=lambda e: e.name)
+        if ref.name.endswith(".md")
+    }
+
+
 def _render(skill_dir: Traversable, *, full: bool) -> str:
     text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
     if not full:
-        return text
-    refs = skill_dir / "references"
-    if not refs.is_dir():
         return text
     parts = [text]
     parts.extend(
         f"\n\n---\n\n<!-- references/{ref.name} -->\n\n"
         + ref.read_text(encoding="utf-8")
-        for ref in sorted(refs.iterdir(), key=lambda e: e.name)
-        if ref.name.endswith(".md")
+        for ref in _references(skill_dir).values()
     )
     return "".join(parts)
 
 
-def _lookup(name: str) -> Traversable:
-    dirs = _skill_dirs()
-    if name not in dirs:
-        print(
-            f"✗ Unknown skill '{name}'. Available: {', '.join(dirs)}", file=sys.stderr
-        )
+def _pick(entries: dict[str, Traversable], name: str, what: str) -> Traversable:
+    """The entry called `name`, or exit 1 with the names there are."""
+    if name not in entries:
+        print(f"✗ Unknown {what}. Available: {', '.join(entries)}", file=sys.stderr)
         sys.exit(1)
-    return dirs[name]
+    return entries[name]
+
+
+def _lookup(name: str) -> Traversable:
+    return _pick(_skill_dirs(), name, f"skill '{name}'")
 
 
 def _complete_name(
     _ctx: click.Context, _param: click.Parameter, incomplete: str
 ) -> list[str]:
     return [name for name in _skill_dirs() if name.startswith(incomplete)]
+
+
+def _complete_ref(
+    ctx: click.Context, _param: click.Parameter, incomplete: str
+) -> list[str]:
+    # The name is in ctx.args after `--ref `, in ctx.params after `--ref=`, as in
+    # `get`'s `_complete_sort()`.
+    name = ctx.params.get("name") or next(iter(ctx.args), "")
+    skill_dir = _skill_dirs().get(name)
+    refs = _references(skill_dir) if skill_dir else {}
+    return [ref for ref in refs if ref.startswith(incomplete)]
 
 
 @click.group(invoke_without_command=True)
@@ -112,9 +136,32 @@ def list_skills(json_output: bool) -> None:
 @click.option(
     "--full", is_flag=True, default=False, help="Append the skill's references/*.md"
 )
-def get_skill(name: str, full: bool) -> None:
-    """Print a skill's content."""
-    print(_render(_lookup(name), full=full), end="")
+@click.option(
+    "--ref",
+    metavar="NAME",
+    shell_complete=_complete_ref,
+    help="Print only this reference of the skill: its file's name, without .md. "
+    "Not with --full",
+)
+def get_skill(name: str, full: bool, ref: str | None) -> None:
+    """Print a skill's guide, or one of its references.
+
+    \b
+    agent-discogs skills get core                   the guide
+    agent-discogs skills get core --ref many-refs   one reference
+    agent-discogs skills get core --full            the guide and all of them
+
+    A name the skill does not have exits 1 and lists the ones it has.
+    """
+    if ref is not None and full:
+        msg = "--full already prints every reference; drop it or --ref."
+        raise click.UsageError(msg)
+    skill_dir = _lookup(name)
+    if ref is None:
+        print(_render(skill_dir, full=full), end="")
+        return
+    what = f"reference '{ref}' in skill '{name}'"
+    print(_pick(_references(skill_dir), ref, what).read_text(encoding="utf-8"), end="")
 
 
 @skills.command("path")

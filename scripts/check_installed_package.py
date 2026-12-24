@@ -29,13 +29,16 @@ MINIMUM_PYDANTIC = (2, 14)
 
 SKILLS = ("collection", "core", "marketplace", "pressings", "tracks")
 # The references `skills get <name> --full` appends, for the skills printed here.
+SKILLS_DIR = Path(agent_discogs.__file__).parent / "skills"
 REFERENCES = {
     "core": (
         "commands.md",
         "discogs-domain.md",
         "errors.md",
         "json-output.md",
+        "many-refs.md",
         "search-patterns.md",
+        "tasks.md",
     ),
     "tracks": ("track-research.md",),
 }
@@ -102,6 +105,11 @@ def check_cli() -> None:
         missing = [ref for ref in references if f"<!-- references/{ref} -->" not in out]
         if missing:
             fail(f"skills get {name} --full is missing {', '.join(missing)}")
+        for ref in references:
+            alone = run_cli("skills", "get", name, "--ref", ref.removesuffix(".md"))
+            shipped = SKILLS_DIR / name / "references" / ref
+            if alone != shipped.read_text(encoding="utf-8"):
+                fail(f"skills get {name} --ref did not print {ref} as it is shipped")
         print(f"skill ok: {name} with {len(references)} refs")
     print(f"cli ok: agent-discogs {installed}")
 
