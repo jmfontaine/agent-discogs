@@ -68,7 +68,7 @@ agent-discogs search [type] <query> [--flags]
 | `type` | No | Entity type: `release`, `master`, `artist`, `label`. If omitted, searches all types. |
 | `query` | No | Search query string. Required unless at least one non-blank filter is given (e.g., `--catno`, `--barcode`); otherwise `invalid_argument` before any request. A query starting with `-` goes after `--` (`agent-discogs search --release-type all -- -ambient`); printed `Next page:` commands always put the type and query there. |
 
-**Output:** one row per match: ref, title, year, country, label + catalog number, format, `have N · want N` (Discogs' community counts: how many Discogs users own it and want it, not you), and `→ @m...` (the release's master). The header echoes the filters you applied, and the sort when there is one. The `[type]` tag appears only on untyped searches. A result whose type is not artist/label/master/release has no ref: its row reads `id 9001 [playlist] "..."` (`[no type]` when Discogs sends none), with `id` instead of `ref` under `--json`, and the rest of the page is unaffected. Don't guess a prefix for it.
+**Output:** one row per match: ref, title, year, country, label + catalog number, format, `have N · want N` (how many Discogs users own it and want it, not you), and `→ @m...` (the release's master). The header echoes the filters you applied, and the sort when there is one. The `[type]` tag appears only on untyped searches. A result whose type is not artist/label/master/release has no ref: its row reads `id 9001 [playlist] "..."` (`[no type]` when Discogs sends none), with `id` instead of `ref` under `--json`, and the rest of the page is unaffected. Don't guess a prefix for it.
 
 **Flags:**
 
@@ -127,10 +127,10 @@ Any number of refs, run in sequence. Text blocks are blank-line separated; a fai
 - `identifiers`, alias `ids` (`@r` or numeric ID) — barcodes, matrix/runout etchings, label codes, rights societies. This is what distinguishes pressings that share a catalog number.
 - `label` (`@l` or numeric ID) — label profile, with Discogs' markup converted (linked entities as refs, see below); `Parent:` and `Sub-labels:` with `[@l...]` refs. `URLs:` lists linked sites by domain, omitting empty entries.
 - `master` (`@m` or numeric ID) — master release details.
-- `release` (`@r` or numeric ID) — title, artists `[@a...]`, label `[@l...]` + catalog number, format (one entry per physical format: `2×Vinyl (LP, Album, 180g); CD (Album)`), country, release date, `Added: YYYY-MM-DD` (the day it was added to Discogs, in the timestamp's own offset; JSON `added` is the full RFC 3339 timestamp), genres and styles (`;`-separated), community stats, market summary, master ref, full tracklist. Refs are always inline. `--verbose` adds notes, credits, identifiers and companies (`Pressed By: <name> [@l...] (<catno>)`, one line per role). `--compact` collapses the tracklist to `Tracks: 14 (65:01)` ([Flags](#flags)). Combine with `-v` to compare pressings without paying for tracklists.
+- `release` (`@r` or numeric ID) — title, artists `[@a...]`, label `[@l...]` + catalog number, format (one entry per physical format: `2×Vinyl (LP, Album, 180g); CD (Album)`), country, release date, `Added: YYYY-MM-DD` (the day it was added to Discogs, in the timestamp's own offset; JSON `added` is the full RFC 3339 timestamp), genres and styles (`;`-separated), community stats, market summary, master ref, full tracklist. `--verbose` adds notes, credits, identifiers and companies (`Pressed By: <name> [@l...] (<catno>)`, one line per role). `--compact` collapses the tracklist to `Tracks: 14 (65:01)` ([Flags](#flags)). Combine with `-v` to compare pressings.
 - `releases` (`@a` or `@l`; a numeric ID is an artist) — paginated. `releases @a...` is the artist discography: ref, `[type]`, title, year, label, format, role, `have N · want N` (a master row: the master's, as Discogs sends them); `--sort year|title|format`, `--desc`. `releases @l...` is the label catalogue: ref, title, artist, year, catalog number, format, `have N · want N`. No server-side filters or sorting there (API limit): `--year` is a client-side scan that continues via `--after`, otherwise page with `--page`. Discogs sends some catalogue rows twice in a row: a row equal to the one before it is dropped, and the header notes `N repeated rows dropped` (JSON `pagination.duplicates_dropped`; totals still count them), so a page can be shorter than `--limit` (a `--year` page still fills). A pair split by a page break stays (`--limit 100` nearly always avoids it).
 - `tracklist` (`@r` or numeric ID; shortcut `tracks`) — numbered tracklist with durations and per-track artists (for VA releases). Index tracks (a suite or medley) list their parts indented beneath them; in `--json` an index row has `"type": "index"` and nests its parts under `sub_tracks`.
-- `versions` (`@m` or numeric ID) — paginated master release versions, one row per pressing: ref, year, country, label + catalog number, format, `have N · want N` (Discogs community counts). `--sort released` puts the earliest pressing first; `--year` narrows; `--owned` marks the ones you own; `--market` adds each pressing's count for sale and lowest price (1 request per row; `agent-discogs skills get marketplace`). `--release-type` **defaults to `all`** here, unlike `search`: every version, unofficial ones included ([its values](#additional-flags-for-versions)).
+- `versions` (`@m` or numeric ID) — paginated master release versions, one row per pressing: ref, year, country, label + catalog number, format, `have N · want N`. `--sort released` puts the earliest pressing first; `--year` narrows; `--owned` marks the ones you own; `--market` adds each pressing's count for sale and lowest price (1 request per row; `agent-discogs skills get marketplace`). `--release-type` **defaults to `all`** here, unlike `search`: every version, unofficial ones included ([its values](#additional-flags-for-versions)).
 
 The other nouns have their own skill: `collection`, `list`, `lists` and `owned` read the user's own collection and lists (`agent-discogs skills get collection`); `inventory`, `price`, `stats` and `wantlist` cover the Marketplace (`agent-discogs skills get marketplace`).
 
@@ -164,7 +164,8 @@ Artist and label profiles (cut to about 300 characters, never inside a ref), rel
 | `--owned` | `releases`, `versions` and `inventory` only: mark each release row with your own copies (`releases` and `versions` rows carry the count: no extra request). Needs a token or OAuth; details: `agent-discogs skills get collection`. |
 | `--wanted` | `releases` and `versions` only: mark each release row with your own wantlist, from the row's count (no extra request). Needs a token or OAuth; details: `agent-discogs skills get marketplace`. |
 | `-v, --verbose` | `release` only: append notes, credits, identifiers and companies, no extra request; `--json` adds `images`, in no text view |
-| `-c, --compact` | `release` only: replace the tracklist with `Tracks: N (mm:ss)`; an index track counts as its parts, timed by their sum or, when a part is untimed, by the index track's own duration; otherwise the total appears only when every track has a duration that is a number of minutes and seconds (JSON: `tracks` string instead of `tracklist`) |
+| `--include GROUP` | `release` with `--json`/`--jsonl` only, not with `-v` or `--full`: add only `notes`, `credits`, `identifiers`, `companies` or `images`; repeat it for more |
+| `-c, --compact` | `release` only: replace the tracklist with `Tracks: N (mm:ss)`; an index track counts as its parts, timed by their sum or, when a part is untimed, by the index track's own duration; otherwise the total needs a minutes-and-seconds duration on every track (JSON: `tracks` string instead of `tracklist`) |
 | `--master-year` | `release` only: end `Master:` with the master's year, `Master: @m3719 (1994)` (JSON `master_year`), +1 request per release with a master. A `--cached` miss or a deleted master prints `· ✗ <why>` instead (JSON `master_year_error`); that ref still succeeds |
 
 ### Additional flags for `releases`
@@ -173,7 +174,7 @@ Artist and label profiles (cut to about 300 characters, never inside a ref), rel
 |------|-------------|
 | `--role` | Artist discographies (`releases @a...`) only: filter by credit role (e.g., "Main", "Remix", "Producer"). Case-insensitive substring match, client-side. |
 | `--sort` | Artist discographies (`releases @a...`) only: `year`, `title`, or `format` (server-side). Label catalogues have no sorting. |
-| `--desc` | With `--sort` (so `releases @a...` only): descending |
+| `--desc` | With `--sort`: descending |
 | `--year` | Label catalogues only: keep releases from this year. Client-side scan (the API has no filters or sorting for `/labels/{id}/releases`), continues via `--after`. Artist discographies: use `--sort year` instead. |
 
 ### Additional flags for `versions`
@@ -192,7 +193,7 @@ Each flag applies only to the nouns below. Any other flag fails with `invalid_ar
 
 | Noun | Flags besides `--json`, `--full`; with refs `--jsonl`, `--progress`, `--resume` |
 |------|-----------------------------------|
-| `release` | `-v, --verbose`, `-c, --compact`, `--master-year`, `--max-requests` |
+| `release` | `-v, --verbose`, `--include`, `-c, --compact`, `--master-year`, `--max-requests` |
 | `releases @a...` | `--limit`, `--page`, `--role`, `--sort`, `--desc`, `--owned`, `--wanted`, `--max-requests`, `--after` (with `--role`) |
 | `releases @l...` | `--limit`, `--page`, `--year`, `--owned`, `--wanted`, `--max-requests`, `--after` (with `--year`) |
 | `versions` | `--limit`, `--page`, `--country`, `--format`, `--label`, `--year`, `--sort`, `--desc`, `--release-type`, `--owned`, `--wanted`, `--market`, `--currency` (with `--market`), `--max-requests`, `--after` (with a `--release-type` scan) |

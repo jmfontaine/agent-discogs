@@ -101,6 +101,7 @@ from agent_discogs.pagination import (
     parse_cursor,
 )
 from agent_discogs.projections import (
+    RELEASE_GROUPS,
     drop_empty,
     project_artist,
     project_credits,
@@ -393,6 +394,7 @@ def _get_release(
     entity_id: int,
     *,
     verbose: bool,
+    include: tuple[str, ...],
     compact: bool,
     master_year: bool,
     mode: Mode,
@@ -420,7 +422,7 @@ def _get_release(
             release,
             lambda r: project_release(
                 r,
-                verbose=verbose,
+                include=RELEASE_GROUPS if verbose else include,
                 compact=compact,
                 master_year=year,
                 master_year_error=error,
@@ -562,7 +564,9 @@ NOUN_OPTIONS: dict[str, frozenset[str]] = {
             "sort",
         },
     ),
-    "release": frozenset({"compact", "master_year", "max_requests", "verbose"}),
+    "release": frozenset(
+        {"compact", "include", "master_year", "max_requests", "verbose"}
+    ),
     "releases": frozenset(
         {
             "after",
@@ -645,6 +649,7 @@ class GetOptions:
     format_: str | None = None
     genre: str | None = None
     in_wantlist: bool = False
+    include: tuple[str, ...] = ()
     label: str | None = None
     limit: int = DEFAULT_LIMIT
     market: bool = False
@@ -771,6 +776,23 @@ def _noun_error(
     return None
 
 
+def _include_error(options: GetOptions, mode: Mode) -> str | None:
+    if not mode.json:
+        return (
+            "--include picks parts of the JSON document: it needs --json or "
+            "--jsonl. As text, -v prints the notes, credits, identifiers and "
+            "companies."
+        )
+    given = [f for f, on in (("-v", options.verbose), ("--full", mode.full)) if on]
+    if given:
+        return (
+            f"--include does not go with {' or '.join(given)}: -v adds every "
+            f"group, and --full prints the complete record. Drop "
+            f"{' and '.join(given)}, or drop --include."
+        )
+    return None
+
+
 def _flag_error(
     noun: str, refs: tuple[str, ...], options: GetOptions, mode: Mode
 ) -> str | None:
@@ -861,6 +883,10 @@ def _flag_error(
             f"{', '.join(rejected)} {verb} not apply to 'get {noun}'. "
             f"'get {noun}' takes {takes}."
         )
+    if options.include:
+        bad_include = _include_error(options, mode)
+        if bad_include:
+            return bad_include
     # After the applicability check, so a flag the noun does not take is
     # reported as such rather than as out of range.
     bad_paging = paging_error(options.limit, options.page)
@@ -979,6 +1005,7 @@ def _run_one(
             client,
             entity_id,
             verbose=options.verbose,
+            include=options.include,
             compact=options.compact,
             master_year=options.master_year,
             mode=mode,
@@ -1753,6 +1780,15 @@ class _GetCommand(click.Command):
     "master, shared with get master)",
 )
 @click.option(
+    "--include",
+    type=click.Choice(list(RELEASE_GROUPS)),
+    multiple=True,
+    # One order and no repetition, so that --resume sees the same command.
+    callback=lambda _ctx, _param, value: tuple(g for g in RELEASE_GROUPS if g in value),
+    help="release, with --json or --jsonl: add this group to the document, no "
+    "extra request; repeat it for more, or use -v for all of them",
+)
+@click.option(
     "--market",
     is_flag=True,
     default=False,
@@ -1894,15 +1930,15 @@ def get(
     only. A ref missing its @ (m3719), or a master where a release is needed,
     fails with the fix in the error. release -v adds the notes, credits,
     identifiers and companies, and to --json the full-size image URLs, which
-    text never shows. Several refs run in sequence, with no limit on their
-    number: each costs its own requests (1 for most nouns), and a ref that
-    fails, a 429 included, does not stop the later ones, which still send
-    their uncached requests. --max-requests bounds them all together: it
-    stops at the first ref it cannot finish, names it and its position, and
-    exits 0 unless a ref failed. --jsonl writes each ref's record as it ends
-    (not for collection, lists, wantlist or inventory); with --resume FILE,
-    the same command run again finishes the run, each record at its original
-    position. FILE takes one command at a time.
+    text never shows; --include picks some of these for --json. Several refs
+    run in sequence, with no limit on their number: each costs its own requests
+    (1 for most nouns), and a ref that fails, a 429 included, does not stop the
+    later ones, which still send their uncached requests. --max-requests bounds
+    them all together: it stops at the first ref it cannot finish, names it and
+    its position, and exits 0 unless a ref failed. --jsonl writes each ref's
+    record as it ends (not for collection, lists, wantlist or inventory); with
+    --resume FILE, the same command run again finishes the run, each record at
+    its original position. FILE takes one command at a time.
     """
     if not refs and noun not in REFLESS_NOUNS:
         ctx = click.get_current_context()

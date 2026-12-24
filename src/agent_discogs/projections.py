@@ -12,8 +12,8 @@ the text:
   `--added-since` `added`, collection `added`, `get lists` `changed`,
   inventory `listed`;
 - every label of `get release`, whose text shows the first;
-- `images` on `get release -v`, which the text leaves out: each image's
-  full-size `uri`, with its `type`, `width` and `height`;
+- `images` on `get release -v` or `--include images`, which the text leaves
+  out: each image's full-size `uri`, with its `type`, `width` and `height`;
 - `title` on `get versions` rows, which the text row leaves out;
 - `rating` on `get wantlist` rows (0, unrated, dropped);
 - `description` and `added` on `get lists` rows;
@@ -31,11 +31,13 @@ the text:
 `--json` serializes these; `--json --full` bypasses them for the SDK's
 complete, normalized record (`json_output.full_dump()`). A full release with
 many credits and images is 50-65 KB; its projection is ~2 KB, and 17-25 KB
-under `-v`, about half of it image URLs (~240 bytes an image).
+under `-v`, about half of it image URLs (~240 bytes an image), which
+`--include` leaves out unless asked for `images`.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable, Collection
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -199,13 +201,15 @@ def project_boundary(boundary: ReleaseBoundary) -> dict[str, Any]:
 def project_release(
     rel: Any,
     *,
-    verbose: bool = False,
+    include: Collection[str] = (),
     compact: bool = False,
     master_year: int | str | None = None,
     master_year_error: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The `get release` view. Under `--master-year`, `master_year` (the
-    master's year) or `master_year_error` (why it was not read) follow `master`."""
+    """The `get release` view, with the `RELEASE_GROUPS` named in `include`
+    (`-v`: all of them); the others are not built. Under `--master-year`,
+    `master_year` (the master's year) or `master_year_error` (why it was not
+    read) follow `master`."""
     community = getattr(rel, "community", None)
     master_id = getattr(rel, "master_id", None)
     tracklist = getattr(rel, "tracklist", None) or []
@@ -243,14 +247,14 @@ def project_release(
         data["tracks"] = track_summary(tracklist)
     elif not compact:
         data["tracklist"] = _tracks(tracklist)
-    if verbose:
-        # The facets the text view adds under -v, and the images it leaves out.
-        data["notes"] = markup.plain(markup.parse(getattr(rel, "notes", None) or ""))
-        data["credits"] = project_credits(rel)
-        data["identifiers"] = project_identifiers(rel)
-        data["companies"] = _companies(rel)
-        data["images"] = _images(rel)
+    for group, build in RELEASE_GROUPS.items():
+        if group in include:
+            data[group] = build(rel)
     return drop_empty(data)
+
+
+def _notes(rel: Any) -> str:
+    return markup.plain(markup.parse(getattr(rel, "notes", None) or ""))
 
 
 def _companies(rel: Any) -> list[dict[str, Any]]:
@@ -354,6 +358,18 @@ def project_identifiers(rel: Any) -> list[dict[str, Any]]:
             for i in getattr(rel, "identifiers", None) or []
         ]
     )
+
+
+# What `get release` adds under -v, or one by one under --include, in the
+# order of the document: the facets of the text view, and the images it
+# leaves out.
+RELEASE_GROUPS: dict[str, Callable[[Any], Any]] = {
+    "notes": _notes,
+    "credits": project_credits,
+    "identifiers": project_identifiers,
+    "companies": _companies,
+    "images": _images,
+}
 
 
 def project_tracklist(rel: Any) -> dict[str, Any]:

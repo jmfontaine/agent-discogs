@@ -20,7 +20,7 @@ Errors under `--json` are described in [Errors](errors.md#errors-under---json).
 
 ## Companies and images
 
-`get release -v --json` adds `companies` and `images`, both from the release's own response and in Discogs' order. An excerpt, with two adjacent entries of this release's 16 under `companies`, and one image:
+`get release -v --json` adds `companies` and `images`, and [`--include`](commands.md#release) either one alone, both from the release's own response and in Discogs' order. An excerpt, with two adjacent entries of this release's 16 under `companies`, and one image:
 
 ```json
 {"ref":"@r847868",...,"companies":[{"role":"Glass Mastered At","ref":"@l27576","name":"Specialty Records Corporation"},{"role":"Pressed By","ref":"@l27576","name":"Specialty Records Corporation"}],"images":[{"type":"primary","uri":"https://i.discogs.com/...","width":600,"height":534}]}
@@ -28,7 +28,7 @@ Errors under `--json` are described in [Errors](errors.md#errors-under---json).
 
 - `companies` has one entry per role, so a company in two roles appears twice. `catno` is present when Discogs has one for that role, and `ref` when the company has an id.
 - `images` is in no text view. `uri` is the full-size image, `type` is `primary` or `secondary`, and `width` and `height` are its size in pixels. A field Discogs did not send is absent: an entry with no `uri` is an image whose URL is not available. The thumbnail (`uri_150`) is in `--full` only. Nothing is downloaded.
-- A release with no companies, or no images, has no such key.
+- A release with no companies, or no images, has no such key, even when `--include` asks for it.
 
 ## Pagination
 
@@ -283,6 +283,7 @@ With `--for-sale` (a filtered scan, so `pagination` carries `filtered`, `capped`
 ```bash
 agent-discogs get release @r352665 --json            # projection
 agent-discogs get release @r352665 --json -v         # plus notes, credits, identifiers, companies, and image URLs
+agent-discogs get release @r352665 --json --include notes --include companies   # plus those two only
 agent-discogs get release @r352665 --json --full     # the complete record, when you need a field the projection drops
 agent-discogs get credits @r352665 --json --full     # complete release credits, plus track_credits: [{position, title, extra_artists}]
 ```
