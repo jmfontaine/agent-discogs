@@ -362,7 +362,13 @@ def _search(params: dict[str, str]) -> dict[str, Any]:
         rows = [
             {"id": artist["id"], "type": "artist", "title": artist["name"]}
             for artist in ARTISTS.values()
-            if params["anv"] in (artist["name"], *artist["namevariations"])
+            if all(
+                any(
+                    _words(params.get(key, "")) <= _words(name)
+                    for name in (artist["name"], *artist["namevariations"])
+                )
+                for key in ("q", "anv")
+            )
         ]
         return _page(rows, params, "results")
     if {"track", "credit", "format"} & params.keys():
@@ -1774,10 +1780,15 @@ def test_artist_identity_commands_find_the_link_between_two_aliases(
         for line in section.splitlines()
         if line.startswith("agent-discogs ")
     )
-    # One text, two refs: the name printed on a release does not tell which.
-    found = discogs.run(variation).stdout
-    assert '@a1240431 "David Robert Jones"' in found
-    assert '@a10263 "David Bowie"' in found
+    # One text, two refs, as a variation or a plain query: the name printed on
+    # a release does not tell which.
+    for argv in (variation, ["search", "artist", "David Robert Jones"]):
+        found = discogs.run(argv).stdout
+        assert '@a1240431 "David Robert Jones"' in found
+        assert '@a10263 "David Bowie"' in found
+    printed = discogs.run(["search", "artist", "Davy Jones"]).stdout
+    assert "@a1240431" in printed
+    assert "@a10263" not in printed
     assert "David Robert Jones" not in discogs.run(details).stdout
     run = discogs.run(links)
     assert run.sent == []  # cached by the command before

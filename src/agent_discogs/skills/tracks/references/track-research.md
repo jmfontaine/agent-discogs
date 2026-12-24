@@ -67,53 +67,50 @@ A suite prints as an index line with its parts indented under it. From `tracks @
 `get credits @r...` prints a line per role. From `@r1156598`: `Vocals: Gordon Haskell [@a...], Jon Anderson [@a...] (Ba)`.
 
 - **A number before the ref is part of the name, the parentheses after the ref are positions.** `Coil [@a...] (2)` is Coil on track 2; `Coil (2) [@a...] (5)` is another artist, named `Coil (2)`, on track 5. With no ref, `Coil (2)` can be either: `get credits @r... --json` keeps `name` and `tracks` apart.
-- **Positions** limit the credit to those tracks: `(Ba)`, or a range as Discogs writes it, `(1 to 4, 6)`. Expand the range on that release's own tracklist: tracks 1, 2, 3, 4 and 6.
-- **Credits on parts are included**, with the position of the part.
-- **Brackets qualify the role**: `Remix [Reproduced By]` is a `Remix` credit, and one role can print as several lines. Read every line that starts with the role.
+- **Positions** limit the credit to those tracks: `(Ba)`, or a range as Discogs writes it, `(1 to 4, 6)`. Expand it on that release's own tracklist.
+- **Brackets qualify the role**: `Remix [Reproduced By]` is a `Remix` credit. Read every line that starts with the role.
 
-| Credit | Looks like | What it supports |
+| Credit | Looks like | Supports |
 |---|---|---|
-| Track-specific | `Jon Anderson [@a...] (Ba)` | This artist, in this role, on this track |
-| No positions | `Gordon Haskell [@a...]` | The role on the release. It covers all tracks, or contributors did not know which: Discogs leaves the field empty in both cases. It places nobody on a given track |
-| Unlinked | `Written By: Lennon-McCartney (A1)` | The text printed, on that track, tied to no artist. `Written By`, `Artwork By`, `Photography`, `Executive Producer` and `Other` never link and reach no discography; `Written-By`, with a hyphen, links |
-| Uncredited | `Vocals [Uncredited]: ...` | A contributor's outside source, not the release. Say so |
+| Track-specific | `Jon Anderson [@a...] (Ba)` | This artist, role and track |
+| No positions | `Gordon Haskell [@a...]` | The role on the release, on all tracks or unknown ones. It proves no given track |
+| Unlinked | `Written By: Lennon-McCartney (A1)` | The name as text, tied to no artist or discography. `Written By`, `Artwork By`, `Photography`, `Executive Producer` and `Other` never link; `Written-By`, with a hyphen, does |
+| Uncredited | `Vocals [Uncredited]: ...` | An outside source, not the release: say so |
 | Missing | No line | Nothing: nobody entered it |
 
-- **A release credit with no positions hides those of its track credits**, for the same artist and role. `get credits @r... --json --full` keeps them, under `track_credits`.
-- **The name shown is the artist's main name**, not always the one printed: `name_variation` in the same `--json --full` holds that. Other text in brackets can be a contributor's description, and the notes can say that the sleeve gives names without roles. Read them (`get release @r... -v`) before you say "the sleeve credits".
+- **A release credit with no positions hides those of its track credits**, for the same artist and role. `get credits @r... --json --full` keeps them, under `track_credits`, and any ANV, in `name_variation`.
+- **Read `Notes:`** (`get release @r... -v`) before you say "the sleeve credits": a sleeve can name people without roles.
 
 ## Artist Identity
 
-Compare `[@a...]` refs, in the header, before the track titles and on the credit lines, never names:
+Compare `[@a...]` refs, never names:
 
 | Relation | Refs | Example |
 |---|---|---|
-| Name variation | The same: one artist, spelled as the release does | `D. Bowie`, or `Bowie*` in a search row |
-| Alias | Two, of one person or group | David Robert Jones and David Bowie |
-| Namesake | Two, of different artists | `Coil` and `Coil (2)` |
-| Membership | One for the person, one for the band | Robert Fripp and King Crimson |
+| Name variation | One | `D. Bowie` for David Bowie |
+| Alias | Two, one person or group | David Robert Jones and David Bowie |
+| Namesake | Two, different artists | `Coil` and `Coil (2)` |
+| Membership | The person's and the band's | Robert Fripp and King Crimson |
 
 ```bash
-agent-discogs search artist --anv "David Robert Jones"   # both refs: the text alone does not decide
-agent-discogs get artist @a10263                         # profile, sites, members: enough for most namesakes
-agent-discogs get artist @a10263 --json --full           # only when a link decides: aliases, groups, name_variations
+agent-discogs search artist --anv "David Robert Jones"   # finds both aliases
+agent-discogs get artist @a10263                         # profile, sites, members
+agent-discogs get artist @a10263 --json --full           # only for its links: aliases, groups
 ```
 
-1. Report the name and ref the release credits. A 1965 single that prints "Davy Jones" is credited to David Robert Jones [@a1240431]: say "an alias of David Bowie", and do not replace the ref with his.
-2. Drop a `(2)` from the name you show if you like, never the ref.
-3. `--json --full` holds the links that exist, and leaves the others out or `null`. A missing link does not show that two refs are different people.
-4. Never carry a credit over: from one release or edition to another, or between a member and the band. A remix credited to a member is not the band's.
+- **Report the ref the release credits**, even when you drop a `(2)` from the name. A 1965 single that prints "Davy Jones" credits David Robert Jones [@a1240431]: add "an alias of David Bowie", but keep that ref.
+- **A missing link proves nothing**: `--json --full` holds only the links contributors made.
+- **Never carry a credit over** to another release or edition, or between a member and the band.
 
 ## Settling a Doubtful Credit
 
 | In doubt | Can settle it | Leave it open when |
 |---|---|---|
-| Whether two refs are one person | Artist details: a link, or a profile that says so | Only the names agree |
-| Who an unlinked name is | A linked credit for the same job and track, or the full name in the booklet | Several artists fit |
-| Which tracks a credit covers | `Notes:`, then the booklet of that edition | It lists names without tracks, or is another edition's |
-| Whether someone missing took part | `Notes:`, then the booklet | There is none to read: "not credited on Discogs" is all you can say |
+| Whether two refs are one person | A link or profile in the artist details | Only names agree |
+| Who an unlinked name is | A linked credit for the same job and track, or a full name in the booklet | Several artists fit |
+| Which tracks a credit covers, or whether someone missing took part | `Notes:`, then the booklet of that edition | There is no booklet or, for a track, it names none |
 
-The booklet is the user's copy, or a scan among the release's images (`get release @r... --json --include images`): ask the user to read it. Without it, report the credit as Discogs has it, call the rest *unresolved*, and name what would decide.
+Ask the user to read the booklet, on their copy or in a scan (`get release @r... --json --include images`). Otherwise call it *unresolved* and name what would decide.
 
 ## Both Directions of a Remix
 

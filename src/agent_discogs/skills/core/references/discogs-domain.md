@@ -48,7 +48,7 @@ The canonical name on Discogs, printed beside the ref. For performers, this is t
 
 ### Artist Name Variation (ANV)
 
-How a release prints the PAN: a nickname, abbreviation, translation or misspelling. Same ref. "D. Bowie" is an ANV of "David Bowie"; a search row marks one with `*` (`Bowie*`).
+How a release prints the PAN: a nickname, abbreviation, translation or misspelling. Same ref. "D. Bowie" is an ANV of "David Bowie".
 
 ### Aliases
 
@@ -77,7 +77,8 @@ A release has one or more **main artists**, as billed: `Queen [@a...] & David Bo
 | Role | Meaning |
 |------|---------|
 | Main | A main artist, alone or with others. |
-| Producer, Remix, Mixed by | Credited with that job. |
+| Producer, Remix, DJ Mix | Credited with that job. |
+| Mixed by | Studio or DJ mixing: read the release's credits. |
 | Appearance | Credited with another job, such as writer. |
 | TrackAppearance | The artist of a track. |
 | UnofficialRelease | On an unofficial release. |
