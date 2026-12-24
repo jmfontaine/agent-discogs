@@ -69,19 +69,19 @@ Example: `2xLP, Album, Reissue, (180g, Gatefold)` means 2 vinyl LPs, album-lengt
 
 ### Track positions
 
-Position format tells you the physical format:
+A position places a track within its release. It does not prove the format: read `Format:`. Usual patterns:
 
-| Pattern | Format |
+| Pattern | Usual meaning |
 |---------|--------|
-| A1, A2, B1, B2 | Vinyl (sided). A/B = sides. |
-| C1, D1 | Additional vinyl discs in a set. |
-| 1, 2, 3 | CD or digital (no sides). |
-| 1-1, 1-2, 2-1, 2-2 | Multi-disc CD set (disc-track). |
+| A1, A2, B1, B2 | Sides A and B of a record or cassette, or programs of an 8-track. |
+| C1, D1 | More sides or programs. |
+| 1, 2, 3 | No sides: CD or digital. |
+| 1-1, 1-2, 2-1, 2-2 | Multi-disc set (disc-track). |
 | 3.1, 3.2, 3.3 | Sub-tracks (e.g., songs within a DJ mix track). |
-| A3a, A3b | Sub-tracks on vinyl. |
+| A3a, A3b | Sub-tracks on a side. |
 | Video 1, Video 2 | Enhanced CD bonus content. |
 
-Side specification is mandatory for sided formats. Sides follow the physical order on the release.
+Side specification is mandatory for sided formats. Sides follow the order on the release. To count songs, tracks or appearances: `agent-discogs skills get tracks --ref track-research`.
 
 ## Unofficial Releases: Bootlegs, Counterfeits, Pirates
 
