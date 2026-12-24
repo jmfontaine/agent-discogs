@@ -430,6 +430,9 @@ def _catalogue(release_id: int) -> dict[str, Any]:
         "title": TDS if release_id in VERSIONS else f"Catalogue {release_id}",
         "artist": "Nine Inch Nails",
         "catno": f"NOTHING {release_id}",
+        "year": _tds(release_id)["year"]
+        if release_id in VERSIONS
+        else 1970 + release_id % 40,
         "stats": _stats(release_id),
     }
 
@@ -892,6 +895,21 @@ def test_each_example_of_a_nouns_help_works(discogs: World, example: str) -> Non
     run = discogs.run(argv)
     assert run.sent
     assert run.stdout
+    discogs.cold()  # so what the first run cached cannot help this one
+    output = discogs.run([*argv, "--json"]).json()
+    # Several refs print a list of documents. Only a listing has `results`, and
+    # only --count-by has `counts`: neither may be empty.
+    for document in output if isinstance(output, list) else [output]:
+        assert document.get("results", True)
+        assert document.get("counts", True)
+
+
+def test_the_label_example_keeps_only_its_year(discogs: World) -> None:
+    (example,) = (e for e in NOUN_HELP["releases"].examples if "--year" in e)
+    run = discogs.run(shlex.split(example)[1:])
+    kept = [i for i in _CATALOGUE if _catalogue(i)["year"] == 1994]
+    assert len(kept) == 4
+    assert run.refs() == [f"@r{i}" for i in kept]
 
 
 # The entries.

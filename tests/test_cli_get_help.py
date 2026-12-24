@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import shlex
 from collections import defaultdict
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,13 @@ from agent_discogs.commands.get import (
 )
 from agent_discogs.commands.get import get as get_command
 from agent_discogs.commands.get_help import NounOption
-from tests.conftest import text_error
+from tests.conftest import (
+    _Catalogue,
+    _Collection,
+    _FakeAPI,
+    json_error,
+    text_error,
+)
 
 NOUNS = [noun for noun in GET_NOUNS if noun not in NOUN_ALIASES]
 STREAMING = {"--jsonl", "--progress", "--resume"}
@@ -58,16 +65,16 @@ TAKES = {
 }
 
 
+def _refuse(*_args: object, **_kwargs: object) -> None:
+    pytest.fail("built a client or looked for credentials")
+
+
 @pytest.fixture
 def offline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Fails a test that builds a client or looks for credentials, and gives
     the cache directory, which nothing may create."""
-
-    def refuse(*_args: object, **_kwargs: object) -> None:
-        pytest.fail("help built a client or looked for credentials")
-
     for name in ("_build", "credentials"):
-        monkeypatch.setattr(f"agent_discogs.client.{name}", refuse)
+        monkeypatch.setattr(f"agent_discogs.client.{name}", _refuse)
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     return tmp_path / "cache"
 
@@ -165,6 +172,55 @@ class TestEveryNoun:
             assert result.stdout == ""
 
 
+# What only the rows and records of `_discogs()` print: no header, note or
+# continuation has it.
+_FOUND = re.compile(
+    r"Row\d+e1|Record \d|Want \d|Offer \d|Pressed twice"
+    r"|2001: \d|\"value\":\"?2001|100\.25"
+)
+
+
+def _discogs() -> Callable[[str, dict[str, str]], object]:
+    """A small Discogs in which every allowed command of `RULES` finds rows:
+    the listings of `_Catalogue`, the account of `_Collection`, and 300 wants
+    and a seller's 300 listings of the same releases, each with copies for
+    sale."""
+    catalogue, account = _Catalogue(), _Collection()
+
+    def want(i: int) -> dict[str, Any]:
+        info = {"id": 1000 + i, "title": f"Want {i}", "artists": [{"name": "Artist"}]}
+        return {"id": 1000 + i, "basic_information": info}
+
+    def listing(i: int) -> dict[str, Any]:
+        return {
+            "id": 70_000 + i,
+            "condition": "Mint (M)",
+            "sleeve_condition": "Mint (M)",
+            "price": {"value": 5.0, "currency": "EUR"},
+            "ships_from": "US",
+            "release": {"id": 1000 + i, "artist": "Artist", "title": f"Offer {i}"},
+        }
+
+    def respond(path: str, params: dict[str, str]) -> object:
+        key = path.rpartition("/")[2]
+        row = {"wants": want, "inventory": listing}.get(key)
+        if row:
+            page, per = int(params["page"]), int(params["per_page"])
+            pagination = {"page": page, "pages": -(-300 // per), "items": 300}
+            rows = [row(i) for i in range((page - 1) * per, min(page * per, 300))]
+            name = "wants" if key == "wants" else "listings"
+            return {"pagination": pagination, name: rows}
+        if path == "/releases/1":
+            return {"id": 1, "title": "Entity", "notes": "Pressed twice"}
+        if path.startswith("/marketplace/stats/"):
+            return {"num_for_sale": 3, "lowest_price": {"value": 5, "currency": "EUR"}}
+        if path.startswith(("/oauth/", "/users/me")):
+            return account(path, params)
+        return catalogue(path, params)
+
+    return respond
+
+
 # For each rule, by its first words: commands it refuses, and ones it allows
 # that differ only in what the rule is about.
 RULES: dict[str, dict[str, tuple[list[str], list[str]]]] = {
@@ -188,17 +244,17 @@ RULES: dict[str, dict[str, tuple[list[str], list[str]]]] = {
             ],
             ["@a1 --role Main", "@a1 --sort year", "@a1 --sort year --desc"],
         ),
-        "Label only": (["@a1 --year 1994"], ["@l1 --year 1994", "@a1 --sort year"]),
+        "Label only": (["@a1 --year 1999"], ["@l1 --year 1999", "@a1 --sort year"]),
         "--role and --year": (
             [
                 "@a1 --role Main --page 2",
-                "@l1 --year 1994 --page 2",
+                "@l1 --year 1999 --page 2",
                 "@a1 --after 2:5",
                 "@a1 @a2 --role Main --after 2:5",
             ],
             [
                 "@a1 --role Main --after 2:5",
-                "@l1 --year 1994 --after 2:5",
+                "@l1 --year 1999 --after 2:5",
                 "@a1 --page 2",
             ],
         ),
@@ -207,13 +263,13 @@ RULES: dict[str, dict[str, tuple[list[str], list[str]]]] = {
         "--release-type official": (
             [
                 "@m1 --release-type official --page 2",
-                "@m1 --release-type unofficial --format CD --page 2",
+                "@m1 --release-type unofficial --format LP --page 2",
                 "@m1 --release-type unofficial --after 2:5",
                 "@m1 --after 2:5",
             ],
             [
                 "@m1 --release-type official --after 2:5",
-                "@m1 --release-type unofficial --format CD --after 2:5",
+                "@m1 --release-type unofficial --format LP --after 2:5",
                 "@m1 --release-type unofficial --page 2",
             ],
         ),
@@ -221,8 +277,16 @@ RULES: dict[str, dict[str, tuple[list[str], list[str]]]] = {
     },
     "collection": {
         "The filters are": (
-            ["--genre Jazz --page 2", "--after 2:5", "--folder Jazz --after 2:5"],
-            ["--genre Jazz --after 2:5", "--page 2", "--folder Jazz --page 2"],
+            [
+                "--genre Electronic --page 2",
+                "--after 2:5",
+                "--folder Uncategorized --after 2:5",
+            ],
+            [
+                "--genre Electronic --after 2:5",
+                "--page 2",
+                "--folder Uncategorized --page 2",
+            ],
         ),
         "The views are": (
             [
@@ -231,17 +295,17 @@ RULES: dict[str, dict[str, tuple[list[str], list[str]]]] = {
                 "--count-by year --limit 20",
                 "--distinct release --page 2",
                 "--duplicates master --sort title --desc",
-                "--random --genre Jazz --after 2:5",
+                "--random --genre Electronic --after 2:5",
             ],
             [
-                "--count-by year --genre Jazz",
-                "--distinct release --folder Jazz",
-                "--duplicates master --format CD",
-                "--random --folder Jazz",
+                "--count-by year --genre Electronic",
+                "--distinct release --folder Uncategorized",
+                "--duplicates master --format Vinyl",
+                "--random --folder Uncategorized",
             ],
         ),
         "--value goes": (
-            ["--value --limit 5", "--value --folder Jazz"],
+            ["--value --limit 5", "--value --folder Uncategorized"],
             ["--value", "--value --json", "--value --json --full"],
         ),
         "--top needs": (
@@ -257,9 +321,9 @@ RULES: dict[str, dict[str, tuple[list[str], list[str]]]] = {
             ["--fields --json", "--json --full"],
         ),
         "--max-requests needs": (
-            ["--max-requests 5", "--folder Jazz --max-requests 5"],
+            ["--max-requests 5", "--folder Uncategorized --max-requests 5"],
             [
-                "--genre Jazz --max-requests 5",
+                "--genre Electronic --max-requests 5",
                 "--count-by year --max-requests 5",
                 "--distinct release --max-requests 5",
                 "--duplicates master --max-requests 5",
@@ -330,24 +394,20 @@ def test_the_cli_enforces_each_rule(
     refused: list[str],
     allowed: list[str],
 ) -> None:
-    connected: list[Any] = []
-
-    def connect(*args: Any) -> None:
-        connected.append(args)
-        raise SystemExit(0)
-
-    # Every check runs before the command asks for its client.
-    monkeypatch.setattr("agent_discogs.commands.get._connect", connect)
+    monkeypatch.setenv("DISCOGS_TOKEN", "test-token")
     for command in refused:
         argv = ["get", noun, *shlex.split(command)]
-        result = CliRunner().invoke(cli, argv)
+        with monkeypatch.context() as patch:
+            # Every check runs before the command asks for its client.
+            patch.setattr("agent_discogs.commands.get._connect", _refuse)
+            result = CliRunner().invoke(cli, argv)
         if "--json" in argv:
-            assert result.exit_code == 1, command
-            assert '"code":"invalid_argument"' in result.stdout, command
+            assert json_error(result)["code"] == "invalid_argument", command
         else:
             assert text_error(result).startswith("✗ "), command
-        assert connected == [], command
     for command in allowed:
+        api = _FakeAPI(monkeypatch, _discogs())
         result = CliRunner().invoke(cli, ["get", noun, *shlex.split(command)])
         assert result.exit_code == 0, (rule, command, result.output)
-        assert connected.pop()
+        assert api.sends, command
+        assert _FOUND.search(result.stdout), (command, result.stdout)
