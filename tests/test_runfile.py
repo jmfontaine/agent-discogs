@@ -234,18 +234,27 @@ class TestOneWriter:
         assert _run(file).exit_code == 0
         assert len(api.sends) == 2
 
+    @pytest.mark.parametrize("held", [None, b"mine\n"])
     def test_a_file_system_without_locks_is_refused(
-        self, api: _FakeAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self,
+        api: _FakeAPI,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        held: bytes | None,
     ) -> None:
         def unsupported(_fd: int) -> None:
             raise OSError(95, "Operation not supported")
 
         monkeypatch.setattr(runfile, "_lock", unsupported)
         file = tmp_path / "run.jsonl"
+        if held is not None:
+            file.write_bytes(held)
         assert json_error(_run(file))["message"] == (
             f"--resume cannot use {file}: Operation not supported."
         )
         assert api.sends == []
+        # An existing file is as it was; a new one stays behind, empty.
+        assert file.read_bytes() == (held or b"")
 
     def test_the_lock_on_windows(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
