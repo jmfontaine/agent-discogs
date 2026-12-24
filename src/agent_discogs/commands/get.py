@@ -1543,7 +1543,9 @@ _JSON_OPTIONS = [
         "or a --max-requests stop, until stderr says nothing is left to run; raise "
         "the cap when it no longer gets further. A FILE that holds another "
         "command's run or an invalid complete line (a key given twice in an "
-        "object, a bare NaN) is refused before any request, unchanged",
+        "object, a bare NaN), one another command has open, and anything but "
+        "a regular file are refused before any request, unchanged. A new FILE "
+        "is readable by its owner only, where the system has file modes",
     ),
 ]
 
@@ -1900,7 +1902,7 @@ def get(
     exits 0 unless a ref failed. --jsonl writes each ref's record as it ends
     (not for collection, lists, wantlist or inventory); with --resume FILE,
     the same command run again finishes the run, each record at its original
-    position.
+    position. FILE takes one command at a time.
     """
     if not refs and noun not in REFLESS_NOUNS:
         ctx = click.get_current_context()
@@ -1954,7 +1956,7 @@ def tracks(
     still send theirs. --max-requests bounds them all together and names the
     first ref it cannot finish. --jsonl writes each ref's record as it ends;
     with --resume FILE, the same command run again finishes the run, each
-    record at its original position."""
+    record at its original position. FILE takes one command at a time."""
     _shortcut(
         "tracklist", refs, json_output, jsonl, full, progress, resume, max_requests
     )
@@ -1981,5 +1983,6 @@ def price(
     the later refs still send theirs. --max-requests bounds them all together
     and names the first ref it cannot finish. --jsonl writes each ref's record
     as it ends; with --resume FILE, the same command run again finishes the
-    run, each record at its original position."""
+    run, each record at its original position. FILE takes one command at a
+    time."""
     _shortcut("price", refs, json_output, jsonl, full, progress, resume, max_requests)

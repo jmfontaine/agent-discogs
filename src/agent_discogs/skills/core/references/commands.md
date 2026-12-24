@@ -223,7 +223,7 @@ For a list too long for one minute or one tool call. Plan by [requests](#request
 agent-discogs --wait get stats @r847868 @r352665 @r847868 --jsonl --progress --resume run.jsonl --max-requests 60
 ```
 
-`--max-requests`: about 60 per minute of a tool-call time limit; without a limit, leave it out. `--wait` is optional and paces one command only: at a `⚠` footer, pause before the next command even with it. `--progress` reports each ref on stderr as it ends. Use one account and one command at a time per file.
+`--max-requests`: about 60 per minute of a tool-call time limit; without a limit, leave it out. `--wait` is optional and paces one command only: at a `⚠` footer, pause before the next command even with it. `--progress` reports each ref on stderr as it ends. Keep one account. A file takes one command at a time: if it is `in use`, wait or pass another file.
 
 1. **Check the shape** before giving any output to an input:
 
