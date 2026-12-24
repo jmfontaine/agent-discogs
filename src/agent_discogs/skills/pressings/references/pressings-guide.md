@@ -71,7 +71,7 @@ agent-discogs get release @r847868 @r352665 --include images --json   # photo UR
 | Only another stamper or mother number | A variant, no evidence of another edition |
 | Another company, engineer or job number in the runout | Probably a separate edition: look for its entry |
 | A runout that fits one entry, and a rival that lists none | That entry is *probable*, unless another mark rules the rival out. Ask for a mark both document |
-| The same, the sleeve fits too, and every rival's runout has another job number | That entry is *confirmed* |
+| A runout and a sleeve that fit one entry, and every rival lists a runout with another job number | That entry is *confirmed* |
 | The label code of one brand beside the logo of another | The label is the imprint on the item. Report the code as printed |
 | A SID code also seen on another plant's discs | No plant: codes belong to machines, and machines are sold |
 | A runout that fits one entry and a sleeve that fits another | Two matches, reported apart (A7) |
