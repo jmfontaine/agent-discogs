@@ -56,7 +56,7 @@ agent-discogs search release "The Downward Spiral" --year 1994   # types: releas
 agent-discogs get release @r847868                # one pressing; -v adds notes, credits, identifiers, companies
 agent-discogs tracks @r847868                     # only the tracklist
 agent-discogs price @r847868                      # suggested price per condition
-agent-discogs get versions @m3719 --country US    # the pressings of an album, here the US ones
+agent-discogs get versions @m3719 --country US    # the US versions
 agent-discogs --cached get release @r847868 --json   # global flags before the command, all others after
 agent-discogs get versions --help                 # one noun's flags and rules
 ```
@@ -65,7 +65,7 @@ agent-discogs get versions --help                 # one noun's flags and rules
 
 ## Refs
 
-A ref is a type letter and a Discogs ID, and never expires: `@a3857` (artist), `@r847868` (release), `@m3719` (master), `@l647` (label). A master is the album; a release is one pressing, a version of its master when it has one. Search masters to find an album's versions, releases to find one or a release with no master.
+A ref is a type letter and a Discogs ID, and never expires: `@a3857` (artist), `@r847868` (release), `@m3719` (master), `@l647` (label). A release is one pressing. A master groups related releases, its versions, but can lack some; its tracklist is one version's. Search masters for versions, releases for one, or one with no master.
 
 Views print refs inline: `get release` for its artists and labels, `get artist` for members, `get credits` for people. Pass them on without a search. Numeric IDs also work. A list has no ref: `get list` takes the number `get lists` prints.
 
@@ -80,7 +80,7 @@ Views print refs inline: `get release` for its artists and labels, `get artist` 
 | Who produced or played on this? | `get credits @r...` |
 | What did this engineer work on? | `search release --credit "<name>" --artist "<artist>"`, not `get releases @a... --role` |
 | When was it added to Discogs? | `Added:` in `get release @r...` |
-| Original year of the work | `get release @r... --master-year` (+1 request) |
+| Year the master lists | `get release @r... --master-year` (+1 request); the original: A3 |
 
 ## Output Conventions
 
