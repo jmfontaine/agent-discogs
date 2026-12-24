@@ -149,11 +149,11 @@ ADDED = {
 }
 # Copy number: (release id, folder id). Every other copy n is release
 # 2000 + n, in Uncategorized (1).
-COPIES = {0: (847868, 5), 1: (352665, 1), 140: (847868, 1)}
+COPIES = {0: (847868, 5), 1: (352665, 5), 140: (847868, 1)}
 FOLDERS = [
     {"id": 0, "name": "All", "count": COLLECTION},
-    {"id": 1, "name": "Uncategorized", "count": COLLECTION - 1},
-    {"id": 5, "name": "CDs", "count": 1},
+    {"id": 1, "name": "Uncategorized", "count": COLLECTION - 2},
+    {"id": 5, "name": "CDs", "count": 2},
 ]
 FIELDS = [
     {"id": 1, "name": "Media Condition", "type": "dropdown", "position": 1},
@@ -298,6 +298,8 @@ def _record(n: int) -> dict[str, Any]:
             {"field_id": 1, "value": "Very Good Plus (VG+)"},
             {"field_id": 2, "value": "A3"},
         ]
+    if n == 1:  # a grade with no price suggestion
+        record["notes"] = [{"field_id": 1, "value": "Very Good (VG)"}]
     return record
 
 
@@ -709,7 +711,10 @@ def _nin_row(i: int) -> dict[str, Any]:
 
 _ME = "/users/me"
 _FOLDER = re.compile(rf"{_ME}/collection/folders/(\d+)/releases")
-_CATALOGUE = [847868, 352665, *range(3002, 3000 + LABEL_ROWS)]
+# Release 847868 has a second row, on the last page, with another catalog
+# number, and 3003 has the number of 3002.
+_CATALOGUE = [847868, 352665, *range(3002, 3000 + LABEL_ROWS - 1), 847868]
+_CATNOS = {1: "INT-92346", LABEL_ROWS: "INTV-92346", 4: "NOTHING 3002"}
 _VALUE = {"minimum": "€310.00", "median": "€455.50", "maximum": "€1,020.00"}
 
 
@@ -789,7 +794,11 @@ def world(path: str, params: dict[str, str]) -> object:
     if path == "/labels/647":
         return {"id": 647, "name": "Nothing Records"}
     if path == "/labels/647/releases":
-        return _page([_catalogue(i) for i in _CATALOGUE], params, "releases")
+        rows = [
+            {**_catalogue(i), "catno": _CATNOS.get(n, f"NOTHING {i}")}
+            for n, i in enumerate(_CATALOGUE, 1)
+        ]
+        return _page(rows, params, "releases")
     if master := re.fullmatch(r"/masters/(\d+)(/versions)?", path):
         main = TRACK_MASTERS[int(master[1])]
         if master[2]:
@@ -922,7 +931,7 @@ def test_the_label_example_keeps_only_its_year(discogs: World) -> None:
     (example,) = (e for e in NOUN_HELP["releases"].examples if "--year" in e)
     run = discogs.run(shlex.split(example)[1:])
     kept = [i for i in _CATALOGUE if _catalogue(i)["year"] == 1994]
-    assert len(kept) == 4
+    assert len(kept) == 5  # 847868 on both its rows
     assert run.refs() == [f"@r{i}" for i in kept]
 
 
@@ -1229,7 +1238,7 @@ def test_b3_random_record(discogs: World, monkeypatch: pytest.MonkeyPatch) -> No
     discogs.cold()
     run = discogs.run(in_folder)
     assert len(run.sent) == 2 + 1
-    assert run.row("@r847868").endswith("folder CDs · added 2026-01-01")
+    assert run.row("@r352665").endswith("folder CDs · added 2026-02-01")
     discogs.cold()
     run = discogs.run(in_genre)
     assert len(run.sent) == 2 + pages(COLLECTION)
@@ -1335,13 +1344,21 @@ def test_c1_collection_value(discogs: World) -> None:
 
 @recipe("C2", "not possible", "works, costly")
 def test_c2_folder_estimate(discogs: World) -> None:
-    folder, stats = commands("C2")
+    folder, price = commands("C2")
     run = discogs.run(folder)
-    assert len(run.sent) == 3
-    assert [row["ref"] for row in run.json()["results"]] == ["@r847868"]
-    run = discogs.run(stats)
-    assert len(run.sent) == 2 * 2
-    assert run.row("@r352665").endswith("for sale: 1 from EUR 30.00")
+    assert len(run.sent) == 3 + 1
+    grades = {
+        copy["ref"]: copy["fields"]["Media Condition"] for copy in run.json()["results"]
+    }
+    assert grades == {"@r847868": "VG+", "@r352665": "VG"}
+    run = discogs.run(price)
+    assert len(run.sent) == 3 * 2
+    # The first copy's grade has a suggestion, the second's has none, so a sum
+    # covers one copy of two.
+    first, second = run.stdout.split("@r352665")
+    assert "Very Good Plus (VG+):          EUR 24.50" in first
+    assert "(VG):" not in second
+    assert "(VG+):" in second
 
 
 @recipe("C3", "works, costly")
@@ -1352,6 +1369,9 @@ def test_c3_lowest_prices_in_dollars(discogs: World) -> None:
     assert len(run.sent) == 2 * 2
     assert {params.get("curr_abbr") for _, params in run.sent} == {None, "USD"}
     assert run.row("@r352665").endswith("for sale: 1 from USD 30.00")
+    # Asking prices only: nothing here says what a copy in some grade is worth.
+    assert not any("price_suggestions" in path for path in paths(run.sent))
+    assert not any(grade in run.stdout for grade in GRADES)
 
 
 @recipe("D6", "works, costly")
@@ -1360,8 +1380,18 @@ def test_d6_label_catalogue_marked_owned(discogs: World) -> None:
     first = discogs.run(catalogue)
     second = discogs.run(first.continuation())
     assert len(first.sent) + len(second.sent) == 1 + pages(LABEL_ROWS)
-    assert first.row("@r847868").endswith("· owned ×2")  # noqa: RUF001
     assert first.row("@r3002").endswith("· not owned")
+    # One release, two numbers on two pages, and the same two copies marked on
+    # both rows.
+    rows = [run.row("@r847868") for run in (first, second)]
+    assert "INT-92346" in rows[0]
+    assert "INTV-92346" in rows[1]
+    assert all(row.endswith("· owned ×2") for row in rows)  # noqa: RUF001
+    refs = first.refs() + second.refs()
+    assert (len(refs), len(set(refs))) == (LABEL_ROWS, LABEL_ROWS - 1)
+    # Two releases that share a number stay two.
+    assert "NOTHING 3002" in first.row("@r3002")
+    assert "NOTHING 3002" in first.row("@r3003")
 
 
 @recipe("F5", "works")

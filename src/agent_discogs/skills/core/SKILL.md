@@ -164,8 +164,8 @@ Do not spend requests looking for these; say so and offer the alternative.
 
 | Question | Instead |
 |---|---|
-| What did it sell for? Price history? | No sales history. `price @r...`: suggested price per condition, count for sale, lowest price. The history is on the discogs.com page (`url` in `get release @r... --json`). |
-| What is this one record, or this folder, worth? | One value exists, for the whole collection: `get collection --value`. For less, add up `price @r...` amounts, 3 requests per release. Without seller settings there is no price per condition, only the lowest asking prices: C2. |
+| What did it sell for? Price history? | No sales. `price @r...` gives suggestions for some grades and the lowest ask. Sales are on the discogs.com page (`url` in `get release @r... --json`). |
+| What is this one record, or this folder, worth? | Only the whole collection has a value: `get collection --value`. For less, read `price @r...` for the copy's grade and fill no gap (C4, C2). Without seller settings there are only asking prices, no estimate. |
 | Who sells this release? Which copies, conditions, countries? | Only a count and a lowest price: `get stats @r...`. The copies are on the release's Marketplace page on discogs.com; `get inventory <username>` reads a known seller. |
 | Find sellers by country, size or rating | No search. The user gives a username. |
 | Alert me on a new listing or a price drop | No alerts, and the CLI never polls. Rerun later: `get wantlist --for-sale --max-requests 60`, `search release ... --added-since YYYY-MM-DD`; `--fresh` for current numbers. |

@@ -10,7 +10,7 @@ This skill assumes you have read `agent-discogs skills get core` (setup, refs, b
 
 ## What each command answers
 
-- **What is this release worth?** `price @r...` (or `get price @r...`): Discogs' suggested price per condition, and the copies for sale now with the lowest price, each amount with its ISO code. Needs a token or OAuth *and* seller settings on that account.
+- **What is this release worth?** `price @r...` (or `get price @r...`): Discogs' suggested price for each grade it has one for, and the copies for sale now with the lowest asking price, each amount with its ISO code. Read [What each number means](#what-each-number-means) before you apply one. Needs a token or OAuth *and* seller settings on that account.
 - **Which of these pressings is cheapest, and which do people own or want?** `get stats @r... @r...` (one or more release refs): one line per release, `have N · want N · rating 4.43/5 (602 votes) · for sale: 45 from EUR 0.80`, the price with the currency Discogs priced it in (`--currency CODE` for another). 2 requests per ref; no seller settings or user needed.
 - **Which pressing of an album is for sale, and for how little?** `get versions @m... --market` ends each version row with `· for sale: 6 from EUR 427.50` (`· for sale: 0` for none), after any `--owned`/`--wanted` mark; `--currency CODE` prices every row in it. 1 request per row on top of the listing, so narrow with `--format`/`--country` and `--limit`, and pass `--max-requests N`: the rows past the cap stay unchecked, with a `Market:` note. No user needed.
 - **What is on my wantlist?** `get wantlist`, 5 wants a page (`--limit` 1-100, `--page`). Needs a token or OAuth.
@@ -20,9 +20,26 @@ This skill assumes you have read `agent-discogs skills get core` (setup, refs, b
 
 The output of each, line by line and in JSON, is in [commands](references/commands.md); the grades, in [discogs-domain](references/discogs-domain.md). Print either with `agent-discogs skills get marketplace --ref <name>`.
 
-**"Price data requires seller settings"** (`seller_settings_required`) from `price`: not a bad ref. The release exists, but Discogs only serves price suggestions to accounts with seller settings filled out. Nothing to retry: use `get stats @r...` for the count for sale and the lowest price, with its currency, instead.
+**"Price data requires seller settings"** (`seller_settings_required`) from `price`: not a bad ref. The release exists, but Discogs only serves price suggestions to accounts with seller settings filled out. Nothing to retry. Offer `get stats @r...`, which gives the count for sale and the lowest asking price with its currency: what sellers ask, not a sold price or a valuation.
 
 **An unchecked row is not a "no".** A `--market` row with no `for sale:` tail or with a `✗`, and a row marked `· wanted ?`, are *unresolved*, not "none for sale" or "not wanted": see Reporting Results in `agent-discogs skills get core`.
+
+## What each number means
+
+| Number | Where | Limits |
+|---|---|---|
+| Asking price | `for sale: ... from`, `Lowest:`, a listing's price | Not a sale. The lowest price covers every condition and country, and that copy's grade is not shown |
+| Grade suggestion | `price @r...`, a line per grade | Not a sale. Says nothing about a grade that has no line |
+| Completed sale | Sales history on discogs.com (C7) | No command has it |
+| Collection estimate | `get collection --value` | Not split by record or folder |
+
+Before you apply a figure to a copy, ask what the user did not say: the media and sleeve grades, whether it is complete (inserts, obi, every disc), and what the price is for (asking, buying, insuring).
+
+- **A grade with no line has no suggestion.** Say so. Do not work it out from another grade, a percentage or the lowest price.
+- **A suggestion names one grade.** When media and sleeve differ, name both, and say which grade the line is for.
+- **Keep currencies apart.** `price` can print suggestions in one currency and `Lowest:` in another, and nothing is converted: never compare or add the two.
+
+A VG+ copy, when `price` prints only `Mint (M): EUR 100.00` and `Lowest: GBP 5.00`: "Discogs suggests no price for VG+. It suggests EUR 100.00 for Mint. The cheapest copy for sale asks GBP 5.00, grade unknown", not "about EUR 50".
 
 ## What the API cannot filter or find
 
@@ -73,7 +90,7 @@ Status: works
 agent-discogs price @r847868
 ```
 
-Read the `Very Good Plus (VG+):` line. Needs a token or OAuth and seller settings on that account; without them, `seller_settings_required`, and `get stats @r...` gives only the count for sale and the lowest price.
+Read the `Very Good Plus (VG+):` line: Discogs' suggestion for that grade, not a sale. With no such line, say there is no VG+ suggestion (see What each number means, above). Needs a token or OAuth and seller settings on that account; without them, `seller_settings_required`: offer `get stats @r...`, which gives only the count for sale and the lowest asking price, no fair price.
 
 Cost: 3.
 
@@ -107,7 +124,7 @@ Would need: a price sort or prices on version rows (Discogs API limit).
 
 Status: not possible
 
-Why not: the API has no sales history for a release. `price @r...` gives the suggested price per condition, `get stats @r...` the lowest asking price; the sales history is on the release's discogs.com page (`url` in `get release @r... --json`).
+Why not: the API has no sales history for a release. `price @r...` gives suggestions per grade, `get stats @r...` the lowest asking price, and neither is a sale; the sales history is on the release's discogs.com page (`url` in `get release @r... --json`).
 
 Would need: a sales history endpoint (Discogs API limit).
 
@@ -203,7 +220,7 @@ agent-discogs get inventory <your username> --json --limit 100
 agent-discogs price @r847868 @r352665
 ```
 
-Compare each listing's `price` and `condition` with the suggestion for that condition. Your own inventory also lists the listings that are not for sale: a row's `status`, when Discogs sends one, says which (`For Sale`, `Draft`, `Expired`, `Sold`, ...).
+Compare each listing's `price` with the suggestion for its `condition`, in the same currency. A listing whose grade has no suggestion stays unpriced: list it apart. Name a `sleeve` grade lower than the media's. Your own inventory also lists the listings that are not for sale: a row's `status`, when Discogs sends one, says which (`For Sale`, `Draft`, `Expired`, `Sold`, ...).
 
 Why not changing the prices: agent-discogs sends no write request, by design; the user changes them on discogs.com.
 
