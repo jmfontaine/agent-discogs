@@ -16,7 +16,11 @@ import pytest
 
 from tests.conftest import DOC_FILES, REPO_ROOT
 
-FILES = (*DOC_FILES, REPO_ROOT / "AGENTS.md")
+FILES = (
+    *DOC_FILES,
+    REPO_ROOT / "AGENTS.md",
+    REPO_ROOT / "benchmarks" / "token_savings" / "README.md",
+)
 
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*#*\s*$")

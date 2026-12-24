@@ -1,0 +1,596 @@
+{
+  "measured": {
+    "agent-discogs": {
+      "version": "0.7.0",
+      "source_sha256": "805331e43be7d7fbe16f8c0192fb1cb389b8054e2c3dbd2630dd52e2658f6ced"
+    },
+    "discogs-sdk": "0.12.0",
+    "python": "3.14",
+    "tokenizer": {
+      "package": "tiktoken",
+      "version": "0.14.0",
+      "encoding": "o200k_base",
+      "vocabulary_sha256": "446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d"
+    }
+  },
+  "bodies_sha256": "7c09ffe45d612b5184d4bf06b01dc8730a914e5f1cd7f5cd23007266b65c8c69",
+  "tasks": [
+    {
+      "id": "release",
+      "question": "For Discogs release 90000001: title, artist, label with catalog number, format, country, year, genres, styles, and the full tracklist with positions and durations.",
+      "direct": {
+        "setup": [],
+        "commands": [
+          "curl -s -A \"record-helper/1.0\" -H \"Authorization: Discogs token=$DISCOGS_TOKEN\" \"https://api.discogs.com/releases/90000001\""
+        ],
+        "requests": [
+          "GET https://api.discogs.com/releases/90000001"
+        ],
+        "verdict": "equivalent",
+        "tokens": {
+          "setup": 0,
+          "commands": 41,
+          "results": 2126,
+          "diagnostics": 0
+        }
+      },
+      "cli": {
+        "setup": [
+          "agent-discogs skills get core"
+        ],
+        "commands": [
+          "agent-discogs get release @r90000001"
+        ],
+        "requests": [
+          "GET https://api.discogs.com/releases/90000001"
+        ],
+        "verdict": "equivalent",
+        "tokens": {
+          "setup": 6839,
+          "commands": 10,
+          "results": 253,
+          "diagnostics": 14
+        }
+      }
+    },
+    {
+      "id": "search",
+      "question": "Every official release of \"Harbour Signals\" by The Paper Observatory: id, year, country, and label with catalog number.",
+      "direct": {
+        "setup": [],
+        "commands": [
+          "curl -s -A \"record-helper/1.0\" -H \"Authorization: Discogs token=$DISCOGS_TOKEN\" \"https://api.discogs.com/database/search?type=release&q=Harbour+Signals&artist=The+Paper+Observatory&per_page=100&page=1\"",
+          "curl -s -A \"record-helper/1.0\" -H \"Authorization: Discogs token=$DISCOGS_TOKEN\" \"https://api.discogs.com/database/search?type=release&q=Harbour+Signals&artist=The+Paper+Observatory&per_page=100&page=2\""
+        ],
+        "requests": [
+          "GET https://api.discogs.com/database/search?type=release&q=Harbour+Signals&artist=The+Paper+Observatory&per_page=100&page=1",
+          "GET https://api.discogs.com/database/search?type=release&q=Harbour+Signals&artist=The+Paper+Observatory&per_page=100&page=2"
+        ],
+        "verdict": "equivalent",
+        "tokens": {
+          "setup": 0,
+          "commands": 130,
+          "results": 52046,
+          "diagnostics": 0
+        }
+      },
+      "cli": {
+        "setup": [
+          "agent-discogs skills get core"
+        ],
+        "commands": [
+          "agent-discogs search release \"Harbour Signals\" --artist \"The Paper Observatory\" --limit 100",
+          "agent-discogs search --artist 'The Paper Observatory' --limit 100 --after 2:106 -- release 'Harbour Signals'"
+        ],
+        "requests": [
+          "GET https://api.discogs.com/database/search?page=1&q=Harbour+Signals&type=release&artist=The+Paper+Observatory&per_page=100",
+          "GET https://api.discogs.com/database/search?page=2&q=Harbour+Signals&type=release&artist=The+Paper+Observatory&per_page=100"
+        ],
+        "verdict": "equivalent",
+        "tokens": {
+          "setup": 6839,
+          "commands": 49,
+          "results": 6260,
+          "diagnostics": 22
+        }
+      }
+    },
+    {
+      "id": "chain",
+      "question": "The Japanese vinyl pressings of the album \"Harbour Signals\" by The Paper Observatory: id, year, label with catalog number, and who cut the lacquer of each.",
+      "direct": {
+        "setup": [],
+        "commands": [
+          "curl -s -A \"record-helper/1.0\" -H \"Authorization: Discogs token=$DISCOGS_TOKEN\" \"https://api.discogs.com/database/search?type=master&q=Harbour+Signals&artist=The+Paper+Observatory\"",
+          "curl -s -A \"record-helper/1.0\" -H \"Authorization: Discogs token=$DISCOGS_TOKEN\" \"https://api.discogs.com/masters/90300001/versions?country=Japan&format=Vinyl\"",
+          "curl -s -A \"record-helper/1.0\" -H \"Authorization: Discogs token=$DISCOGS_TOKEN\" \"https://api.discogs.com/releases/90174219\"",
+          "curl -s -A \"record-helper/1.0\" -H \"Authorization: Discogs token=$DISCOGS_TOKEN\" \"https://api.discogs.com/releases/90562250\"",
+          "curl -s -A \"record-helper/1.0\" -H \"Authorization: Discogs token=$DISCOGS_TOKEN\" \"https://api.discogs.com/releases/90997795\""
+        ],
+        "requests": [
+          "GET https://api.discogs.com/database/search?type=master&q=Harbour+Signals&artist=The+Paper+Observatory",
+          "GET https://api.discogs.com/masters/90300001/versions?country=Japan&format=Vinyl",
+          "GET https://api.discogs.com/releases/90174219",
+          "GET https://api.discogs.com/releases/90562250",
+          "GET https://api.discogs.com/releases/90997795"
+        ],
+        "verdict": "equivalent",
+        "tokens": {
+          "setup": 0,
+          "commands": 233,
+          "results": 8215,
+          "diagnostics": 0
+        }
+      },
+      "cli": {
+        "setup": [
+          "agent-discogs skills get core",
+          "agent-discogs skills get pressings"
+        ],
+        "commands": [
+          "agent-discogs search master \"Harbour Signals\" --artist \"The Paper Observatory\"",
+          "agent-discogs get versions @m90300001 --country Japan --format Vinyl",
+          "agent-discogs get credits @r90174219 @r90562250 @r90997795"
+        ],
+        "requests": [
+          "GET https://api.discogs.com/database/search?page=1&q=Harbour+Signals&type=master&artist=The+Paper+Observatory&per_page=100",
+          "GET https://api.discogs.com/masters/90300001/versions?page=1&format=Vinyl&country=Japan&per_page=5",
+          "GET https://api.discogs.com/masters/90300001",
+          "GET https://api.discogs.com/releases/90174219",
+          "GET https://api.discogs.com/releases/90562250",
+          "GET https://api.discogs.com/releases/90997795"
+        ],
+        "verdict": "equivalent",
+        "tokens": {
+          "setup": 10335,
+          "commands": 53,
+          "results": 556,
+          "diagnostics": 42
+        }
+      }
+    },
+    {
+      "id": "stats",
+      "question": "How many copies of Discogs release 90000001 are for sale, and the lowest price in euros.",
+      "direct": {
+        "setup": [],
+        "commands": [
+          "curl -s -A \"record-helper/1.0\" -H \"Authorization: Discogs token=$DISCOGS_TOKEN\" \"https://api.discogs.com/marketplace/stats/90000001?curr_abbr=EUR\""
+        ],
+        "requests": [
+          "GET https://api.discogs.com/marketplace/stats/90000001?curr_abbr=EUR"
+        ],
+        "verdict": "equivalent",
+        "tokens": {
+          "setup": 0,
+          "commands": 51,
+          "results": 26,
+          "diagnostics": 0
+        }
+      },
+      "cli": {
+        "setup": [
+          "agent-discogs skills get core",
+          "agent-discogs skills get marketplace"
+        ],
+        "commands": [
+          "agent-discogs get stats @r90000001 --currency EUR"
+        ],
+        "requests": [
+          "GET https://api.discogs.com/releases/90000001",
+          "GET https://api.discogs.com/marketplace/stats/90000001?curr_abbr=EUR"
+        ],
+        "verdict": "equivalent",
+        "tokens": {
+          "setup": 11156,
+          "commands": 13,
+          "results": 52,
+          "diagnostics": 14
+        }
+      }
+    },
+    {
+      "id": "discography",
+      "question": "The first 25 entries of the discography of Discogs artist 90200001, oldest first: id, type, title, year and role.",
+      "direct": {
+        "setup": [],
+        "commands": [
+          "curl -s -A \"record-helper/1.0\" -H \"Authorization: Discogs token=$DISCOGS_TOKEN\" \"https://api.discogs.com/artists/90200001/releases?sort=year&per_page=25\""
+        ],
+        "requests": [
+          "GET https://api.discogs.com/artists/90200001/releases?sort=year&per_page=25"
+        ],
+        "verdict": "equivalent",
+        "tokens": {
+          "setup": 0,
+          "commands": 52,
+          "results": 5111,
+          "diagnostics": 0
+        }
+      },
+      "cli": {
+        "setup": [
+          "agent-discogs skills get core"
+        ],
+        "commands": [
+          "agent-discogs get releases @a90200001 --sort year --limit 25"
+        ],
+        "requests": [
+          "GET https://api.discogs.com/artists/90200001",
+          "GET https://api.discogs.com/artists/90200001/releases?page=1&sort=year&sort_order=asc&per_page=25"
+        ],
+        "verdict": "equivalent",
+        "tokens": {
+          "setup": 6839,
+          "commands": 17,
+          "results": 862,
+          "diagnostics": 14
+        }
+      }
+    }
+  ],
+  "overall": {
+    "direct": {
+      "requests": 10,
+      "equivalent": 5
+    },
+    "cli": {
+      "requests": 13,
+      "equivalent": 5
+    }
+  },
+  "shared_setup": {
+    "direct": 0,
+    "cli": 14652
+  },
+  "scopes": {
+    "result": {
+      "rows": [
+        {
+          "task": "release",
+          "direct": 2126,
+          "cli": 253,
+          "saved": 1873,
+          "percent": 88.1
+        },
+        {
+          "task": "search",
+          "direct": 52046,
+          "cli": 6260,
+          "saved": 45786,
+          "percent": 88.0
+        },
+        {
+          "task": "chain",
+          "direct": 8215,
+          "cli": 556,
+          "saved": 7659,
+          "percent": 93.2
+        },
+        {
+          "task": "stats",
+          "direct": 26,
+          "cli": 52,
+          "saved": -26,
+          "percent": -100.0
+        },
+        {
+          "task": "discography",
+          "direct": 5111,
+          "cli": 862,
+          "saved": 4249,
+          "percent": 83.1
+        }
+      ],
+      "overall": {
+        "direct": 67524,
+        "cli": 7983,
+        "saved": 59541,
+        "percent": 88.2
+      }
+    },
+    "transcript": {
+      "rows": [
+        {
+          "task": "release",
+          "direct": 2167,
+          "cli": 7116,
+          "saved": -4949,
+          "percent": -228.4
+        },
+        {
+          "task": "search",
+          "direct": 52176,
+          "cli": 13170,
+          "saved": 39006,
+          "percent": 74.8
+        },
+        {
+          "task": "chain",
+          "direct": 8448,
+          "cli": 10986,
+          "saved": -2538,
+          "percent": -30.0
+        },
+        {
+          "task": "stats",
+          "direct": 77,
+          "cli": 11235,
+          "saved": -11158,
+          "percent": -14490.9
+        },
+        {
+          "task": "discography",
+          "direct": 5163,
+          "cli": 7732,
+          "saved": -2569,
+          "percent": -49.8
+        }
+      ],
+      "overall": {
+        "direct": 68031,
+        "cli": 50239,
+        "saved": 17792,
+        "percent": 26.2
+      }
+    },
+    "session": {
+      "rows": [
+        {
+          "task": "release",
+          "direct": 2167,
+          "cli": 277,
+          "saved": 1890,
+          "percent": 87.2
+        },
+        {
+          "task": "search",
+          "direct": 52176,
+          "cli": 6331,
+          "saved": 45845,
+          "percent": 87.9
+        },
+        {
+          "task": "chain",
+          "direct": 8448,
+          "cli": 651,
+          "saved": 7797,
+          "percent": 92.3
+        },
+        {
+          "task": "stats",
+          "direct": 77,
+          "cli": 79,
+          "saved": -2,
+          "percent": -2.6
+        },
+        {
+          "task": "discography",
+          "direct": 5163,
+          "cli": 893,
+          "saved": 4270,
+          "percent": 82.7
+        },
+        {
+          "task": "setup",
+          "direct": 0,
+          "cli": 14652,
+          "saved": -14652,
+          "percent": null
+        }
+      ],
+      "overall": {
+        "direct": 68031,
+        "cli": 22883,
+        "saved": 45148,
+        "percent": 66.4
+      }
+    }
+  },
+  "corruptions": [
+    {
+      "task": "release",
+      "path": "direct",
+      "corruption": "dropped result",
+      "verdict": "wrong (tracklist)"
+    },
+    {
+      "task": "release",
+      "path": "direct",
+      "corruption": "changed value",
+      "verdict": "wrong (tracklist)"
+    },
+    {
+      "task": "release",
+      "path": "direct",
+      "corruption": "another release",
+      "verdict": "wrong (id)"
+    },
+    {
+      "task": "release",
+      "path": "cli",
+      "corruption": "dropped result",
+      "verdict": "wrong (tracklist)"
+    },
+    {
+      "task": "release",
+      "path": "cli",
+      "corruption": "changed value",
+      "verdict": "wrong (tracklist)"
+    },
+    {
+      "task": "release",
+      "path": "cli",
+      "corruption": "another release",
+      "verdict": "wrong (id)"
+    },
+    {
+      "task": "search",
+      "path": "direct",
+      "corruption": "dropped result",
+      "verdict": "wrong (releases)"
+    },
+    {
+      "task": "search",
+      "path": "direct",
+      "corruption": "changed value",
+      "verdict": "wrong (releases)"
+    },
+    {
+      "task": "search",
+      "path": "direct",
+      "corruption": "another title",
+      "verdict": "wrong (releases)"
+    },
+    {
+      "task": "search",
+      "path": "direct",
+      "corruption": "omitted page or step",
+      "verdict": "wrong (releases)"
+    },
+    {
+      "task": "search",
+      "path": "cli",
+      "corruption": "dropped result",
+      "verdict": "wrong (releases)"
+    },
+    {
+      "task": "search",
+      "path": "cli",
+      "corruption": "changed value",
+      "verdict": "wrong (releases)"
+    },
+    {
+      "task": "search",
+      "path": "cli",
+      "corruption": "another title",
+      "verdict": "wrong (releases)"
+    },
+    {
+      "task": "search",
+      "path": "cli",
+      "corruption": "omitted page or step",
+      "verdict": "wrong (releases)"
+    },
+    {
+      "task": "chain",
+      "path": "direct",
+      "corruption": "dropped result",
+      "verdict": "wrong (pressings)"
+    },
+    {
+      "task": "chain",
+      "path": "direct",
+      "corruption": "changed value",
+      "verdict": "wrong (pressings)"
+    },
+    {
+      "task": "chain",
+      "path": "direct",
+      "corruption": "another country",
+      "verdict": "wrong (pressings)"
+    },
+    {
+      "task": "chain",
+      "path": "direct",
+      "corruption": "another format",
+      "verdict": "unreadable (ValueError)"
+    },
+    {
+      "task": "chain",
+      "path": "direct",
+      "corruption": "omitted page or step",
+      "verdict": "unreadable (ValueError)"
+    },
+    {
+      "task": "chain",
+      "path": "cli",
+      "corruption": "dropped result",
+      "verdict": "wrong (pressings)"
+    },
+    {
+      "task": "chain",
+      "path": "cli",
+      "corruption": "changed value",
+      "verdict": "wrong (pressings)"
+    },
+    {
+      "task": "chain",
+      "path": "cli",
+      "corruption": "another country",
+      "verdict": "wrong (pressings)"
+    },
+    {
+      "task": "chain",
+      "path": "cli",
+      "corruption": "another format",
+      "verdict": "wrong (pressings)"
+    },
+    {
+      "task": "chain",
+      "path": "cli",
+      "corruption": "omitted page or step",
+      "verdict": "unreadable (ValueError)"
+    },
+    {
+      "task": "stats",
+      "path": "direct",
+      "corruption": "dropped result",
+      "verdict": "wrong (for_sale)"
+    },
+    {
+      "task": "stats",
+      "path": "direct",
+      "corruption": "changed value",
+      "verdict": "wrong (lowest)"
+    },
+    {
+      "task": "stats",
+      "path": "cli",
+      "corruption": "dropped result",
+      "verdict": "wrong (for_sale)"
+    },
+    {
+      "task": "stats",
+      "path": "cli",
+      "corruption": "changed value",
+      "verdict": "wrong (lowest)"
+    },
+    {
+      "task": "discography",
+      "path": "direct",
+      "corruption": "dropped result",
+      "verdict": "wrong (works)"
+    },
+    {
+      "task": "discography",
+      "path": "direct",
+      "corruption": "changed value",
+      "verdict": "wrong (works)"
+    },
+    {
+      "task": "discography",
+      "path": "direct",
+      "corruption": "swapped rows",
+      "verdict": "wrong (works)"
+    },
+    {
+      "task": "discography",
+      "path": "cli",
+      "corruption": "dropped result",
+      "verdict": "wrong (works)"
+    },
+    {
+      "task": "discography",
+      "path": "cli",
+      "corruption": "changed value",
+      "verdict": "wrong (works)"
+    },
+    {
+      "task": "discography",
+      "path": "cli",
+      "corruption": "swapped rows",
+      "verdict": "wrong (works)"
+    }
+  ]
+}
