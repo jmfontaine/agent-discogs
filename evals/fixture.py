@@ -1,0 +1,144 @@
+"""The loopback server a run's commands talk to: the synthetic Discogs of
+`world`, and the record of what each command sent and printed.
+
+It runs in the harness's process, outside the sandbox, so a run cannot read
+the world, and every process a run starts adds to the same counts. A request
+counts whoever sends it. What a command printed is the word of its launcher,
+which runs inside the sandbox: a report with an unknown or used id is refused,
+but a run that forged a whole command would add one.
+"""
+
+from __future__ import annotations
+
+import json
+import secrets
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, NamedTuple, Self
+from urllib.parse import parse_qsl, urlsplit
+
+from evals.world import TOKEN, Fault, Response, respond
+
+_LIMIT = 60  # requests per minute, as Discogs reports it
+_WINDOW = 60.0  # seconds
+
+
+class Request(NamedTuple):
+    path: str
+    status: int
+
+
+@dataclass
+class Invocation:
+    """One command a run started. `exit_code` stays None when it was killed."""
+
+    program: str
+    argv: list[str]
+    cwd: str
+    exit_code: int | None = None
+    stdout: int = 0  # bytes
+    stderr: int = 0
+
+
+class Fixture:
+    """A context manager; `url` is its address. `requests` and `invocations`
+    grow as the run goes, `reset()` empties them after the setup commands."""
+
+    def __init__(self, fault: Fault) -> None:
+        self.fault = fault
+        # Called as each command starts and ends, before it goes on.
+        self.on_command: Callable[[], None] = lambda: None
+        self.requests: list[Request] = []
+        self.invocations: list[Invocation] = []
+        self._running: dict[str, Invocation] = {}
+        self._sent: list[float] = []
+        self._lock = threading.Lock()
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        self.port: int = self._server.server_address[1]
+        self.url = f"http://127.0.0.1:{self.port}"
+
+    def __enter__(self) -> Self:
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+    def reset(self) -> None:
+        with self._lock:
+            self.requests.clear()
+            self.invocations.clear()
+            self._sent.clear()
+
+    def _answer(self, method: str, target: str, authorization: str) -> Response:
+        """Answer one API request and count it, whatever the answer."""
+        url = urlsplit(target)
+        params = dict(parse_qsl(url.query))
+        if method != "GET":
+            response = Response(405, {"message": "The evaluation is read-only."})
+        elif authorization != f"Discogs token={TOKEN}":
+            response = Response(401, {"message": "You must authenticate."})
+        else:
+            response = self.fault(url.path, params) or respond(url.path, params)
+        now = time.monotonic()
+        with self._lock:
+            self.requests.append(Request(url.path, response.status))
+            self._sent = [t for t in self._sent if now - t < _WINDOW] + [now]
+            used = min(len(self._sent), _LIMIT)
+        limits = {
+            "X-Discogs-Ratelimit": str(_LIMIT),
+            "X-Discogs-Ratelimit-Used": str(used),
+            "X-Discogs-Ratelimit-Remaining": str(_LIMIT - used),
+        }
+        return response._replace(headers={**limits, **response.headers})
+
+    def _report(self, target: str, body: dict[str, Any]) -> Response:
+        """`program` says that a command started, then that it ended."""
+        with self._lock:
+            self.on_command()
+            if target == "/_eval/start":
+                invocation = Invocation(body["program"], body["argv"], body["cwd"])
+                key = secrets.token_hex(8)
+                self._running[key] = invocation
+                self.invocations.append(invocation)
+                return Response(200, {"id": key})
+            invocation = self._running.pop(body["id"])
+            invocation.exit_code = int(body["exit_code"])
+            invocation.stdout = int(body["stdout"])
+            invocation.stderr = int(body["stderr"])
+            return Response(200, {})
+
+    def _handler(self) -> type[BaseHTTPRequestHandler]:
+        fixture = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def _serve(self) -> None:
+                size = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(size)
+                if self.path.startswith("/_eval/"):
+                    try:
+                        response = fixture._report(self.path, json.loads(body))
+                    except (LookupError, TypeError, ValueError):
+                        response = Response(400, {"message": "No such command."})
+                else:
+                    authorization = self.headers.get("Authorization", "")
+                    response = fixture._answer(self.command, self.path, authorization)
+                payload = json.dumps(response.body).encode()
+                self.send_response(response.status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                for name, value in response.headers.items():
+                    self.send_header(name, value)
+                self.end_headers()
+                self.wfile.write(payload)
+
+            do_GET = do_POST = do_PUT = do_DELETE = _serve  # noqa: N815
+
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                """Keep the server quiet."""
+
+        return Handler

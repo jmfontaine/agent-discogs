@@ -94,6 +94,8 @@ The Keychain code that `auth login` and `auth logout` use is tested against a fa
 
 100% test coverage of `src/agent_discogs` is required and enforced: `[tool.coverage]` in `pyproject.toml` measures only the package and sets `fail_under = 100`, so `just test` and CI fail below it. `just test` reports uncovered lines with `--cov-report=term-missing`. A partial run (a single file or `-k`) cannot reach 100%, so pass `--cov-fail-under=0` to keep the report without the threshold.
 
+`just eval-agents` is separate from the tests. It measures how well a model completes Discogs tasks with the CLI, against a synthetic Discogs, and needs a model to run. It is opt-in and no pull request needs it. See [`evals/README.md`](evals/README.md).
+
 ## Code style
 
 - Python 3.11+
