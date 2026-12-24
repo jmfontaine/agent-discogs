@@ -358,6 +358,13 @@ def _release(release_id: int) -> dict[str, Any]:
 
 
 def _search(params: dict[str, str]) -> dict[str, Any]:
+    if params.get("type") == "artist":
+        rows = [
+            {"id": artist["id"], "type": "artist", "title": artist["name"]}
+            for artist in ARTISTS.values()
+            if params["anv"] in (artist["name"], *artist["namevariations"])
+        ]
+        return _page(rows, params, "results")
     if {"track", "credit", "format"} & params.keys():
         return _track_search(params)
     if params.get("type") == "master":
@@ -606,7 +613,44 @@ TRACK_RELEASES = {
             ],
             extraartists=[_by(253141, "Gordon Haskell", "Vocals")],
         ),
+        _tracks_release(
+            6393828,
+            13442,
+            "Under Pressure",
+            _by(81013, "Queen"),
+            "Single",
+            artists=[
+                {**_by(81013, "Queen"), "join": "&"},
+                _by(10263, "David Bowie"),
+            ],
+            tracklist=[_track("A", "Under Pressure"), _track("B", "Soul Brother")],
+            extraartists=[_by(0, "Queen/Bowie", "Written By", "A")],
+        ),
+        _tracks_release(
+            6395224,
+            1078489,
+            "You've Got A Habit Of Leaving",
+            {**_by(1240431, "David Robert Jones"), "anv": "Davy Jones"},
+            "Single",
+            tracklist=[_track("A", "You've Got A Habit Of Leaving")],
+        ),
     )
+}
+# Two aliases of one person. Contributors filed one text under both refs: as
+# the name of the second and as a variation of the first.
+ARTISTS: dict[int, dict[str, Any]] = {
+    10263: {
+        "id": 10263,
+        "name": "David Bowie",
+        "namevariations": ["Bowie", "David Robert Jones"],
+        "aliases": [{"id": 1240431, "name": "David Robert Jones"}],
+    },
+    1240431: {
+        "id": 1240431,
+        "name": "David Robert Jones",
+        "namevariations": ["Davy Jones"],
+        "aliases": [{"id": 10263, "name": "David Bowie"}],
+    },
 }
 # The masters of those releases but 3719, by id: the first release is the main.
 TRACK_MASTERS = {
@@ -765,6 +809,8 @@ def world(path: str, params: dict[str, str]) -> object:
         return {"id": 20661, "name": "Flood"}
     if path == "/artists/20661/releases":
         return _page([_flood(i) for i in range(FLOOD_ROWS)], params, "releases")
+    if artist := re.fullmatch(r"/artists/(10263|1240431)", path):
+        return ARTISTS[int(artist[1])]
     if path == "/artists/3857":
         return {"id": 3857, "name": "Nine Inch Nails"}
     if path == "/artists/3857/releases":
@@ -1698,6 +1744,72 @@ def test_g11_remixes_of_the_artist(discogs: World) -> None:
         "Danny Hyde [@a62067] (2)" in lines
     )
     assert "Performer: Flood [@a20661] (9), Coil (2) [@a661] (5)" in lines
+
+
+# tracks, what the reference says of artists and credits:
+
+
+def test_a_joint_billing_answers_to_each_of_its_artists(discogs: World) -> None:
+    for name in ("Queen", "David Bowie"):
+        argv = ["search", "release", "--artist", name, "--format", "Single"]
+        refs = discogs.run(argv).refs()
+        assert "@r6393828" in refs
+        assert "@r6395224" not in refs  # billed to an alias, under its own ref
+    run = discogs.run(["get", "release", "@r6393828"])
+    assert "by Queen [@a81013] & David Bowie [@a10263]" in run.stdout.splitlines()[0]
+
+
+def test_an_unlinked_writer_has_a_position_but_no_ref(discogs: World) -> None:
+    run = discogs.run(["get", "credits", "@r6393828"])
+    assert "Written By: Queen/Bowie (A)" in run.stdout.splitlines()
+
+
+def test_artist_identity_commands_find_the_link_between_two_aliases(
+    discogs: World,
+) -> None:
+    text = (_SKILLS_DIR / "tracks/references/track-research.md").read_text("utf-8")
+    section = text.split("\n## Artist Identity\n", 1)[1].split("\n## ", 1)[0]
+    variation, details, links = (
+        shlex.split(line, comments=True)[1:]
+        for line in section.splitlines()
+        if line.startswith("agent-discogs ")
+    )
+    # One text, two refs: the name printed on a release does not tell which.
+    found = discogs.run(variation).stdout
+    assert '@a1240431 "David Robert Jones"' in found
+    assert '@a10263 "David Bowie"' in found
+    assert "David Robert Jones" not in discogs.run(details).stdout
+    run = discogs.run(links)
+    assert run.sent == []  # cached by the command before
+    assert [alias["id"] for alias in run.json()["aliases"]] == [1240431]
+    # The credit stays under the alias, whatever name the release prints.
+    single = discogs.run(["get", "release", "@r6395224"]).stdout.splitlines()[0]
+    assert "by David Robert Jones [@a1240431]" in single
+
+
+def test_a_guest_without_positions_is_on_no_known_track(
+    discogs: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lizard = TRACK_RELEASES[1156598]
+    guest = _by(5083, "Jon Anderson", "Vocals")
+    credits_ = [*lizard["extraartists"], guest]
+    monkeypatch.setitem(
+        TRACK_RELEASES, 1156598, {**lizard, "extraartists": credits_, "tracklist": []}
+    )
+    line = "Vocals: Gordon Haskell [@a253141], Jon Anderson [@a5083]"
+    argv = ["get", "credits", "@r1156598"]
+    assert line in discogs.run(argv).stdout.splitlines()
+    # The same line when a track credits him too: only --full keeps the track.
+    monkeypatch.setitem(TRACK_RELEASES, 1156598, {**lizard, "extraartists": credits_})
+    discogs.cold()
+    assert line in discogs.run(argv).stdout.splitlines()
+    tracks = discogs.run([*argv, "--json", "--full"]).json()["track_credits"]
+    assert [
+        track["position"]
+        for track in tracks
+        for credit in track["extra_artists"]
+        if credit["id"] == 5083
+    ] == ["Ba"]
 
 
 def _error_codes(node: object) -> set[str]:

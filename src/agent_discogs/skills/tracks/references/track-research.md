@@ -8,7 +8,8 @@ How to read tracklists and credits across releases, and what the answer can clai
 - [From Master to Tracklist](#from-master-to-tracklist)
 - [Reading a Tracklist](#reading-a-tracklist)
 - [Reading Track Credits](#reading-track-credits)
-- [Same Name, Another Artist](#same-name-another-artist)
+- [Artist Identity](#artist-identity)
+- [Settling a Doubtful Credit](#settling-a-doubtful-credit)
 - [Both Directions of a Remix](#both-directions-of-a-remix)
 - [Comparing Titles](#comparing-titles)
 - [Durations](#durations)
@@ -67,19 +68,52 @@ A suite prints as an index line with its parts indented under it. From `tracks @
 
 - **A number before the ref is part of the name, the parentheses after the ref are positions.** `Coil [@a...] (2)` is Coil on track 2; `Coil (2) [@a...] (5)` is another artist, named `Coil (2)`, on track 5. With no ref, `Coil (2)` can be either: `get credits @r... --json` keeps `name` and `tracks` apart.
 - **Positions** limit the credit to those tracks: `(Ba)`, or a range as Discogs writes it, `(1 to 4, 6)`. Expand the range on that release's own tracklist: tracks 1, 2, 3, 4 and 6.
-- **No positions**: the credit covers all tracks, or contributors did not know which ones: Discogs leaves the field empty in both cases. It is evidence about the release. Look for a track in the notes before you put the name on one.
 - **Credits on parts are included**, with the position of the part.
 - **Brackets qualify the role**: `Remix [Reproduced By]` is a `Remix` credit, and one role can print as several lines. Read every line that starts with the role.
-- **A credit is not always printed on the release.** The text in brackets can be a contributor's description, `[Uncredited]` marks a credit from another source, and the notes can say that the sleeve gives names without roles. Read them (`get release @r... -v`) before you say "the sleeve credits".
 
-## Same Name, Another Artist
+| Credit | Looks like | What it supports |
+|---|---|---|
+| Track-specific | `Jon Anderson [@a...] (Ba)` | This artist, in this role, on this track |
+| No positions | `Gordon Haskell [@a...]` | The role on the release. It covers all tracks, or contributors did not know which: Discogs leaves the field empty in both cases. It places nobody on a given track |
+| Unlinked | `Written By: Lennon-McCartney (A1)` | The text printed, on that track, tied to no artist. `Written By`, `Artwork By`, `Photography`, `Executive Producer` and `Other` never link and reach no discography; `Written-By`, with a hyphen, links |
+| Uncredited | `Vocals [Uncredited]: ...` | A contributor's outside source, not the release. Say so |
+| Missing | No line | Nothing: nobody entered it |
 
-Discogs gives artists that share a name a number: `Name`, `Name (2)`. A search by name matches words, so its rows can belong to several artists.
+- **A release credit with no positions hides those of its track credits**, for the same artist and role. `get credits @r... --json --full` keeps them, under `track_credits`.
+- **The name shown is the artist's main name**, not always the one printed: `name_variation` in the same `--json --full` holds that. Other text in brackets can be a contributor's description, and the notes can say that the sleeve gives names without roles. Read them (`get release @r... -v`) before you say "the sleeve credits".
 
-1. `search artist "<name>"` lists the candidates. Check one with `get artist @a...` (profile, members, sites).
-2. Compare `[@a...]` refs, in the header, before the track titles and on the credit lines. The same ref is the same artist; the same name is not.
-3. A person, their aliases and their bands have separate refs. A remix credited to a band's member is not credited to the band: report the name that is on the release.
-4. No ref after a name: the credit cannot be tied to an artist. Report the name as unresolved.
+## Artist Identity
+
+Compare `[@a...]` refs, in the header, before the track titles and on the credit lines, never names:
+
+| Relation | Refs | Example |
+|---|---|---|
+| Name variation | The same: one artist, spelled as the release does | `D. Bowie`, or `Bowie*` in a search row |
+| Alias | Two, of one person or group | David Robert Jones and David Bowie |
+| Namesake | Two, of different artists | `Coil` and `Coil (2)` |
+| Membership | One for the person, one for the band | Robert Fripp and King Crimson |
+
+```bash
+agent-discogs search artist --anv "David Robert Jones"   # both refs: the text alone does not decide
+agent-discogs get artist @a10263                         # profile, sites, members: enough for most namesakes
+agent-discogs get artist @a10263 --json --full           # only when a link decides: aliases, groups, name_variations
+```
+
+1. Report the name and ref the release credits. A 1965 single that prints "Davy Jones" is credited to David Robert Jones [@a1240431]: say "an alias of David Bowie", and do not replace the ref with his.
+2. Drop a `(2)` from the name you show if you like, never the ref.
+3. `--json --full` holds the links that exist, and leaves the others out or `null`. A missing link does not show that two refs are different people.
+4. Never carry a credit over: from one release or edition to another, or between a member and the band. A remix credited to a member is not the band's.
+
+## Settling a Doubtful Credit
+
+| In doubt | Can settle it | Leave it open when |
+|---|---|---|
+| Whether two refs are one person | Artist details: a link, or a profile that says so | Only the names agree |
+| Who an unlinked name is | A linked credit for the same job and track, or the full name in the booklet | Several artists fit |
+| Which tracks a credit covers | `Notes:`, then the booklet of that edition | It lists names without tracks, or is another edition's |
+| Whether someone missing took part | `Notes:`, then the booklet | There is none to read: "not credited on Discogs" is all you can say |
+
+The booklet is the user's copy, or a scan among the release's images (`get release @r... --json --include images`): ask the user to read it. Without it, report the credit as Discogs has it, call the rest *unresolved*, and name what would decide.
 
 ## Both Directions of a Remix
 

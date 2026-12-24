@@ -44,21 +44,23 @@ Rights society codes among a release's identifiers can hint at the country: see 
 
 ### Primary Artist Name (PAN)
 
-The canonical name on Discogs. For performers, this is their stage name. For non-performers (engineers, etc.), it is the name used on the majority of releases.
+The canonical name on Discogs, printed beside the ref. For performers, this is their stage name. For non-performers (engineers, etc.), it is the name used on the majority of releases.
 
 ### Artist Name Variation (ANV)
 
-How the PAN appears on a specific release. ANVs cover nicknames, abbreviations, initials, translations, and misspellings. The ANV must be recognizably derived from the PAN.
-
-Example: PAN "David Bowie" might have ANVs "D. Bowie", "Bowie", "David Robert Jones".
+How a release prints the PAN: a nickname, abbreviation, translation or misspelling. Same ref. "D. Bowie" is an ANV of "David Bowie"; a search row marks one with `*` (`Bowie*`).
 
 ### Aliases
 
-Completely different names used by the same person. Unlike ANVs, aliases are not derived from the PAN. They get their own artist page, linked via the alias system.
+Another name of the same person or group, with its own page and ref. "David Robert Jones" and "David Bowie" are aliases: keep the ref the release credits.
 
 ### Disambiguation suffixes
 
-Artists sharing a name get numeric suffixes: "John B" and "John B (2)". The number is arbitrary (not popularity or chronology). Suffixes are never swapped once assigned.
+Artists sharing a name are different artists: "John B" and "John B (2)". The number is arbitrary and never swapped. Show the name without it if you like, but keep the ref.
+
+### Groups
+
+A member and the band have separate refs. A credit to one is not a credit to the other.
 
 ### Special artists
 
@@ -70,19 +72,17 @@ Artists sharing a name get numeric suffixes: "John B" and "John B (2)". The numb
 
 ### Artist roles on releases
 
-A release has one **main artist** credit (the performer on the cover). All other contributors appear in **credits** with specific roles. When listing an artist's discography, each release shows the artist's role:
+A release has one or more **main artists**, as billed: `Queen [@a...] & David Bowie [@a...]`. Other contributors are in its **credits**. A discography row shows a role:
 
 | Role | Meaning |
 |------|---------|
-| Main | The credited performing artist. |
-| Remix | Remixed a track on the release. |
-| Producer | Produced the recording. |
-| Appearance | Featured or guest appearance. |
-| TrackAppearance | Credited on specific tracks only. |
-| Written-By | Songwriter or composer credit. |
-| DJ Mix | Mixed the release (common for compilations). |
+| Main | A main artist, alone or with others. |
+| Producer, Remix, Mixed by | Credited with that job. |
+| Appearance | Credited with another job, such as writer. |
+| TrackAppearance | The artist of a track. |
+| UnofficialRelease | On an unofficial release. |
 
-Searching by artist returns releases where they are the main artist. To find releases where an artist contributed as producer, remixer, or writer, use `get releases` which includes all roles.
+No search or discography finds every contribution. Which to use for billing, credits or roles, and how far a credit reaches: `agent-discogs skills get tracks`.
 
 ## Titles
 

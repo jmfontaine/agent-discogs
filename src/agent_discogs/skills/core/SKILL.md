@@ -14,10 +14,10 @@ Load this guide once, before the first command that reads Discogs. Load each ski
 agent-discogs skills get collection    # the user's own collection, lists, ownership marks
 agent-discogs skills get marketplace   # prices, the wantlist's copies for sale, a seller's inventory
 agent-discogs skills get pressings     # telling pressings apart: versions, identifiers, unofficial releases
-agent-discogs skills get tracks        # non-album, bonus, remixes; not the `tracks` command
+agent-discogs skills get tracks        # credits, identity, non-album, bonus, remixes; not the `tracks` command
 ```
 
-Reuse a loaded guide for later questions. Load it again only after an upgrade you saw, a switch to another installation, or when it is no longer in your context. Do not check the version before each command: when a command contradicts a guide, run `agent-discogs skills list`, which prints the installed version and its guides, then reload the guide concerned.
+Reuse a loaded guide. Load it again only after an upgrade you saw, a switch to another installation, or when it is no longer in your context. Do not check the version before each command: when a command contradicts a guide, run `agent-discogs skills list`, which prints the installed version and its guides, then reload the guide concerned.
 
 Load one reference only when the task needs it:
 
