@@ -1,0 +1,21 @@
+# The environment of the token benchmark, apart from the package's own: the
+# tokenizer never reaches a user or the test suite. Its lock file pins the
+# measured agent-discogs release by the hash of its wheel.
+[project]
+name = "agent-discogs-token-savings"
+version = "0"
+requires-python = "==3.14.*"
+classifiers = [
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.14",
+]
+dependencies = [
+  "agent-discogs==0.7.0",
+  "tiktoken==0.14.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pyproject-fmt]
+keep_full_version = true

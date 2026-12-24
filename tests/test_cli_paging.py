@@ -434,6 +434,7 @@ class TestUncappedScan:
         pagination = document["pagination"]
         assert pagination["capped"] is True
         assert pagination["stop_reason"] == "rate_limited"
+        assert "retryable" not in result.stdout  # a stop is no error
         assert pagination["retry_after"] == 30
         assert pagination["next_cursor"] == "2:300"
 

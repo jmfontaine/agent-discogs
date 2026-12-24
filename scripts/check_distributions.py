@@ -46,7 +46,14 @@ WHEEL_REQUIRED = (
 # Project-only trees: useful in the repository and in the sdist, wrong in the
 # importable distribution. `skills` is the repo-root discovery stub, not the
 # package's `agent_discogs/skills`.
-WHEEL_FORBIDDEN_ROOTS = ("tests", "scripts", "docs", "skills", "evals")
+WHEEL_FORBIDDEN_ROOTS = (
+    "benchmarks",
+    "tests",
+    "scripts",
+    "docs",
+    "skills",
+    "evals",
+)
 
 SDIST_REQUIRED = (
     "pyproject.toml",

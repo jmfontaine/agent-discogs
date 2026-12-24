@@ -30,10 +30,10 @@ Each error is a `✗` line with the message, then the hint, when there is one, o
 Errors under `--json` are a JSON document on stdout with exit code 1:
 
 ```json
-{"error":{"code":"not_found","message":"Master @m... not found.","hint":"Try: agent-discogs search \"<title>\"","status":404}}
+{"error":{"code":"not_found","message":"Master @m... not found.","hint":"Try: agent-discogs search \"<title>\"","retryable":false,"status":404}}
 ```
 
-Running out of `--max-requests` is no error: [A run stopped by --max-requests](json-output.md#a-run-stopped-by---max-requests) tells the two apart. Under `--jsonl`, an error of one ref is an `error` record holding the same object, and an error of the whole command (a rejected flag, a client that cannot be built, credentials that name no user for `get owned` or `--owned`) is this envelope, on one line ([JSON Lines](json-output.md#json-lines---jsonl)). Before any request, `invalid_argument` rejects `--json` with `--jsonl` (`--json and --jsonl are two output formats: pass one.`), `--jsonl` or `--progress` on a noun that takes no refs ([Flags per noun](commands.md#flags-per-noun): `--jsonl and --progress need a command that accepts several refs, and 'get collection' takes no ref: use --json.`), and `--progress` or `--resume` without `--jsonl` (`--progress requires --jsonl.`, `--resume requires --jsonl.`); `--full` without either keeps its message, `--full requires --json.` It also rejects a `--resume` file it cannot use, as [below](#a---resume-file-that-cannot-be-used).
+Running out of `--max-requests` is no error: [A run stopped by --max-requests](json-output.md#a-run-stopped-by---max-requests) tells the two apart. Under `--jsonl`, an error of one ref is an `error` record holding the same object, and an error of the whole command (a rejected flag, a client that cannot be built, credentials that name no user for `get owned` or `--owned`) is this envelope, on one line ([JSON Lines](json-output.md#json-lines---jsonl)). Before any request, `invalid_argument` rejects `--json` with `--jsonl` (`--json and --jsonl are two output formats: pass one.`), `--jsonl` or `--progress` on a noun that takes no refs ([Flags per noun](commands.md#flags-per-noun): `--jsonl and --progress need a command that accepts several refs, and 'get collection' takes no ref: use --json.`), and `--progress` or `--resume` without `--jsonl` (`--progress requires --jsonl.`, `--resume requires --jsonl.`); `--full` without either keeps its message, `--full requires --json.` `get release --include` needs `--json` or `--jsonl` too, and is rejected with `-v` or `--full` (`--include does not go with -v: ...`). It also rejects a `--resume` file it cannot use, as [below](#a---resume-file-that-cannot-be-used).
 
 Codes:
 
@@ -52,14 +52,30 @@ Codes:
 - `invalid_argument`
 - `unexpected`: the message names the exception class
 
+### Whether a retry can help
+
+`error.retryable` says whether sending the failed request again, unchanged, may help:
+
+| `retryable` | Meaning | Errors |
+|---|---|---|
+| `true` | It may, once `retry_after` seconds are over: `0` means at once, and a `rate_limited` without one needs about 60 seconds | `rate_limited` with credentials; `connection_error` from a refused or dropped connection or a timeout; `bad_response` for a response the CLI could not read; `api_error` with a 5xx `status` |
+| `false` | It fails the same way until something else changes, as the hint says | `rate_limited` without credentials; `connection_error` from a proxy, protocol or network configuration; `bad_response` for an unknown format; `not_found`, `seller_settings_required`, `forbidden`, and `auth_required` with a `status`; `api_error` with another 4xx `status`, except 408, 409, 423 and 425 |
+| absent | Unknown: go by `code`, `status` and `hint` | Every other error: one raised before any request (`invalid_argument`, or `auth_required` without a `status`), `cache_miss`, `cache_error`, `keychain_error`, `collection_changed`, `unexpected`, an `api_error` with a `status` not named above, and the `bad_response` of a `search --added-since` whose results are out of date order: a rerun may read the same cached responses, and only `--fresh` asks Discogs again |
+
+It is advice about that request, and the CLI does nothing with it: it never retries, and `--resume` runs no finished input again ([Retrying failures](json-output.md#retrying-failures)). Every error object can carry it: the envelope, the `error` of one input or one row, that of a `--jsonl` record and `master_year_error`. A read that stopped early is no error, so what reports the stop (`stop_reason`, `"complete": false`) never has it. Versions before 0.8.0 wrote none, so in a file saved by one, absent means unknown too.
+
 ## A --resume file that cannot be used
 
-`--resume FILE` ([Resuming a run](json-output.md#resuming-a-run---resume)) fails with `invalid_argument` when the file is not the run of this command. All but a failed write come before any request and leave the file unchanged:
+`--resume FILE` ([Resuming a run](json-output.md#resuming-a-run---resume)) fails with `invalid_argument` when it cannot use the file as the run of this command. All but a failed write come before any request and leave an existing file unchanged. A file that did not exist can be left behind, empty, when it was created but could not be locked.
+
+The cases, each with its message:
 
 - another command: `run.jsonl holds the run of another command: its input 2 is @r352665, not @r847868. Repeat the command that started it, or pass another file.` It names the first difference: the noun (`it runs 'get stats', not 'get price'`), the number of inputs (`it has 3 inputs, not 2`), an input, or the options (`its options differ (--fresh, --limit)`);
 - a damaged line: `run.jsonl: line 3 is not a record. Delete the line to run its input again, or pass another file to start over.` A line where an object holds the same key twice, or a value is a bare `NaN`, `Infinity` or `-Infinity`, is not a record either. A line that is a record can also name the wrong input or repeat a finished one, and the message says so;
 - no run at all, or a damaged first line: `run.jsonl is not a run --resume can continue: its first line is not the one this version writes. Pass another file, or delete this one to start over.`;
-- a path it cannot open or write: `--resume cannot use run.jsonl: Permission denied.` When a write fails during the run, as on a full disk, this ends the command after the records already printed, and the last line may be cut short. Free some space and run it again.
+- a file another `--resume` command has open: `run.jsonl is in use by another --resume command. Wait until that one ends, or pass another file.` Nothing is wrong with the command or its refs;
+- a symbolic link, or anything but a regular file: `--resume cannot use run.jsonl: a symbolic link. Pass the file itself.`, or `--resume cannot use run.jsonl: not a regular file.` A file put in its place at the very moment it is opened is refused too (`it was replaced as it was opened. Run the command again.`);
+- a path it cannot open, lock or write: `--resume cannot use run.jsonl: Permission denied.` When a write fails during the run, as on a full disk, this ends the command after the records already printed, and the last line may be cut short. Free some space and run it again. `Operation not supported` or `No locks available` can mean a file system without locks: use a file on a local disk.
 
 A last line cut short is no error: the command drops it and runs its input again.
 
@@ -204,7 +220,7 @@ Other malformed refs (an unknown letter after the `@`, letters among the digits 
 
 ## Rate limited (429)
 
-When Discogs answers 429, the error says how much of the minute is left (`Rate limited: 0/60 requests left this minute.`), and under `--json` the envelope carries `retry_after`, `limit`, and `remaining`.
+When Discogs answers 429, the error says how much of the minute is left (`Rate limited: 0/60 requests left this minute.`), and under `--json` the envelope carries `retry_after`, `limit`, and `remaining`, and says [whether a retry can help](#whether-a-retry-can-help).
 
 With several refs, a 429 on a ref's own request fails that ref only: the later refs still run and send their uncached requests, which most likely fail the same way, unless [`--wait`](caching-and-budget.md#waiting-out-the-rate-limit-with---wait) delays them ([Several refs](commands.md#several-refs)). A read that keeps its partial result on a 429, such as the collection read several `get owned @m...` refs share, stays as its command's section describes ([No retries](caching-and-budget.md#no-retries)).
 

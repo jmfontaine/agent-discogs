@@ -3,6 +3,14 @@ set quiet := true
 _list:
     just --list
 
+# Compare the tokens an agent reads through agent-discogs and through the Discogs API (offline; --write publishes)
+benchmark-tokens *args:
+    uv run --project benchmarks/token_savings --locked --offline python -E -m benchmarks.token_savings {{ args }}
+
+# Fetch the token benchmark's pinned packages and tokenizer vocabulary (online, once)
+benchmark-tokens-setup:
+    uv run --project benchmarks/token_savings --locked python -E -m benchmarks.token_savings --setup
+
 # Preview release notes for unreleased changes
 changelog-preview:
     uvx git-cliff --unreleased

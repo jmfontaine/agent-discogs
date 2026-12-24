@@ -103,7 +103,7 @@ Color is off when stdout is a pipe, and a `--json` command is never colored. If 
 | Newest additions first | `search release --artist "<name>" --sort date_added --desc` (release searches only; undocumented by Discogs) |
 | Recently added releases / unofficial releases | `search release --artist "<name>" --release-type all --added-since YYYY-MM-DD --max-requests 60` (experimental; 1 request per release in the window): I3; `--release-type unofficial`: [search patterns](references/search-patterns.md#releases-or-unofficial-releases-added-since-a-date) |
 | Which are bootlegs, how many? | First follow Unofficial releases in `agent-discogs skills get pressings`: `--release-type unofficial` lists counterfeits and pirates too |
-| Release notes, credits, identifiers, companies (pressing plant) | `get release @r... -v` (`--json`: image URLs too) |
+| Release notes, credits, identifiers, companies (pressing plant) | `get release @r... -v`; JSON, only some: `--json --include companies --include images` |
 | Who produced / engineered / played on this? | `get credits @r...` → follow a `[@a...]` into `get releases @a...` |
 | What did this engineer work on? | `search release --credit "<name>" --artist "<artist>"`, not `get releases @a... --role` |
 | New entry or an old one? | `get release @r...` — `Added:` is when it joined Discogs (no extra request; add `-c` to several refs to compare) |
@@ -149,7 +149,7 @@ The Discogs API has no endpoint or field for the first seven, and agent-discogs 
 
 ## Error Recovery
 
-Each error's message and hint say what happened and what to do; details per error: [references/errors.md](references/errors.md).
+Each error's message and hint say what happened and what to do; details per error: [references/errors.md](references/errors.md). Under `--json`, `error.retryable` is `true` when repeating the request may help, `false` when it will not, absent when unknown.
 
 - **0 results** — an answer only when the search is finished: no `Next page:` / `Continue scan:` or stop note, and no row on an earlier page either (`--added-since`: `complete: true`). Not finished: continue it. Finished: that is the answer for those filters, so don't rerun it to check. To look wider, simplify the query, drop a filter (`--year`, `--country`), try `master` instead of `release` or an earlier date, and say what you changed.
 - **Auth required** (`auth_required`) — the message names the credentials that were sent, or says none are set. Relay it to the user, who fixes the credentials; `agent-discogs status` shows which are in use. The commands that read the user's own account fail so before any request under `consumer` or `none` (see Setup).
@@ -157,8 +157,8 @@ Each error's message and hint say what happened and what to do; details per erro
 - **Invalid ref** — check the prefix matches the noun (`@r` release, `@m` master, `@a` artist, `@l` label); a bare `@123` needs its type letter, or pass `123`. The error names the fix for a missing `@` (`m3719`) and for a master where a release is needed (`get versions @m...`).
 - **`invalid_argument`** — a rejected argument: the message says what to pass, or which flags the noun takes ([Which flags apply where](references/commands.md#which-flags-apply-where)). Nothing was spent, save [three cases](references/errors.md#invalid_argument). With several refs, a failing ref is its own block while the others still run and spend.
 - **Rate limited** (`rate_limited`) — wait the `Retry in Ns.` the hint names (`retry_after` in JSON), or ~60s when it has none, or continue with `--cached` on refs you already fetched. `--wait` makes it unlikely in a long read.
-- **Connection error** — `Check your network and retry.` in the hint means one retry may succeed; `Retrying will not help: ...` means a configuration to fix.
-- **`bad_response`** — Discogs sent something unreadable; not your input. Retry later without changing the command, with `--fresh` if the same error repeats. When the hint says the format is unknown, retrying will not help: tell the user to report it.
+- **Connection error** — the hint says whether to retry once or to fix a configuration.
+- **`bad_response`** — Discogs sent something unreadable; not your input. Retry later, with `--fresh` if the same error repeats. When the hint says the format is unknown, tell the user to report it.
 - **`cache_error`** — the local response cache cannot be used. Do not delete anything yourself: relay the message and hint to the user. Meanwhile `--fresh` still works for lookups, but every request then spends budget.
 - **`keychain_error`** — the token stored by `auth login` cannot be read (a locked keychain, say). Relay the message and hint to the user; `DISCOGS_TOKEN` in the environment bypasses it.
 - **Unexpected cost?** Re-run once with `--debug` to see each request and cache hit on stderr. Do not leave it on.

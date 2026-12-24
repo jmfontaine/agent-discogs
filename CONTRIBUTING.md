@@ -88,6 +88,8 @@ just test tests/test_cli_basics.py -k test_version --cov-fail-under=0 # Single t
 
 Tests use `click.testing.CliRunner` for in-process CLI testing. They patch with pytest's `monkeypatch` and fake SDK responses with `SimpleNamespace` objects; tests that need the real SDK client run it over an `httpx2.MockTransport`. `just test` deselects the tests marked `live`, so it never hits the network; `just test-live` runs only those, against the real API.
 
+The tests of the `--resume` guides run their shell commands as written, so they need `sh` and [jq](https://jqlang.org/) 1.6 or later.
+
 The Keychain code that `auth login` and `auth logout` use is tested against a fake `security` program by default. The tests marked `macos_keychain` run it against the real macOS `security` program instead. `just test` deselects them, and they are skipped on any system other than macOS. `just test-keychain` runs only those tests, and CI runs them in its `Keychain (macOS)` job. Each test creates a disposable keychain under pytest's temporary directory, unlocks it, and deletes it at the end, even when the test fails. The tests never read or change your login keychain, and every token they store is synthetic. While a test runs, macOS lists the disposable keychain in your keychain search list.
 
 100% test coverage of `src/agent_discogs` is required and enforced: `[tool.coverage]` in `pyproject.toml` measures only the package and sets `fail_under = 100`, so `just test` and CI fail below it. `just test` reports uncovered lines with `--cov-report=term-missing`. A partial run (a single file or `-k`) cannot reach 100%, so pass `--cov-fail-under=0` to keep the report without the threshold.

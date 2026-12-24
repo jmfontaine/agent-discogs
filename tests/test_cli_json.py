@@ -127,6 +127,7 @@ class TestJsonSearch:
             "message": "Rate limit exceeded.",
             "hint": "Retry in 12s. No credentials are set, and Discogs rejects "
             "every request without them: export DISCOGS_TOKEN=<token>.",
+            "retryable": False,
             "retry_after": 12,
             "status": 429,
         }
@@ -605,6 +606,7 @@ class TestJsonGet:
                 "code": "not_found",
                 "message": "Master @m4917 not found.",
                 "hint": 'Try: agent-discogs search "<title>"',
+                "retryable": False,
                 "status": 404,
             }
         }

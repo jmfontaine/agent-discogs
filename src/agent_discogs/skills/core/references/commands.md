@@ -1,6 +1,6 @@
 # Command Reference
 
-The commands every task uses: the global flags, `search`, the database nouns of `get`, `auth`, `status`, `cache` and `skills`. The nouns that read the user's own collection and lists are in `references/commands.md` of the collection skill, the Marketplace ones (`price`, `get wantlist`, `get inventory`) in that of the marketplace skill.
+The commands every task uses: the global flags, `search`, the database nouns of `get`, `auth`, `status`, `cache` and `skills`. The other nouns are in `references/commands.md` of the collection and marketplace skills.
 
 ## Global Flags
 
@@ -68,7 +68,7 @@ agent-discogs search [type] <query> [--flags]
 | `type` | No | Entity type: `release`, `master`, `artist`, `label`. If omitted, searches all types. |
 | `query` | No | Search query string. Required unless at least one non-blank filter is given (e.g., `--catno`, `--barcode`); otherwise `invalid_argument` before any request. A query starting with `-` goes after `--` (`agent-discogs search --release-type all -- -ambient`); printed `Next page:` commands always put the type and query there. |
 
-**Output:** one row per match: ref, title, year, country, label + catalog number, format, `have N · want N` (Discogs' community counts: how many Discogs users own it and want it, not you), and `→ @m...` (the release's master). The header echoes the filters you applied, and the sort when there is one. The `[type]` tag appears only on untyped searches. A result whose type is not artist/label/master/release has no ref: its row reads `id 9001 [playlist] "..."` (`[no type]` when Discogs sends none), with `id` instead of `ref` under `--json`, and the rest of the page is unaffected. Don't guess a prefix for it.
+**Output:** one row per match: ref, title, year, country, label + catalog number, format, `have N · want N` (how many Discogs users own it and want it, not you), and `→ @m...` (the release's master). The header echoes the filters you applied, and the sort when there is one. The `[type]` tag appears only on untyped searches. A result whose type is not artist/label/master/release has no ref: its row reads `id 9001 [playlist] "..."` (`[no type]` when Discogs sends none), with `id` instead of `ref` under `--json`, and the rest of the page is unaffected. Don't guess a prefix for it.
 
 **Flags:**
 
@@ -127,10 +127,10 @@ Any number of refs, run in sequence. Text blocks are blank-line separated; a fai
 - `identifiers`, alias `ids` (`@r` or numeric ID) — barcodes, matrix/runout etchings, label codes, rights societies. This is what distinguishes pressings that share a catalog number.
 - `label` (`@l` or numeric ID) — label profile, with Discogs' markup converted (linked entities as refs, see below); `Parent:` and `Sub-labels:` with `[@l...]` refs. `URLs:` lists linked sites by domain, omitting empty entries.
 - `master` (`@m` or numeric ID) — master release details.
-- `release` (`@r` or numeric ID) — title, artists `[@a...]`, label `[@l...]` + catalog number, format (one entry per physical format: `2×Vinyl (LP, Album, 180g); CD (Album)`), country, release date, `Added: YYYY-MM-DD` (the day it was added to Discogs, in the timestamp's own offset; JSON `added` is the full RFC 3339 timestamp), genres and styles (`;`-separated), community stats, market summary, master ref, full tracklist. Refs are always inline. `--verbose` adds notes, credits, identifiers and companies (`Pressed By: <name> [@l...] (<catno>)`, one line per role). `--compact` collapses the tracklist to `Tracks: 14 (65:01)` ([Flags](#flags)). Combine with `-v` to compare pressings without paying for tracklists.
+- `release` (`@r` or numeric ID) — title, artists `[@a...]`, label `[@l...]` + catalog number, format (one entry per physical format: `2×Vinyl (LP, Album, 180g); CD (Album)`), country, release date, `Added: YYYY-MM-DD` (the day it was added to Discogs, in the timestamp's own offset; JSON `added` is the full RFC 3339 timestamp), genres and styles (`;`-separated), community stats, market summary, master ref, full tracklist. `--verbose` adds notes, credits, identifiers and companies (`Pressed By: <name> [@l...] (<catno>)`, one line per role). `--compact` collapses the tracklist to `Tracks: 14 (65:01)` ([Flags](#flags)). Combine with `-v` to compare pressings.
 - `releases` (`@a` or `@l`; a numeric ID is an artist) — paginated. `releases @a...` is the artist discography: ref, `[type]`, title, year, label, format, role, `have N · want N` (a master row: the master's, as Discogs sends them); `--sort year|title|format`, `--desc`. `releases @l...` is the label catalogue: ref, title, artist, year, catalog number, format, `have N · want N`. No server-side filters or sorting there (API limit): `--year` is a client-side scan that continues via `--after`, otherwise page with `--page`. Discogs sends some catalogue rows twice in a row: a row equal to the one before it is dropped, and the header notes `N repeated rows dropped` (JSON `pagination.duplicates_dropped`; totals still count them), so a page can be shorter than `--limit` (a `--year` page still fills). A pair split by a page break stays (`--limit 100` nearly always avoids it).
 - `tracklist` (`@r` or numeric ID; shortcut `tracks`) — numbered tracklist with durations and per-track artists (for VA releases). Index tracks (a suite or medley) list their parts indented beneath them; in `--json` an index row has `"type": "index"` and nests its parts under `sub_tracks`.
-- `versions` (`@m` or numeric ID) — paginated master release versions, one row per pressing: ref, year, country, label + catalog number, format, `have N · want N` (Discogs community counts). `--sort released` puts the earliest pressing first; `--year` narrows; `--owned` marks the ones you own; `--market` adds each pressing's count for sale and lowest price (1 request per row; `agent-discogs skills get marketplace`). `--release-type` **defaults to `all`** here, unlike `search`: every version, unofficial ones included ([its values](#additional-flags-for-versions)).
+- `versions` (`@m` or numeric ID) — paginated master release versions, one row per pressing: ref, year, country, label + catalog number, format, `have N · want N`. `--sort released` puts the earliest pressing first; `--year` narrows; `--owned` marks the ones you own; `--market` adds each pressing's count for sale and lowest price (1 request per row; `agent-discogs skills get marketplace`). `--release-type` **defaults to `all`** here, unlike `search`: every version, unofficial ones included ([its values](#additional-flags-for-versions)).
 
 The other nouns have their own skill: `collection`, `list`, `lists` and `owned` read the user's own collection and lists (`agent-discogs skills get collection`); `inventory`, `price`, `stats` and `wantlist` cover the Marketplace (`agent-discogs skills get marketplace`).
 
@@ -164,7 +164,8 @@ Artist and label profiles (cut to about 300 characters, never inside a ref), rel
 | `--owned` | `releases`, `versions` and `inventory` only: mark each release row with your own copies (`releases` and `versions` rows carry the count: no extra request). Needs a token or OAuth; details: `agent-discogs skills get collection`. |
 | `--wanted` | `releases` and `versions` only: mark each release row with your own wantlist, from the row's count (no extra request). Needs a token or OAuth; details: `agent-discogs skills get marketplace`. |
 | `-v, --verbose` | `release` only: append notes, credits, identifiers and companies, no extra request; `--json` adds `images`, in no text view |
-| `-c, --compact` | `release` only: replace the tracklist with `Tracks: N (mm:ss)`; an index track counts as its parts, timed by their sum or, when a part is untimed, by the index track's own duration; otherwise the total appears only when every track has a duration that is a number of minutes and seconds (JSON: `tracks` string instead of `tracklist`) |
+| `--include GROUP` | `release` with `--json`/`--jsonl` only, not with `-v` or `--full`: add only `notes`, `credits`, `identifiers`, `companies` or `images`; repeat it for more |
+| `-c, --compact` | `release` only: replace the tracklist with `Tracks: N (mm:ss)`; an index track counts as its parts, timed by their sum or, when a part is untimed, by the index track's own duration; otherwise the total needs a minutes-and-seconds duration on every track (JSON: `tracks` string instead of `tracklist`) |
 | `--master-year` | `release` only: end `Master:` with the master's year, `Master: @m3719 (1994)` (JSON `master_year`), +1 request per release with a master. A `--cached` miss or a deleted master prints `· ✗ <why>` instead (JSON `master_year_error`); that ref still succeeds |
 
 ### Additional flags for `releases`
@@ -173,7 +174,7 @@ Artist and label profiles (cut to about 300 characters, never inside a ref), rel
 |------|-------------|
 | `--role` | Artist discographies (`releases @a...`) only: filter by credit role (e.g., "Main", "Remix", "Producer"). Case-insensitive substring match, client-side. |
 | `--sort` | Artist discographies (`releases @a...`) only: `year`, `title`, or `format` (server-side). Label catalogues have no sorting. |
-| `--desc` | With `--sort` (so `releases @a...` only): descending |
+| `--desc` | With `--sort`: descending |
 | `--year` | Label catalogues only: keep releases from this year. Client-side scan (the API has no filters or sorting for `/labels/{id}/releases`), continues via `--after`. Artist discographies: use `--sort year` instead. |
 
 ### Additional flags for `versions`
@@ -192,7 +193,7 @@ Each flag applies only to the nouns below. Any other flag fails with `invalid_ar
 
 | Noun | Flags besides `--json`, `--full`; with refs `--jsonl`, `--progress`, `--resume` |
 |------|-----------------------------------|
-| `release` | `-v, --verbose`, `-c, --compact`, `--master-year`, `--max-requests` |
+| `release` | `-v, --verbose`, `--include`, `-c, --compact`, `--master-year`, `--max-requests` |
 | `releases @a...` | `--limit`, `--page`, `--role`, `--sort`, `--desc`, `--owned`, `--wanted`, `--max-requests`, `--after` (with `--role`) |
 | `releases @l...` | `--limit`, `--page`, `--year`, `--owned`, `--wanted`, `--max-requests`, `--after` (with `--year`) |
 | `versions` | `--limit`, `--page`, `--country`, `--format`, `--label`, `--year`, `--sort`, `--desc`, `--release-type`, `--owned`, `--wanted`, `--market`, `--currency` (with `--market`), `--max-requests`, `--after` (with a `--release-type` scan) |
@@ -223,20 +224,26 @@ For a list too long for one minute or one tool call. Plan by [requests](#request
 agent-discogs --wait get stats @r847868 @r352665 @r847868 --jsonl --progress --resume run.jsonl --max-requests 60
 ```
 
-`--max-requests` is what one command may send: about 60 per minute of a tool-call time limit; without a limit, leave it out. `--wait` is optional and paces one command only: at a `⚠` footer, pause before the next command even with it. `--progress` reports each ref on stderr as it ends.
+`--max-requests`: about 60 per minute of a tool-call time limit; without a limit, leave it out. `--wait` is optional and paces one command only: at a `⚠` footer, pause before the next command even with it. `--progress` reports each ref on stderr as it ends. Keep one account. A file takes one command at a time: if it is `in use`, wait or pass another file.
 
 1. **Check the shape** before giving any output to an input:
 
    | Output | Meaning |
    |---|---|
    | Exit 2, no stdout, `Error: No such option ...` on stderr | A usage error: nothing ran. Fix the command line. |
-   | One `{"error":{...}}` with no `kind` | The command failed, not its first ref: an option the noun does not take, say. Do what the message says; keep any records before it. |
+   | One `{"error":{...}}` with no `kind` | The command failed, not its first ref: an option the noun does not take, say. Fix it before going on; keep any records before it. |
    | `"kind":"result"` or `"error"` | The final record of input `position`. An `error` did not stop the inputs after it. |
-   | `"kind":"incomplete"` | Input `position` is unfinished. With `max_requests`, no failure: the budget ran out, and no later input was read. |
+   | `"kind":"incomplete"` | Input `position` is unfinished: the cap (`max_requests`: no later input was read), Ctrl-C (`interrupted`, exit 130) or [another stop](json-output.md). |
 
-2. **Repeat the same command** until stderr says `nothing left to run`. Never work out where to go on from the number of lines printed: the last can be an unfinished input, and an interruption can cut one. Stuck on `max_requests`: raise the cap; on another stop: [JSON Output](json-output.md).
+2. **Repeat the same command** until stderr says `nothing left to run`. Never judge progress by the number of lines. After `max_requests`, the same cap reads further, even at the same input, while what was read is cached (6h). Under `--fresh`, or past that, a command that finished no input needs a higher cap; if you cannot raise it, stop and report the rest unfinished.
 3. **Read `run.jsonl`** by `position`, never by `ref`, which can repeat: its `result` and `error` lines are the answer, in any order, its `incomplete` ones are not.
-4. **Failed inputs.** Retry once after `rate_limited` (when the wait is over), `bad_response`, an `api_error` with a 5xx `status`, or a `connection_error` whose hint says to: delete those lines and go back to step 2. Correct an `invalid_argument`; for `not_found`, check the ref and the access. Run a corrected ref on its own.
+4. **Failed inputs.** Leave `run.jsonl` as it is. This makes a new, private copy without the failures a retry may fix, and prints its name:
+
+   ```bash
+   copy=$(mktemp retry.XXXXXX) && jq -rR 'select((fromjson? // {}).error // {} | if has("retryable") then .retryable else (.status | tostring | startswith("5")) or (.code | IN("rate_limited", "bad_response", "connection_error")) and (.hint | test("will not help|No credentials") | not) end | not)' run.jsonl > "$copy" && echo "$copy"
+   ```
+
+   Wait the longest `retry_after` (~60s if a `rate_limited` has none), then do step 2 with `--resume <copy>`: only those positions run. Once: never copy the copy. For the failures it keeps, correct the ref or the cause, then run that ref on its own.
 
 Plain `--json` prints only once every ref is done, so an interruption loses it all. Several refs give a list in input order (`{"ref","error"}` for a failure, the stop last); one ref gives its document alone, and its failure looks like the command's.
 

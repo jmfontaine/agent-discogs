@@ -1,0 +1,51 @@
+---
+name: agent-discogs
+description: >
+  Discogs music database CLI for AI agents. Search releases, artists,
+  labels, and master releases. Look up album details, tracklists, and
+  vinyl prices. Explore artist discographies and compare pressings.
+  Use when asked to "find a record", "look up an album", "check vinyl
+  prices", "what pressings exist", "explore an artist's discography",
+  "identify a pressing by catalog number", "compare different pressings",
+  "how much is this record worth", "what's this album's value",
+  "what label released this", "who played on this album",
+  "find this song's album", "which tracks are not on an album",
+  "what bonus tracks does this edition have", "who remixed this",
+  "what year did this come out",
+  "look up this catalog number", "search the music database",
+  or any task involving music collecting and the Discogs database.
+allowed-tools: Bash(agent-discogs:*)
+---
+
+# agent-discogs
+
+Token-efficient Discogs CLI for AI agents. Typed refs (`@r847868`, `@m3719`, `@a3857`, `@l647`) flow from one command into the next.
+
+Install: `pip install agent-discogs` (or `uv tool install agent-discogs`, or `brew install jmfontaine/tap/agent-discogs`), then the user sets a token from discogs.com/settings/developers, in their own terminal: `agent-discogs auth login` on macOS (stored in the Keychain), or `export DISCOGS_TOKEN=<token>`.
+
+## Start here
+
+This file is a discovery stub, not the usage guide. Load the core guide from the CLI itself, so the instructions match the installed version, once, before the first command that reads Discogs:
+
+```bash
+agent-discogs skills get core          # setup, refs, search and navigation, output, budget, troubleshooting
+```
+
+## Specialized skills
+
+Load each one only when a task first needs it:
+
+```bash
+agent-discogs skills get collection    # the user's own collection, lists, ownership marks
+agent-discogs skills get marketplace   # prices, the wantlist's copies for sale, a seller's inventory
+agent-discogs skills get pressings     # telling pressings apart: versions, identifiers, unofficial releases
+agent-discogs skills get tracks        # track research: non-album and bonus tracks, appearances, versions, remixes
+```
+
+The `tracks` skill is a guide; `agent-discogs tracks @r847868` is a command, which prints one release's tracklist.
+
+Reuse a loaded guide for later questions. Load it again only after an upgrade you saw, a switch to another installation, or when its instructions are no longer in your context. No version check is needed before a command: when one contradicts a guide, `agent-discogs skills list` prints the installed version and the guides it ships. To read a single reference, open its file in `references/` under the directory `agent-discogs skills path core` prints (or that of another skill).
+
+Do not guess commands or flags from memory or from this file; they change between releases.
+
+If a skill named here is not in `agent-discogs skills list`, the installed agent-discogs is older than this file: use the skills it lists, run `agent-discogs --help`, invent nothing, and tell the user that upgrading restores the full guide.

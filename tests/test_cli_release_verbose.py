@@ -1,16 +1,18 @@
 """Tests for the evidence `get release -v` takes from the release's own
 response: the companies and their roles, and the full-size image URLs of
-the `--json` document."""
+the `--json` document; and for `--include`, which picks parts of it."""
 
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
 from click.testing import CliRunner
 
 from agent_discogs import cli
+from agent_discogs import client as client_module
 from tests.conftest import _FakeAPI
 
 
@@ -51,6 +53,8 @@ _RELEASES: dict[int, dict[str, Any]] = {
             _image("front"),
             _image("label", type="secondary", width=599, height=600),
         ],
+        "notes": "Recorded at [l647].",
+        "extraartists": [{"id": 20661, "name": "Flood", "role": "Producer"}],
     },
     2: {"companies": [_company("Pressed By", "Allied Record Company", 56025)]},
     # What Discogs may leave out or send blank.
@@ -209,3 +213,125 @@ def test_other_views_are_unchanged() -> None:
     assert full == json.loads(_get("@r1", "--json", "--full", "-v"))
     assert full["companies"][0]["entity_type_name"] == "Pressed By"
     assert full["images"][0]["uri_150"] == "https://img/front-150.jpg"
+
+
+_GROUPS = ("notes", "credits", "identifiers", "companies", "images")
+
+
+def _include(*groups: str) -> list[str]:
+    return [arg for group in groups for arg in ("--include", group)]
+
+
+class TestInclude:
+    @pytest.mark.usefixtures("api")
+    @pytest.mark.parametrize("compact", [[], ["-c"]])
+    def test_each_group_is_what_verbose_shows(self, compact: list[str]) -> None:
+        base = json.loads(_get("@r1", "--json", *compact))
+        verbose = json.loads(_get("@r1", "--json", "-v", *compact))
+        assert set(verbose) - set(base) == set(_GROUPS)
+        for group in _GROUPS:
+            document = json.loads(_get("@r1", "--json", *compact, *_include(group)))
+            assert document == {**base, group: verbose[group]}
+
+    @pytest.mark.usefixtures("api")
+    def test_two_groups_take_fewer_bytes_than_verbose(self) -> None:
+        verbose = _get("@r1", "--json", "-v")
+        two = _get("@r1", "--json", *_include("notes", "companies"))
+        assert len(two.encode()) < len(verbose.encode())
+        full = json.loads(verbose)
+        left_out = {"credits", "identifiers", "images"}
+        assert json.loads(two) == {k: v for k, v in full.items() if k not in left_out}
+
+    def test_every_group_is_verbose_at_the_same_cost(self, api: _FakeAPI) -> None:
+        everything = _include(*reversed(_GROUPS), "notes")
+        for argv in (["-v"], everything):
+            cold = _get("@r1", "--json", *argv, "--max-requests", "1")
+            assert len(api.sends) == 1
+            assert _get("@r1", "--json", *argv) == cold
+            assert len(api.sends) == 1
+            result = CliRunner().invoke(cli, ["cache", "clear"])
+            assert result.exit_code == 0, result.output
+            api.sends.clear()
+        assert _get("@r1", "--json", *everything) == _get("@r1", "--json", "-v")
+
+    @pytest.mark.usefixtures("api")
+    def test_a_group_with_nothing_in_it_is_left_out(self) -> None:
+        assert _get("@r5", "--json", *_include("companies", "images", "notes")) == _get(
+            "@r5", "--json"
+        )
+
+    @pytest.mark.parametrize(
+        ("argv", "message"),
+        [
+            (["release", "@r1"], "it needs --json or --jsonl"),
+            (["release", "@r1", "-v"], "it needs --json or --jsonl"),
+            (["release", "@r1", "--json", "-v"], "does not go with -v:"),
+            (["release", "@r1", "--jsonl", "--full"], "does not go with --full:"),
+            (
+                ["release", "@r1", "--json", "-v", "--full"],
+                "Drop -v and --full, or drop --include.",
+            ),
+            (
+                ["master", "@m1", "--json"],
+                "--include does not apply to 'get master'",
+            ),
+            (["collection", "--json"], "--include does not apply to 'get collection'"),
+        ],
+    )
+    def test_rejected_before_a_client_is_built(
+        self, monkeypatch: pytest.MonkeyPatch, argv: list[str], message: str
+    ) -> None:
+        def unbuilt() -> None:
+            pytest.fail("a client was built")
+
+        monkeypatch.setattr(client_module, "_build", unbuilt)
+        result = CliRunner().invoke(cli, ["get", *argv, "--include", "notes"])
+        assert result.exit_code == 1
+        if "--json" in argv or "--jsonl" in argv:
+            error = json.loads(result.stdout)["error"]
+            assert error["code"] == "invalid_argument"
+            assert message in error["message"]
+        else:
+            assert result.stdout == ""
+            assert message in result.stderr
+
+        unknown = CliRunner().invoke(cli, ["get", *argv, "--include", "videos"])
+        assert unknown.exit_code == 2
+        assert "--include" in unknown.stderr
+        assert "videos" in unknown.stderr
+
+    def test_a_failed_ref_keeps_the_others(self, api: _FakeAPI) -> None:
+        argv = ["get", "release", "@r1", "@m9", "@r2", *_include("companies")]
+        result = CliRunner().invoke(cli, [*argv, "--json"])
+        assert result.exit_code == 1
+        first, failed, last = json.loads(result.stdout)
+        assert len(first["companies"]) == 3
+        assert failed["error"]["code"] == "invalid_argument"
+        assert last["companies"][0]["name"] == "Allied Record Company"
+
+        result = CliRunner().invoke(cli, [*argv, "--jsonl"])
+        assert result.exit_code == 1
+        records = [json.loads(line) for line in result.stdout.splitlines()]
+        assert [r["kind"] for r in records] == ["result", "error", "result"]
+        assert [records[0]["result"], records[2]["result"]] == [first, last]
+        assert [path for path, _ in api.sends] == ["/releases/1", "/releases/2"]
+
+    def test_a_run_resumes_with_the_same_groups_only(
+        self, api: _FakeAPI, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "run.jsonl"
+        run = ["@r1", "@r2", "--jsonl", "--resume", str(path)]
+        _get(*run, *_include("notes", "companies"), "--max-requests", "1")
+        saved = path.read_bytes()
+
+        for other in (_include("notes"), [], ["-v"]):
+            result = CliRunner().invoke(cli, ["get", "release", *run, *other])
+            assert result.exit_code == 1
+            assert json.loads(result.stdout)["error"]["code"] == "invalid_argument"
+            assert path.read_bytes() == saved
+        assert [path for path, _ in api.sends] == ["/releases/1"]
+
+        # Another order, and one given twice, is the same choice.
+        rest = _get(*run, *_include("companies", "notes", "companies"))
+        assert [json.loads(line)["position"] for line in rest.splitlines()] == [2]
+        assert [path for path, _ in api.sends] == ["/releases/1", "/releases/2"]

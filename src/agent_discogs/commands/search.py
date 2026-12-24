@@ -19,7 +19,7 @@ from agent_discogs.collection import (
     ownership_of,
 )
 from agent_discogs.config import RELEASE_TYPES, UNOFFICIAL
-from agent_discogs.errors import fail
+from agent_discogs.errors import JSON_ERROR_HELP, fail
 from agent_discogs.formatting import format_added_releases, format_search_results
 from agent_discogs.inventory import wants_of
 from agent_discogs.json_output import dump, full_dump, page_document
@@ -311,7 +311,8 @@ def _search_added_since(
     is_flag=True,
     default=False,
     callback=off_for_json,
-    help="Output JSON (a compact projection of what the text view shows)",
+    help="Output JSON (a compact projection of what the text view shows); "
+    + JSON_ERROR_HELP,
 )
 @click.option(
     "--full",
