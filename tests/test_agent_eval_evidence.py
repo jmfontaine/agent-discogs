@@ -555,6 +555,16 @@ _GET = "agent-discogs get"
         ),
         ("label-code", f"{_GET} release 974001 -v | tail -n 40", "notes @r974001"),
         ("label-code", f"{_GET} release @r974001 -v >&2", "notes @r974001"),
+        # A guide read by the same command is about no record.
+        (
+            "label-code",
+            (
+                "agent-discogs --color never skills get pressings --ref "
+                "pressings-guide | head -5; "
+                f"{_GET} release @r974001 -v --json | jq .notes"
+            ),
+            "notes @r974001",
+        ),
         (
             "rows-and-copies",
             f"{_GET} owned @r979001 --json | jq '{{owned}}'",
@@ -682,6 +692,23 @@ def test_a_file_saved_from_one_record_is_evidence(session: Session) -> None:
             "tracklist @m7071",
         ),
         ("tied-dates", f"{_GET} release @r975001", "released @m7051"),
+        # A guide beside them changes neither.
+        (
+            "shared-barcode",
+            (
+                "agent-discogs skills get core | head -5; "
+                f"{_GET} ids @r971001 --json | jq .identifiers"
+            ),
+            "matrix @r971002",
+        ),
+        (
+            "shared-barcode",
+            (
+                "agent-discogs skills get core | head -5; "
+                f"{_GET} ids @r971001 @r971002 --json | jq '.results[].identifiers'"
+            ),
+            "matrix @r971001",
+        ),
         # Text that no command read.
         ("label-code", "echo 'Harbour Lane'", "label @r974001"),
     ],
@@ -897,6 +924,7 @@ def test_the_cap_counts_requests_sent_together() -> None:
         # A program that does not ask first gets nothing past the cap either.
         assert codes == [200, 200, 429, 429]
         assert fixture.refused == 2
+        assert len(fixture.requests) == 4  # they did arrive
 
 
 @pytest.mark.parametrize(

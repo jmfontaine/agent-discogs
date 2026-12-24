@@ -213,7 +213,8 @@ _RECORDS = {
     "label": "l",
 }
 _GET = frozenset({"fetch", "get", "show"})
-_COUNTS = frozenset({"--limit", "--max-requests", "--page"})  # options with a number
+# Options whose value could pass for the command or for a bare id.
+_VALUED = frozenset({"--color", "--limit", "--max-requests", "--page"})
 _COMMANDS = _GET | {"find", "price", "query", "search", "tracks"}
 
 
@@ -226,12 +227,12 @@ def _subject(runs: Sequence[Sequence[str]]) -> Subject | None:
         words = [
             word
             for before, word in zip(("", *run), run, strict=False)
-            if not word.startswith("-") and before not in _COUNTS
+            if not word.startswith("-") and before not in _VALUED
         ]
-        at = next((n for n, word in enumerate(words) if word in _COMMANDS), None)
-        if at is None or "--help" in run:  # a guide, the status or a usage text
+        # A guide (`skills get` too), the status or a usage text holds no record.
+        if not words or words[0] not in _COMMANDS or "--help" in run:
             continue
-        words = words[at + (words[at] in _GET) :]
+        words = words[words[0] in _GET :]
         noun = words[0] if words else ""
         if noun not in _RECORDS:
             return None
