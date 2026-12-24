@@ -66,7 +66,7 @@ It is advice about that request, and the CLI does nothing with it: it never retr
 
 ## A --resume file that cannot be used
 
-`--resume FILE` ([Resuming a run](json-output.md#resuming-a-run---resume)) fails with `invalid_argument` when it cannot use the file as the run of this command. All but a failed write come before any request and leave the file unchanged:
+`--resume FILE` ([Resuming a run](json-output.md#resuming-a-run---resume)) fails with `invalid_argument` when it cannot use the file as the run of this command. All but a failed write come before any request and leave an existing file unchanged. A file that did not exist can be left behind, empty, when it was created but could not be locked:
 
 - another command: `run.jsonl holds the run of another command: its input 2 is @r352665, not @r847868. Repeat the command that started it, or pass another file.` It names the first difference: the noun (`it runs 'get stats', not 'get price'`), the number of inputs (`it has 3 inputs, not 2`), an input, or the options (`its options differ (--fresh, --limit)`);
 - a damaged line: `run.jsonl: line 3 is not a record. Delete the line to run its input again, or pass another file to start over.` A line where an object holds the same key twice, or a value is a bare `NaN`, `Infinity` or `-Infinity`, is not a record either. A line that is a record can also name the wrong input or repeat a finished one, and the message says so;
