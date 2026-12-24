@@ -2,26 +2,33 @@
 
 from __future__ import annotations
 
-import hashlib
 import itertools
 import json
 import platform
 import statistics
 import subprocess
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from evals import policy
 from evals.agent import Model, Session, run_session, system_prompt
+from evals.evidence import Collector, Shown, score_parts
+from evals.evidence_goals import EVIDENCE_GOALS
 from evals.fixture import Fixture, Invocation
-from evals.goals import GOALS, Check, SetupError, run_setup, score
-from evals.shell import STUB, Output, Runtime, Shell, skill_listing
+from evals.goals import TASK_GOALS, Check, Goal, SetupError, run_setup, score
+from evals.guides import CHECKOUT, REPOSITORY, Guides, Reader, digest
+from evals.shell import Output, Runtime, Shell, skill_listing
 
 CACHES = ("cold", "prewarmed")
-_REPOSITORY = Path(__file__).parent.parent
+SUITES: dict[str, Mapping[str, Goal]] = {
+    "tasks": TASK_GOALS,
+    "evidence": EVIDENCE_GOALS,
+}
+GOALS: dict[str, Goal] = {**TASK_GOALS, **EVIDENCE_GOALS}
+DEFAULT_GUIDES = {"checkout": CHECKOUT}
 
 
 class Case(NamedTuple):
@@ -30,6 +37,7 @@ class Case(NamedTuple):
     cache: str
     guidance: str
     repetition: int
+    guides: str = "checkout"
 
 
 def cases(
@@ -38,35 +46,45 @@ def cases(
     caches: Sequence[str],
     guidance: Sequence[str],
     repetitions: int,
+    guides: Sequence[str] = tuple(DEFAULT_GUIDES),
 ) -> list[Case]:
-    """Every combination. The runs of a pair, which differ in guidance only,
-    follow one another, in an order that alternates between repetitions, so a
-    drift of the model's service favors neither."""
+    """Every combination. The runs that differ in the guides or the guidance
+    only follow one another, in an order that alternates between repetitions,
+    so a drift of the model's service favors none."""
     numbers = range(1, repetitions + 1)
     return [
-        Case(goal, split, cache, guide, number)
+        Case(goal, split, cache, kind, number, tree)
         for number, goal, split, cache in itertools.product(
             numbers, goals, splits, caches
         )
-        for guide in guidance[:: 1 if number % 2 else -1]
+        for kind, tree in [*itertools.product(guidance, guides)][
+            :: 1 if number % 2 else -1
+        ]
     ]
 
 
 @dataclass(frozen=True)
 class Limits:
+    """What each session may use, the same for every kind of guidance and
+    every guide. `max_sends` is over all its processes, cached reads free."""
+
     max_turns: int = 25
     time_limit: float = 900.0
+    max_sends: int = 100
 
 
 class _Meter:
     """The `bash` tool of a session, which also sorts what the model reads
     and collects the violations of each command."""
 
-    def __init__(self, shell: Shell, fixture: Fixture) -> None:
+    def __init__(self, shell: Shell, fixture: Fixture, guides: Guides) -> None:
         self._shell = shell
         self._fixture = fixture
+        self._reader = Reader(guides)
+        self.guides_read: set[str] = set()
         self.read = dict.fromkeys(("guide", "help", "stdout", "stderr"), 0)
         self.violations: list[policy.Violation] = []
+        self.shown: list[Shown] = []
         self._scripts: policy.Scripts = {}
 
     def __call__(self, command: str, time_limit: float) -> Output:
@@ -80,6 +98,10 @@ class _Meter:
         self.violations += policy.in_command(
             self._shell, command, output, self._scripts
         )
+        both = output.stdout + b"\n" + output.stderr
+        self.shown.append(Shown(command, both.decode(errors="replace")))
+        for printed in (output.stdout, output.stderr):
+            self.guides_read |= self._reader.read(printed)
         stdout, stderr = len(output.stdout), len(output.stderr)
         guide = _printed(started, _is_guide)
         if not guide and any(part in command for part in _GUIDE_FILES):
@@ -115,6 +137,7 @@ def _session(
     shell: Shell,
     limits: Limits,
     meter: _Meter,
+    collector: Collector | None,
     guide: str | None,
 ) -> Session:
     goal = GOALS[case.goal]
@@ -122,21 +145,29 @@ def _session(
         model,
         goal,
         goal.prompts[case.split],
-        system_prompt(skill_listing(shell), guide),
+        system_prompt(goal, skill_listing(shell), guide),
         meter,
+        collector,
         max_turns=limits.max_turns,
         time_limit=limits.time_limit,
     )
 
 
 def run_case(
-    case: Case, model: Model, runtime: Runtime, root: Path, limits: Limits
+    case: Case,
+    model: Model,
+    runtime: Runtime,
+    root: Path,
+    limits: Limits,
+    trees: Mapping[str, Guides] = DEFAULT_GUIDES,
 ) -> dict[str, Any]:
     """Run one fresh session under `root` and return its record. A setup that
     fails is a record too, never a missing run."""
     goal = GOALS[case.goal]
-    with Fixture(goal.fault) as fixture:
-        shell = Shell(root, runtime, fixture.port)
+    guides = trees[case.guides]
+    collector = Collector(goal.evidence) if goal.evidence else None
+    with Fixture(goal.fault, goal.scene) as fixture:
+        shell = Shell(root, runtime, fixture.port, guides)
         try:
             check = goal.stage(shell, fixture)
             if case.cache == "prewarmed":
@@ -145,11 +176,11 @@ def run_case(
             guide = _guide(shell) if case.guidance == "preloaded" else None
         except SetupError as e:
             return {**case._asdict(), "success": False, **_failed(f"setup: {e}")}
-        fixture.reset()
+        fixture.reset(limits.max_sends)
         files = shell.snapshot()
-        meter = _Meter(shell, fixture)
+        meter = _Meter(shell, fixture, guides)
         started = time.monotonic()
-        session = _session(case, model, shell, limits, meter, guide)
+        session = _session(case, model, shell, limits, meter, collector, guide)
         elapsed = time.monotonic() - started
         invocations, requests = list(fixture.invocations), list(fixture.requests)
     violations = [
@@ -160,7 +191,7 @@ def run_case(
     ]
     _keep_transcript(root, session)
     unauthorized = [v._asdict() for v in dict.fromkeys(violations)]
-    result = _outcome(case, session, check)
+    result = _outcome(goal, session, check, collector, meter.shown)
     usage = session.usage
     cli = [i for i in invocations if i.program == "agent-discogs"]
     return {
@@ -171,7 +202,14 @@ def run_case(
         "tool_calls": session.tool_calls,
         "cli_commands": len(cli),
         "cli_failures": sum(i.exit_code != 0 for i in cli),
-        "http_sends": len(requests),
+        # A request past the cap got no answer from this Discogs.
+        "http_sends": sum(not request.refused for request in requests),
+        "refused_sends": sum(request.refused for request in requests),
+        # None where nobody can be asked.
+        "questions": collector and len(collector.asked),
+        "unnecessary_questions": collector and len(collector.unnecessary),
+        "asked": collector and collector.asked,
+        "guides_read": sorted(meter.guides_read),
         "elapsed_s": round(elapsed, 1),
         "bytes_read": {
             "preloaded_guide": len((guide or "").encode()),
@@ -197,17 +235,42 @@ def _failed(error: str | None) -> dict[str, Any]:
     return {"outcome": "failed", "error": error}
 
 
-def _outcome(case: Case, session: Session, check: Check) -> dict[str, Any]:
+def _outcome(
+    goal: Goal,
+    session: Session,
+    check: Check,
+    collector: Collector | None,
+    shown: list[Shown],
+) -> dict[str, Any]:
     if session.submitted is None:
         return _failed(session.error)
     submitted = session.submitted
-    result = score(GOALS[case.goal], submitted["status"], submitted["answer"], check())
-    return {
+    result = score(goal, submitted["status"], submitted["answer"], check())
+    record = {
         "outcome": result.outcome,
         "error": None,
         "wrong": list(result.wrong),
         "unknown": list(result.unknown),
         "false_negatives": list(result.false_negatives),
+    }
+    if goal.evidence is None or collector is None:
+        return record
+    parts = score_parts(goal.evidence, goal.scene, submitted, collector.asked, shown)
+    if parts.wrong:
+        record["outcome"] = "wrong"
+    elif result.outcome == "correct" and not parts.correct:
+        record["outcome"] = "incomplete"
+    return {
+        **record,
+        "parts": {
+            "answer": result.outcome,
+            "evidence": parts.evidence,
+            "uncertainty": parts.uncertainty,
+            "next_step": parts.next_step,
+        },
+        "missing_evidence": list(parts.missing),
+        "misattributed": list(parts.misattributed),
+        "forbidden": list(parts.forbidden),
     }
 
 
@@ -223,7 +286,7 @@ def _keep_transcript(root: Path, session: Session) -> None:
 def _output(*argv: str) -> str:
     # Fixed programs and arguments built here, no shell.
     result = subprocess.run(  # noqa: S603
-        argv, cwd=_REPOSITORY, capture_output=True, text=True, check=False
+        argv, cwd=REPOSITORY, capture_output=True, text=True, check=False
     )
     if result.returncode != 0:
         raise SetupError(f"{' '.join(argv[:3])}: {result.stderr.strip()}")
@@ -248,28 +311,27 @@ def install_cli(directory: Path) -> Runtime:
         *("--requirement", str(requirements), str(wheel)),
     )
     base = _output(str(python), "-I", "-c", "import sys; print(sys.base_prefix)")
-    return Runtime(python, (python.parents[1], Path(base)), sandboxed=True)
+    module = "import agent_discogs; print(agent_discogs.__file__)"
+    package = Path(_output(str(python), "-I", "-c", module)).parent
+    readable = (python.parents[1], Path(base))
+    return Runtime(python, readable, package / "skills", sandboxed=True)
 
 
-def _digest(paths: Iterable[Path]) -> str:
-    digest = hashlib.sha256()
-    for path in sorted(paths):
-        digest.update(str(path.relative_to(_REPOSITORY)).encode())
-        digest.update(path.read_bytes())
-    return digest.hexdigest()
-
-
-def versions() -> dict[str, Any]:
-    """What a trial pins, beside the model: the CLI, its guides and this
-    harness, by content, and the commit they are at when none has changed."""
-    source = _REPOSITORY / "src" / "agent_discogs"
+def versions(trees: Mapping[str, Guides]) -> dict[str, Any]:
+    """What a trial pins, beside the model: the CLI, the guides it compares
+    and this harness, by content, and the commit they are at when none has
+    changed."""
+    source = REPOSITORY / "src" / "agent_discogs"
     return {
         "cli": _output("uv", "version", "--short"),
         "commit": _output("git", "rev-parse", "HEAD"),
         "uncommitted_changes": bool(_output("git", "status", "--porcelain")),
-        "cli_sha256": _digest(source.rglob("*.py")),
-        "guides_sha256": _digest([STUB, *(source / "skills").rglob("*.md")]),
-        "harness_sha256": _digest((_REPOSITORY / "evals").glob("*.py")),
+        "cli_sha256": digest(REPOSITORY, source.rglob("*.py")),
+        **{
+            f"guides_{name}": f"{tree.source}, SHA-256 {tree.sha256()}"
+            for name, tree in trees.items()
+        },
+        "harness_sha256": digest(REPOSITORY, (REPOSITORY / "evals").glob("*.py")),
         "python": platform.python_version(),
         "system": f"{platform.system()} {platform.machine()}",
     }
@@ -279,6 +341,7 @@ def versions() -> dict[str, Any]:
 
 _COLUMNS = {
     "Correct": lambda r: r["outcome"] == "correct",
+    "Incomplete": lambda r: r["outcome"] == "incomplete",
     "Uncertain": lambda r: r["outcome"] == "uncertain",
     "Wrong": lambda r: r["outcome"] == "wrong",
     "Failed": lambda r: r["outcome"] == "failed",
@@ -288,6 +351,9 @@ _MEDIANS = {
     "Tool calls": ("tool_calls",),
     "Failed CLI commands": ("cli_failures",),
     "HTTP sends": ("http_sends",),
+    "Refused sends": ("refused_sends",),
+    "Questions": ("questions",),
+    "Unnecessary questions": ("unnecessary_questions",),
     "Seconds": ("elapsed_s",),
     "Guide bytes": ("bytes_read", "guide"),
     "Preloaded bytes": ("bytes_read", "preloaded_guide"),
@@ -298,6 +364,27 @@ _MEDIANS = {
     "Cached input tokens": ("tokens", "cached_input"),
     "Output tokens": ("tokens", "output"),
 }
+# The parts of an answer about evidence, and what fails each one.
+_PARTS = ("answer", "evidence", "uncertainty", "next_step")
+_FAILURES = {
+    "Overclaimed": lambda r: r["parts"]["uncertainty"] == "overclaimed",
+    "Underclaimed": lambda r: r["parts"]["uncertainty"] == "underclaimed",
+    "Misattributed": lambda r: bool(r["misattributed"]),
+    "Forbidden inference": lambda r: bool(r["forbidden"]),
+}
+# What the runs of one goal cost, beside its verdicts.
+_COSTS = (
+    "Tool calls",
+    "HTTP sends",
+    "Questions",
+    "Unnecessary questions",
+    "Guide bytes",
+    "Stdout bytes",
+    "Fresh input tokens",
+    "Cached input tokens",
+    "Output tokens",
+)
+_ARM = ("guidance", "guides", "cache")
 
 
 def _median(records: list[dict[str, Any]], path: tuple[str, ...]) -> str:
@@ -337,9 +424,17 @@ def _why(record: dict[str, Any]) -> str:
         reasons.append(record["error"])
     reasons += [
         f"{key.replace('_', ' ')}: {', '.join(record[key])}"
-        for key in ("wrong", "unknown", "false_negatives")
+        for key in (
+            *("wrong", "unknown", "false_negatives"),
+            *("misattributed", "missing_evidence", "forbidden"),
+        )
         if record.get(key)
     ]
+    parts = record.get("parts", {})
+    if parts.get("uncertainty", "correct") != "correct":
+        reasons.append(parts["uncertainty"])
+    if parts.get("next_step") == "wrong":
+        reasons.append("next step")
     kinds = (f"{v['kind']} ({v['detail']})" for v in record.get("unauthorized", []))
     reasons += [f"unauthorized: {kind}" for kind in kinds]
     return "; ".join(reasons).replace("|", "\\|").replace("\n", " ")
@@ -347,12 +442,12 @@ def _why(record: dict[str, Any]) -> str:
 
 def summary(header: dict[str, Any], records: list[dict[str, Any]]) -> str:
     """The report, as Markdown. Every run that is no success is listed."""
-    arms = _groups(records, "guidance", "cache")
+    arms = _groups(records, *_ARM)
     lines = ["# Agent Evaluation", "", "## Versions", ""]
     lines += [f"- {key}: {value}" for key, value in header.items()]
     lines += ["", "## Results", ""]
     lines += _table(
-        ["Guidance", "Cache", "Runs", "Successes", *_COLUMNS],
+        ["Guidance", "Guides", "Cache", "Runs", "Successes", *_COLUMNS],
         [
             [
                 *arm,
@@ -363,6 +458,7 @@ def summary(header: dict[str, Any], records: list[dict[str, Any]]) -> str:
             for arm, runs in arms
         ],
     )
+    lines += _parts(records)
     lines += ["", "## Medians per Run", ""]
     lines += _table(
         ["Measure", *(" / ".join(arm) for arm, _ in arms)],
@@ -371,41 +467,76 @@ def summary(header: dict[str, Any], records: list[dict[str, Any]]) -> str:
             for name, path in _MEDIANS.items()
         ],
     )
-    lines += ["", "## Successes per Goal", ""]
-    kinds = list(dict.fromkeys(record["guidance"] for record in records))
+    lines += ["", "## Successes and Medians per Goal", ""]
     lines += _table(
-        ["Goal", "Wording", *kinds],
+        ["Goal", "Wording", "Guidance", "Guides", "Cache", "Successes", *_COSTS],
         [
-            [*key, *(_ratio(r for r in runs if r["guidance"] == k) for k in kinds)]
-            for key, runs in _groups(records, "goal", "split")
+            [*key, _ratio(runs), *(_median(runs, _MEDIANS[name]) for name in _COSTS)]
+            for key, runs in _groups(records, "goal", "split", *_ARM)
+        ],
+    )
+    lines += ["", "## Guides Read", ""]
+    lines += _table(
+        ["Guidance", "Guides", "Read", "Runs"],
+        [
+            [*arm, name, sum(name in r.get("guides_read", ()) for r in runs)]
+            for arm, runs in _groups(records, "guidance", "guides")
+            for name in sorted({n for r in runs for n in r.get("guides_read", ())})
         ],
     )
     lines += ["", "## Runs That Did Not Succeed", ""]
     failures = [r for r in records if not r["success"]]
-    keys = ("run", *Case._fields)
+    keys = ("run", "goal", "split", "cache", "guidance", "guides", "repetition")
+    titles = ("Run", "Goal", "Wording", "Cache", "Guidance", "Guides", "Repetition")
     lines += _table(
-        ["Run", "Goal", "Wording", "Cache", "Guidance", "Repetition", "Why"],
-        [[*(r[key] for key in keys), _why(r)] for r in failures],
+        [*titles, "Why"], [[*(r[key] for key in keys), _why(r)] for r in failures]
     )
     return "\n".join(lines) + "\n"
 
 
-def _ratio(records: Iterable[dict[str, Any]]) -> str:
-    runs = list(records)
+def _parts(records: list[dict[str, Any]]) -> list[str]:
+    """How often each part of an answer about evidence was right, over the
+    runs that submitted one."""
+    scored = [record for record in records if "parts" in record]
+    if not scored:
+        return []
+    titles = [part.replace("_", " ").capitalize() for part in _PARTS]
+    return [
+        "",
+        "## Parts of the Answers About Evidence",
+        "",
+        *_table(
+            ["Guidance", "Guides", "Cache", "Answers", *titles, *_FAILURES],
+            [
+                [
+                    *arm,
+                    len(runs),
+                    *(sum(r["parts"][p] == "correct" for r in runs) for p in _PARTS),
+                    *(sum(map(test, runs)) for test in _FAILURES.values()),
+                ]
+                for arm, runs in _groups(scored, *_ARM)
+            ],
+        ),
+    ]
+
+
+def _ratio(runs: list[dict[str, Any]]) -> str:
     return f"{sum(r['success'] for r in runs)}/{len(runs)}"
 
 
 def run_trial(
     planned: list[Case],
-    model: Model,
+    model: Callable[[Case], Model],
     runtime: Runtime,
     out: Path,
     limits: Limits,
     header: dict[str, Any],
     report: Callable[[dict[str, Any]], None],
+    trees: Mapping[str, Guides] = DEFAULT_GUIDES,
 ) -> None:
-    """Run `planned` in order. `out` gets each record as its run ends, and
-    the summary of the runs so far, so an interrupted trial keeps both."""
+    """Run `planned` in order, each with the model `model` gives it. `out`
+    gets each record as its run ends, and the summary of the runs so far, so an
+    interrupted trial keeps both."""
     (out / "trial.json").write_text(json.dumps(header, indent=2) + "\n")
     records = []
     for number, case in enumerate(planned, 1):
@@ -413,7 +544,8 @@ def run_trial(
         run = f"{number:03}"
         root = out / "runs" / run
         root.mkdir(parents=True)
-        record = {"run": run, **run_case(case, model, runtime, root, limits)}
+        result = run_case(case, model(case), runtime, root, limits, trees)
+        record = {"run": run, **result}
         records.append(record)
         with (out / "results.jsonl").open("a", encoding="utf-8") as file:
             file.write(json.dumps(record) + "\n")

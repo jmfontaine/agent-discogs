@@ -14,8 +14,7 @@ Global flags precede the command (`agent-discogs --cached price @r847868`). Afte
 | `--debug` | Trace panel on stderr after the budget line: one row per response (path, status, timing or `cache`; a `--cached` miss or a failed connection has no row), scan statistics, cache size (or `unknown`), output size with a token estimate, plus the SDK's log lines, live. `AGENT_DISCOGS_DEBUG=1` does the same. stdout and the exit code are unchanged. |
 | `--budget-json` | Last stderr line `api-budget: {...}`: `requests` (failed sends included), `cache_hits`, `cache_misses`, `rate_limited` (429s), `remaining`/`limit` (last reported), `retry_after` (last 429's, s); `null`: unknown. None without a request. |
 | `--color auto\|always\|never` | Color the text output's framing (refs, section labels, the `✗` of an error, the `⚠` budget warning, page counts and the `Next page:` prefix), never a Discogs value. `auto` (the default) colors stdout and stderr separately, each only when it is a terminal, `NO_COLOR` is unset or empty, and `TERM` is not `dumb`; `always` and `never` override that. A pipe gets no color. In a pseudo-terminal harness, set `NO_COLOR=1` or `--color never`. A `--json` command is never colored, stderr included, and neither are `--help` and `skills`. |
-| `--help` | Show help |
-| `--version` | Show version |
+| `--help`, `--version` | Show it |
 
 The `Next page:` / `Continue scan:` command printed under a list repeats `--cached`, `--fresh` and `--wait` when the list was read under them, and every listing flag given (`--limit`, filters, `--sort`, `--desc`, `--max-requests`, `--owned`). An inventory username starting with `-` is put after `--`. When a value you passed holds a control, bidi or invisible character (a tab, a line break), a note takes the command's place and names the `--page N` or `--after CURSOR` to add to the command you ran, before any `--`.
 
@@ -34,7 +33,7 @@ In a filtered list's JSON `pagination`, `page` counts your pages of `--limit` ma
 
 ## Text encoding
 
-Text output is UTF-8 when the terminal or pipe is. On a stdout that is not (`PYTHONIOENCODING=ascii`, some Windows pipes), characters it cannot hold print as backslash escapes (`宇多田` → `\u5b87\u591a\u7530`) and the command still succeeds. A pasted `Next page:` command then carries the escapes too, so prefer UTF-8 for non-Latin queries.
+Text output is UTF-8 when the terminal or pipe is. Elsewhere, characters it cannot hold print as backslash escapes (`宇` → `\u5b87`), in a pasted `Next page:` command too: prefer UTF-8 for non-Latin queries.
 
 ## Request costs
 
@@ -99,9 +98,7 @@ agent-discogs search [type] <query> [--flags]
 
 ```bash
 agent-discogs search release --artist "Human League" --barcode "A3 TOWNHOUSE" --country UK --format LP --release-type all   # runout etching
-agent-discogs search release "The Downward Spiral" --release-type all --page 2 --limit 10
 agent-discogs search release "The Downward Spiral" --after 2:5   # cursor copied from the previous footer
-agent-discogs search release "When The Whip Comes Down" --release-type unofficial
 ```
 
 ## get
@@ -170,18 +167,16 @@ Artist and label profiles (cut to about 300 characters, never inside a ref), rel
 
 | Flag | Description |
 |------|-------------|
-| `--role` | Artist discographies (`releases @a...`) only: filter by credit role (e.g., "Main", "Remix", "Producer"). Case-insensitive substring match, client-side. |
-| `--sort` | Artist discographies (`releases @a...`) only: `year`, `title`, or `format` (server-side). Label catalogues have no sorting. |
-| `--desc` | With `--sort`: descending |
-| `--year` | Label catalogues only: keep releases from this year. Client-side scan (the API has no filters or sorting for `/labels/{id}/releases`), continues via `--after`. Artist discographies: use `--sort year` instead. |
+| `--role` | Artist discographies only: filter by credit role (e.g., "Main", "Remix", "Producer"). Case-insensitive substring match, client-side. |
+| `--sort` | Artist discographies only: `year`, `title`, or `format` (server-side), descending with `--desc` |
+| `--year` | Label catalogues only: keep releases from this year. Client-side scan, continues via `--after`. Artist discographies: use `--sort year`. |
 
 ### Additional flags for `versions`
 
 | Flag | Description |
 |------|-------------|
 | `--country`, `--format`, `--label`, `--year` | Keep the versions of that country, format, label or release year |
-| `--sort` | `released`, `title`, `format`, `label`, `catno`, or `country` (server-side) |
-| `--desc` | With `--sort`: descending |
+| `--sort` | `released`, `title`, `format`, `label`, `catno`, or `country` (server-side), descending with `--desc` |
 | `--release-type` | `all` (default, unlike `search`, whose default is `official`): every version, unofficial ones included. `unofficial`: the versions whose format lists "Unofficial Release", filtered by Discogs (`format=Unofficial Release`), exact total, pages with `--page`; with `--format` a client-side scan instead. `official`: drops them in a client-side scan, `≤N` total, continues via `--after`, takes `--max-requests` (`--page` is `invalid_argument`). The match is on the whole description, so "Partially Unofficial" alone counts as official. |
 | `--market` | Each row ends in its Marketplace numbers, `· for sale: 6 from EUR 427.50` or `· for sale: 0`: 1 request per row on top of the listing, no user needed; `--currency CODE` (only with `--market`) prices them. Takes `--max-requests` (rows past the cap stay unchecked). Details: `agent-discogs skills get marketplace`. |
 
@@ -206,7 +201,7 @@ Each flag applies only to the nouns below. Any other flag fails with `invalid_ar
 
 ### Smart resolution
 
-`get versions @r847868` where `@r847868` is a release will auto-resolve to the release's master_id and fetch versions. If the release has no master it fails with `invalid_argument`, naming a search for the master by the release's title, quoted for the shell (`agent-discogs search -- master '<title>'`); a blank title gets no search.
+`get versions @r847868` finds the release's master first. Without one it fails with `invalid_argument`, naming a search for the master by the release's title, unless that is blank.
 
 ### Examples
 
@@ -225,20 +220,11 @@ agent-discogs get releases @l647 --year 1999           # label catalogue; client
 
 Show version, auth mode, and cache location. No API call, and the cache is never opened. `Auth:` reads `token (authenticated)`, `oauth (authenticated)`, `consumer (authenticated app, not a user: no price suggestions)`, or `none (no credentials: Discogs rejects every request)`: the credentials discogs-sdk picked from `DISCOGS_TOKEN`, then all four OAuth variables (`DISCOGS_CONSUMER_KEY`, `DISCOGS_CONSUMER_SECRET`, `DISCOGS_ACCESS_TOKEN`, `DISCOGS_ACCESS_TOKEN_SECRET`), then the consumer key and secret alone. When none of them is set, a token stored by `auth login` is used and `Auth:` reads `token (authenticated, stored in the macOS Keychain)`; a Keychain that cannot be read fails with `keychain_error` (exit 1).
 
-```bash
-agent-discogs status
-```
-
 ## cache
 
 Manage the HTTP response cache. It lives at `$XDG_CACHE_HOME/agent-discogs` when `XDG_CACHE_HOME` is set to an absolute path, and at `~/.cache/agent-discogs` otherwise (an empty or relative value is ignored). `agent-discogs status` prints the path in use, or `unknown (no home directory)` when there is none.
 
-```bash
-agent-discogs cache clear          # prints "Cache cleared."
-agent-discogs cache clear --json   # prints {"cleared":true}
-```
-
-It reports success only when every entry was purged; otherwise it exits 1 with [`cache_error`](errors.md#cache_error) and leaves the database as it was. The hint says what to do.
+`agent-discogs cache clear` prints `Cache cleared.` (`--json`: `{"cleared":true}`) only when every entry was purged; otherwise it exits 1 with [`cache_error`](errors.md#cache_error) and leaves the database as it was. The hint says what to do.
 
 ## skills
 
@@ -258,11 +244,4 @@ An unknown skill or `--ref` name exits 1 and lists the valid ones on stderr. `--
 
 ## Aliases
 
-Each alias takes the arguments and flags of its command.
-
-| Alias | Equivalent |
-|-------|------------|
-| `find`, `query` | `search` |
-| `fetch`, `show` | `get` |
-| `tracks @r847868 ...` | `get tracklist @r847868 ...` |
-| `price @r847868 ...` | `get price @r847868 ...` |
+`find` and `query` are `search`; `fetch` and `show` are `get`; `tracks @r...` is `get tracklist @r...`; `price @r...` is `get price @r...`. Same arguments and flags.

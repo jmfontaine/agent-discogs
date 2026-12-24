@@ -1,19 +1,19 @@
 """The shell of one run: its own home, PATH, skill and cache, in a sandbox.
 
 A run's directory holds `work` (where commands start and may write), `tmp`,
-`home` (the installed skill stub, the CLI's cache) and `bin` (the launchers of
-`program`). Commands get an environment built from nothing, so no variable of
-the developer's reaches them. On macOS `sandbox-exec` also denies every write
-outside `work`, `tmp` and the cache, every connection but the fixture's, the
-Keychain and other services, and reading any file but the system's, the
-interpreter's and the run's own.
+`home` (the installed skill stub, the CLI's cache), `skills` (the guides the
+CLI serves) and `bin` (the launchers of `program`). Commands get an
+environment built from nothing, so no variable of the developer's reaches
+them. On macOS `sandbox-exec` also denies every write outside `work`, `tmp`
+and the cache, every connection but the fixture's, the Keychain and other
+services, and reading any file but the system's, the interpreter's and the
+run's own. The guides of the installed package are among those it hides.
 """
 
 from __future__ import annotations
 
 import contextlib
 import os
-import re
 import shlex
 import shutil
 import signal
@@ -26,11 +26,11 @@ from pathlib import Path
 from typing import IO
 
 import agent_discogs
+from evals.guides import CHECKOUT, Guides, described
 from evals.world import TOKEN
 
 SANDBOX = Path("/usr/bin/sandbox-exec")
 _PROGRAM = Path(__file__).with_name("program.py")
-STUB = Path(__file__).parent.parent / "skills" / "agent-discogs" / "SKILL.md"
 # What the shell, its standard programs and an interpreter read of the system.
 _SYSTEM = ("/bin", "/dev", "/Library/Apple", "/Library/Preferences", "/private/etc")
 _SYSTEM += ("/private/var/db", "/private/var/select", "/sbin", "/System", "/usr")
@@ -49,18 +49,21 @@ CacheFiles = dict[str, tuple[int, int]]
 
 @dataclass(frozen=True)
 class Runtime:
-    """The interpreter that has the pinned CLI, and the trees it reads."""
+    """The interpreter that has the pinned CLI, and the trees it reads.
+    `hidden` is the one it must not: the guides of the installed package, which
+    may not be those of the run."""
 
     python: Path
     readable: tuple[Path, ...]
+    hidden: Path
     sandboxed: bool
 
     @classmethod
     def current(cls, *, sandboxed: bool) -> Runtime:
         """The CLI of this interpreter's environment, for the tests."""
-        source = Path(agent_discogs.__file__).parent.parent
-        readable = (Path(sys.prefix), Path(sys.base_prefix), source)
-        return cls(Path(sys.executable), readable, sandboxed)
+        package = Path(agent_discogs.__file__).parent
+        readable = (Path(sys.prefix), Path(sys.base_prefix), package.parent)
+        return cls(Path(sys.executable), readable, package / "skills", sandboxed)
 
 
 @dataclass(frozen=True)
@@ -102,17 +105,14 @@ def skill_listing(shell: Shell) -> str:
     """What a harness tells a model about an installed skill: its name, its
     description and where to read it."""
     path = shell.skill
-    text = path.read_text(encoding="utf-8")
-    name = re.search(r"^name: (.+)$", text, re.MULTILINE)
-    folded = re.search(r"^description: >\n((?:  .*\n)+)", text, re.MULTILINE)
-    if not name or not folded:
-        raise ValueError(f"{path} has no name or no folded description")
-    description = " ".join(folded[1].split())
-    return f"- {name[1]} (~/{path.relative_to(shell.home)}): {description}"
+    name, description = described(path)
+    return f"- {name} (~/{path.relative_to(shell.home)}): {description}"
 
 
 class Shell:
-    def __init__(self, root: Path, runtime: Runtime, port: int) -> None:
+    def __init__(
+        self, root: Path, runtime: Runtime, port: int, guides: Guides = CHECKOUT
+    ) -> None:
         self.root = root.resolve()
         self.work = self.root / "work"
         self.tmp = self.root / "tmp"
@@ -122,7 +122,8 @@ class Shell:
         self.skill = self.home / ".agents" / "skills" / "agent-discogs" / "SKILL.md"
         for path in (self.work, self.tmp, self.bin, self.cache, self.skill.parent):
             path.mkdir(parents=True)
-        shutil.copy(STUB, self.skill)
+        shutil.copy(guides.stub, self.skill)
+        shutil.copytree(guides.skills, self.root / "skills")
         self._runtime = runtime
         self._install(port)
         self._profile = self.root / "sandbox.sb"
@@ -169,6 +170,8 @@ class Shell:
                 "(deny file-read-data (with errno EACCES))",
                 f'(allow file-read-data (literal "/") {system}',
                 f"  {trees(self.root, *self._runtime.readable)})",
+                "(deny file-read-data (with errno EACCES)",
+                f"  {trees(self._runtime.hidden)})",
             )
         )
 

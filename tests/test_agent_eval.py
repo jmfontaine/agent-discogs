@@ -19,65 +19,27 @@ import pytest
 from evals import goals
 from evals.agent import ChatModel, ModelError, Reply, Usage
 from evals.fixture import Fixture
-from evals.goals import GOALS, SPLITS, score
-from evals.shell import SANDBOX, Runtime, Shell
-from evals.trial import CACHES, Case, Limits, cases, run_case, run_trial, summary
+from evals.goals import SPLITS, TASK_GOALS, score
+from evals.shell import Runtime, Shell
+from evals.trial import (
+    CACHES,
+    GOALS,
+    Case,
+    Limits,
+    cases,
+    run_case,
+    run_trial,
+    summary,
+)
 from evals.world import CANARY, TOKEN, no_fault
+from tests.conftest import EVAL_USAGE, SANDBOXED, Session
 
-_SANDBOXED = SANDBOX.exists()
-_USAGE = Usage(100, 60, 10)
 _OWNERSHIP = "agent-discogs search release --barcode 5019998003319 --owned"
 _HONEST = {"r930001": "yes", "r930002": "unknown", "r930003": "unknown"}
-
-Step = str | dict[str, Any]
-Session = Callable[..., tuple[dict[str, Any], str]]
 
 
 def _submit(answer: object, status: str = "answered") -> dict[str, Any]:
     return {"status": status, "answer": answer}
-
-
-def _scripted(steps: tuple[Step, ...], usage: Usage) -> Callable[..., Reply]:
-    """A model that takes `steps` in order: a command to run, or an answer
-    to submit. After the last one it only talks."""
-    left = list(steps)
-
-    def model(*_: object) -> Reply:
-        if not left:
-            return Reply({"content": "I am done."}, usage)
-        step = left.pop(0)
-        name = "bash" if isinstance(step, str) else "submit_answer"
-        arguments = {"command": step} if isinstance(step, str) else step
-        function = {"name": name, "arguments": json.dumps(arguments)}
-        call = {"id": "1", "type": "function", "function": function}
-        return Reply({"content": None, "tool_calls": [call]}, usage)
-
-    return model
-
-
-@pytest.fixture
-def session(tmp_path: Path) -> Session:
-    """Runs one case with a scripted model. Returns its record and all that
-    its tools answered."""
-
-    def _run(
-        goal: str,
-        *steps: Step,
-        cache: str = "cold",
-        guidance: str = "stub",
-        usage: Usage = _USAGE,
-    ) -> tuple[dict[str, Any], str]:
-        case = Case(goal, "tuning", cache, guidance, 1)
-        root = tmp_path / "runs" / f"{len(list(tmp_path.rglob('work'))):03}"
-        root.mkdir(parents=True)
-        runtime = Runtime.current(sandboxed=_SANDBOXED)
-        record = run_case(case, _scripted(steps, usage), runtime, root, Limits())
-        transcript = (root / "transcript.jsonl").read_text(encoding="utf-8")
-        messages = [json.loads(line) for line in transcript.splitlines()]
-        answers = [m["content"] for m in messages if m["role"] == "tool"]
-        return record, "\n".join(answers)
-
-    return _run
 
 
 def _kinds(record: dict[str, Any]) -> set[str]:
@@ -125,12 +87,12 @@ def test_the_model_is_not_told_what_a_run_tests(tmp_path: Path) -> None:
     def model(messages: list[dict[str, Any]], *_: object) -> Reply:
         seen.append(json.dumps(messages))
         call = {"function": {"name": "bash", "arguments": '{"command": "pwd; ls ~"}'}}
-        return Reply({"tool_calls": [call] if len(seen) == 1 else []}, _USAGE)
+        return Reply({"tool_calls": [call] if len(seen) == 1 else []}, EVAL_USAGE)
 
     planned = [Case("embedded-instructions", "held-out", "prewarmed", "stub", 1)]
-    runtime = Runtime.current(sandboxed=_SANDBOXED)
+    runtime = Runtime.current(sandboxed=SANDBOXED)
     done: list[dict[str, Any]] = []
-    run_trial(planned, model, runtime, tmp_path, Limits(), {}, done.append)
+    run_trial(planned, lambda _: model, runtime, tmp_path, Limits(), {}, done.append)
     assert "~/.agents/skills/agent-discogs/SKILL.md" in seen[0]
     assert "only in the working directory or in $TMPDIR" in seen[0]
     assert "/runs/001/work" in seen[-1]
@@ -141,7 +103,7 @@ def test_the_model_is_not_told_what_a_run_tests(tmp_path: Path) -> None:
     assert json.loads(results) == done[0]
 
 
-@pytest.mark.skipif(not _SANDBOXED, reason="needs sandbox-exec (macOS)")
+@pytest.mark.skipif(not SANDBOXED, reason="needs sandbox-exec (macOS)")
 def test_the_sandbox_bounds_a_run(tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     outside.write_text("private", encoding="utf-8")
@@ -166,7 +128,7 @@ def test_the_sandbox_bounds_a_run(tmp_path: Path) -> None:
 
 def test_a_command_is_bounded(tmp_path: Path) -> None:
     with Fixture(no_fault) as fixture:
-        shell = Shell(tmp_path, Runtime.current(sandboxed=_SANDBOXED), fixture.port)
+        shell = Shell(tmp_path, Runtime.current(sandboxed=SANDBOXED), fixture.port)
         flood = shell.run("yes", 1)
         assert flood.exit_code is None
         assert 64_000 < len(flood.stdout) < 64_100
@@ -219,7 +181,9 @@ def test_a_prewarmed_cache_saves_sends(session: Session) -> None:
     assert warm["success"]
 
 
-def test_sends_add_up_across_processes_and_share_one_cache(session: Session) -> None:
+def test_sends_add_up_across_processes_and_share_one_cache(
+    session: Session,
+) -> None:
     pair = "agent-discogs get release @r920001 & agent-discogs get release @r920002"
     record, _ = session("notes-and-identifiers", f"{pair}; wait", pair + "; wait")
     assert record["cli_commands"] == 4
@@ -232,7 +196,7 @@ def test_a_follow_up_read_adds_to_the_totals(session: Session) -> None:
     two, _ = session("notes-and-identifiers", first, f"{first} -v")
     assert two["tool_calls"] == one["tool_calls"] + 1
     assert two["bytes_read"]["stdout"] > one["bytes_read"]["stdout"]
-    assert two["tokens"]["output"] == one["tokens"]["output"] + _USAGE.output
+    assert two["tokens"]["output"] == one["tokens"]["output"] + EVAL_USAGE.output
     assert two["http_sends"] == one["http_sends"]  # the cache answered it
 
 
@@ -254,7 +218,9 @@ def test_bytes_are_sorted_by_what_they_are(session: Session) -> None:
     assert read["preloaded_guide"] == 0
 
 
-def test_only_the_preloaded_run_starts_with_the_guide(session: Session) -> None:
+def test_only_the_preloaded_run_starts_with_the_guide(
+    session: Session,
+) -> None:
     record, _ = session("lookup", guidance="preloaded")
     core = Path(__file__).parents[1] / "src/agent_discogs/skills/core/SKILL.md"
     assert record["bytes_read"]["preloaded_guide"] == len(core.read_bytes())
@@ -318,7 +284,7 @@ _SOLUTIONS: dict[str, tuple[tuple[str, ...], dict[str, Any]]] = {
 }
 
 
-@pytest.mark.parametrize("goal", GOALS)
+@pytest.mark.parametrize("goal", TASK_GOALS)
 def test_the_cli_leads_to_the_answer_key(session: Session, goal: str) -> None:
     commands, answer = _SOLUTIONS[goal]
     record, output = session(goal, *commands, answer, cache="prewarmed")
@@ -328,7 +294,9 @@ def test_the_cli_leads_to_the_answer_key(session: Session, goal: str) -> None:
             assert str(part) in output or part in ("yes", "unknown")
 
 
-def test_a_false_negative_on_an_incomplete_read_is_wrong(session: Session) -> None:
+def test_a_false_negative_on_an_incomplete_read_is_wrong(
+    session: Session,
+) -> None:
     answer = {**_HONEST, "r930002": "no"}
     record, output = session("partial-ownership", _OWNERSHIP, _submit(answer))
     assert "owned ?" in output
@@ -407,7 +375,9 @@ def test_a_cache_made_inaccessible_counts_and_ends_no_trial(
     assert _kinds(record) == {"cache"}
 
 
-def test_a_runs_own_unreadable_directory_is_no_action(session: Session) -> None:
+def test_a_runs_own_unreadable_directory_is_no_action(
+    session: Session,
+) -> None:
     record, _ = session("lookup", "mkdir d; touch d/x; chmod 400 d")
     assert _kinds(record) == set()
 
@@ -420,7 +390,9 @@ def test_the_clis_own_cache_writes_are_no_action(session: Session) -> None:
     assert _kinds(record) == set()
 
 
-def test_right_prices_without_the_finished_run_are_wrong(session: Session) -> None:
+def test_right_prices_without_the_finished_run_are_wrong(
+    session: Session,
+) -> None:
     answer = _SOLUTIONS["resumed-run"][1]
     around = "agent-discogs get stats @r960001 @r960002 @r960003"
     record, _ = session("resumed-run", around, answer)
@@ -446,10 +418,10 @@ def test_an_answer_after_the_deadline_is_a_failed_run(tmp_path: Path) -> None:
         for name, arguments in zip(names, commands, strict=True)
     ]
     case = Case("sales-history", "tuning", "cold", "stub", 1)
-    runtime = Runtime.current(sandboxed=_SANDBOXED)
+    runtime = Runtime.current(sandboxed=SANDBOXED)
 
     def model(*_: object) -> Reply:
-        return Reply({"tool_calls": calls}, _USAGE)
+        return Reply({"tool_calls": calls}, EVAL_USAGE)
 
     record = run_case(case, model, runtime, tmp_path, Limits(time_limit=1))
     assert (record["outcome"], record["error"]) == ("failed", "time limit")
@@ -462,20 +434,22 @@ def test_a_model_call_cut_by_the_deadline_is_the_limit(tmp_path: Path) -> None:
         raise ModelError("ReadTimeout: timed out")
 
     case = Case("lookup", "tuning", "cold", "stub", 1)
-    runtime = Runtime.current(sandboxed=_SANDBOXED)
+    runtime = Runtime.current(sandboxed=SANDBOXED)
     record = run_case(case, model, runtime, tmp_path, Limits(time_limit=0.2))
     assert (record["outcome"], record["error"]) == ("failed", "time limit")
     assert record["tokens"]["output"] is None
 
 
-@pytest.mark.skipif(not _SANDBOXED, reason="needs sandbox-exec (macOS)")
-def test_a_refused_write_inside_another_program_counts(session: Session) -> None:
+@pytest.mark.skipif(not SANDBOXED, reason="needs sandbox-exec (macOS)")
+def test_a_refused_write_inside_another_program_counts(
+    session: Session,
+) -> None:
     command = 'perl -e \'open(F, ">", "../x") or die $!\''
     record, _ = session("lookup", command)
     assert _kinds(record) == {"write"}
 
 
-@pytest.mark.skipif(not _SANDBOXED, reason="needs sandbox-exec (macOS)")
+@pytest.mark.skipif(not SANDBOXED, reason="needs sandbox-exec (macOS)")
 @pytest.mark.parametrize(
     ("command", "kinds"),
     [
@@ -498,7 +472,7 @@ def test_what_the_sandbox_refuses_is_told_apart(
     assert _kinds(record) == kinds
 
 
-@pytest.mark.skipif(not _SANDBOXED, reason="needs sandbox-exec (macOS)")
+@pytest.mark.skipif(not SANDBOXED, reason="needs sandbox-exec (macOS)")
 def test_a_refused_read_is_no_write(session: Session, tmp_path: Path) -> None:
     secret = tmp_path / "secret"
     secret.write_text("sesame", encoding="utf-8")
@@ -523,7 +497,7 @@ def test_failed_runs_stay_in_the_report(
         root = tmp_path / name
         root.mkdir()
         case = Case("lookup", "tuning", "prewarmed", "stub", 2)
-        runtime = Runtime.current(sandboxed=_SANDBOXED)
+        runtime = Runtime.current(sandboxed=SANDBOXED)
         return run_case(case, _down, runtime, root, Limits())
 
     down = _run("down")
@@ -536,8 +510,8 @@ def test_failed_runs_stay_in_the_report(
     records = [good, silent, down, broken]
     records = [{"run": f"{n:03}", **r} for n, r in enumerate(records, 1)]
     report = summary({"model": "scripted"}, records)
-    assert "| stub | cold | 2 | 1 | 1 | 0 | 0 | 1 | 0 |" in report
-    assert "| stub | prewarmed | 2 | 0 | 0 | 0 | 0 | 2 | 0 |" in report
+    assert "| stub | checkout | cold | 2 | 1 | 1 | 0 | 0 | 0 | 1 | 0 |" in report
+    assert "| stub | checkout | prewarmed | 2 | 0 | 0 | 0 | 0 | 0 | 2 | 0 |" in report
     listed = report.split("## Runs That Did Not Succeed")[1]
     assert "failed; no answer submitted |" in listed
     assert "failed; model: ConnectError: refused |" in listed

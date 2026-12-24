@@ -5,12 +5,15 @@ package gives a model a goal, not a command, and scores what it answers and
 what it did, against a synthetic Discogs. Never part of required CI: see
 `evals/README.md`.
 
-- `world` holds the synthetic Discogs data, `fixture` serves it over loopback
-  and counts what each command sends and prints.
+- `world` holds the synthetic Discogs data, `fixture` serves it over loopback,
+  counts what each command sends and prints, and caps what a session can send.
 - `program` is the `agent-discogs` a run finds on its PATH: the pinned CLI
-  over the fixture.
+  over the fixture, with the guides `guides` pins for the run.
 - `shell` builds a run's home, PATH and sandbox; `policy` finds the actions a
   run was not allowed to take, and `command` reads shell text for it.
-- `goals` holds the prompts and the answer keys, `agent` the harness that
-  drives a model, `trial` runs the cases and writes the report.
+- `goals` holds the prompts and the answer keys of the tasks, and
+  `evidence_goals` those about incomplete or contradictory evidence, whose
+  collector and structured answers `evidence` scores. `answers` compares values.
+- `agent` is the harness that drives a model, `scripted` a model that follows a
+  script (`demo.json`), `trial` runs the cases and writes the report.
 """

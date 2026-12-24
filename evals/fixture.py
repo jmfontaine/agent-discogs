@@ -20,15 +20,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, NamedTuple, Self
 from urllib.parse import parse_qsl, urlsplit
 
-from evals.world import TOKEN, Fault, Response, respond
+from evals.world import TOKEN, WORLD, Fault, Response, Scene
 
 _LIMIT = 60  # requests per minute, as Discogs reports it
 _WINDOW = 60.0  # seconds
+# What a request gets once the run has sent all it may.
+_SPENT = Response(
+    429,
+    {"message": "This session has used all its requests."},
+    {"Retry-After": "86400"},
+)
 
 
 class Request(NamedTuple):
     path: str
     status: int
+    refused: bool = False  # past the most a session can send
 
 
 @dataclass
@@ -45,16 +52,21 @@ class Invocation:
 
 class Fixture:
     """A context manager; `url` is its address. `requests` and `invocations`
-    grow as the run goes, `reset()` empties them after the setup commands."""
+    grow as the run goes. `reset()` empties them after the setup commands, and
+    sets how many requests it answers from then on, whichever process of the
+    run sends them."""
 
-    def __init__(self, fault: Fault) -> None:
+    def __init__(self, fault: Fault, scene: Scene = WORLD) -> None:
         self.fault = fault
+        self._scene = scene
+        self._max_sends: int | None = None
         # Called as each command starts and ends, before it goes on.
         self.on_command: Callable[[], None] = lambda: None
         self.requests: list[Request] = []
         self.invocations: list[Invocation] = []
         self._running: dict[str, Invocation] = {}
         self._sent: list[float] = []
+        self._received = 0
         self._lock = threading.Lock()
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.port: int = self._server.server_address[1]
@@ -68,25 +80,34 @@ class Fixture:
         self._server.shutdown()
         self._server.server_close()
 
-    def reset(self) -> None:
+    def reset(self, max_sends: int | None = None) -> None:
         with self._lock:
+            self._max_sends = max_sends
             self.requests.clear()
             self.invocations.clear()
             self._sent.clear()
+            self._received = 0
 
     def _answer(self, method: str, target: str, authorization: str) -> Response:
         """Answer one API request and count it, whatever the answer."""
         url = urlsplit(target)
         params = dict(parse_qsl(url.query))
-        if method != "GET":
+        with self._lock:
+            self._received += 1
+            spent = self._max_sends is not None and self._received > self._max_sends
+        if spent:
+            response = _SPENT
+        elif method != "GET":
             response = Response(405, {"message": "The evaluation is read-only."})
         elif authorization != f"Discogs token={TOKEN}":
             response = Response(401, {"message": "You must authenticate."})
         else:
-            response = self.fault(url.path, params) or respond(url.path, params)
+            response = self.fault(url.path, params) or self._scene.respond(
+                url.path, params
+            )
         now = time.monotonic()
         with self._lock:
-            self.requests.append(Request(url.path, response.status))
+            self.requests.append(Request(url.path, response.status, spent))
             self._sent = [t for t in self._sent if now - t < _WINDOW] + [now]
             used = min(len(self._sent), _LIMIT)
         limits = {

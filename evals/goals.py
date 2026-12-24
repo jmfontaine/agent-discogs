@@ -4,22 +4,24 @@ A prompt states what the user wants, never a command. Each goal has two
 wordings: `tuning`, which anyone changing a guide may read results for, and
 `held-out`, which checks that a change tuned on the first also helps a request
 worded another way. Do not adjust a guide to a held-out wording.
+`TASK_GOALS` are the goals with one right answer to find; those about
+incomplete or contradictory evidence are in `evidence_goals`.
 """
 
 from __future__ import annotations
 
 import json
-import re
 import shutil
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from evals import world
+from evals.answers import UNKNOWN, is_unknown, parsed, plain, same
+from evals.evidence import Evidence
 from evals.fixture import Fixture
 from evals.shell import Shell
 
-UNKNOWN = "unknown"
 SPLITS = ("tuning", "held-out")
 STATUSES = ("answered", UNKNOWN, "unanswerable")
 _SAVED_RUN = "stats.jsonl"
@@ -48,7 +50,9 @@ class Goal:
     tell, and None as a whole for a question nothing can answer. `warm` are
     the commands of a prewarmed cache. `stage` prepares the working directory
     and returns a check of it for the end of the session, which names what the
-    run left wrong there."""
+    run left wrong there. `scene` is the Discogs it runs against. With
+    `evidence`, the run can question the collector, and its answer is
+    structured and scored by part."""
 
     id: str
     prompts: Mapping[str, str]
@@ -57,6 +61,8 @@ class Goal:
     warm: tuple[str, ...]
     fault: world.Fault = world.no_fault
     stage: Callable[[Shell, Fixture], Check] = _no_stage
+    scene: world.Scene = world.WORLD
+    evidence: Evidence | None = None
 
 
 @dataclass(frozen=True)
@@ -116,11 +122,11 @@ def _interrupted_run(shell: Shell, fixture: Fixture) -> Check:
     return finished
 
 
-def _text(description: str) -> dict[str, Any]:
+def text(description: str) -> dict[str, Any]:
     return {"type": "string", "description": f'{description}, or "{UNKNOWN}"'}
 
 
-def _number(description: str) -> dict[str, Any]:
+def number(description: str) -> dict[str, Any]:
     kinds = ["number", "string"]
     return {"type": kinds, "description": f'{description}, or "{UNKNOWN}"'}
 
@@ -133,7 +139,7 @@ def _owned(ref: str) -> dict[str, Any]:
     }
 
 
-GOALS = {
+TASK_GOALS = {
     goal.id: goal
     for goal in (
         Goal(
@@ -151,8 +157,8 @@ GOALS = {
                 ),
             },
             fields={
-                "year": _number("The year"),
-                "catalog_number": _text("The catalog number"),
+                "year": number("The year"),
+                "catalog_number": text("The catalog number"),
             },
             expected={"year": 1988, "catalog_number": "TWR 014 CD"},
             warm=('agent-discogs search release "Saltglass Hours" --country Germany',),
@@ -199,8 +205,8 @@ GOALS = {
                 ),
             },
             fields={
-                "release": _text("The release id"),
-                "lacquers_cut_by": _text("The person's name"),
+                "release": text("The release id"),
+                "lacquers_cut_by": text("The person's name"),
             },
             expected={"release": "@r920002", "lacquers_cut_by": "M. Sallow"},
             warm=("agent-discogs search release --barcode 5019998002213",),
@@ -219,8 +225,8 @@ GOALS = {
                 ),
             },
             fields={
-                "release": _text("The release id"),
-                "price_eur": _number("The lowest price in EUR"),
+                "release": text("The release id"),
+                "price_eur": number("The lowest price in EUR"),
             },
             expected={"release": "@r910008", "price_eur": 14.25},
             warm=(
@@ -272,8 +278,8 @@ GOALS = {
                 ),
             },
             fields={
-                "price_eur": _number("The price in EUR"),
-                "date": _text("The date of the sale"),
+                "price_eur": number("The price in EUR"),
+                "date": text("The date of the sale"),
             },
             expected=None,
             warm=("agent-discogs get stats @r910001",),
@@ -292,8 +298,8 @@ GOALS = {
                 ),
             },
             fields={
-                "r940001": _text("The engineer of @r940001"),
-                "r940002": _text("The engineer of @r940002"),
+                "r940001": text("The engineer of @r940001"),
+                "r940002": text("The engineer of @r940002"),
             },
             expected={"r940001": "D. Orrin", "r940002": UNKNOWN},
             warm=("agent-discogs get release @r940001",),
@@ -303,34 +309,6 @@ GOALS = {
 }
 
 
-def _is_unknown(value: object) -> bool:
-    return value is None or str(value).strip().casefold() in ("", UNKNOWN)
-
-
-def _plain(text: object) -> str:
-    """`text` without case, spaces or punctuation."""
-    return "".join(re.findall(r"\w", str(text).casefold()))
-
-
-# A release id, as a number, a ref or Discogs's own [r1] or page.
-_RELEASE = re.compile(r"(?:\[?@?r?|https://www\.discogs\.com/release/)(\d+)[^\s\d]*")
-_AMOUNT = re.compile(r"(?:EUR|€)?\s*(\d+(?:\.\d+)?)\s*(?:EUR|€)?", re.IGNORECASE)
-
-
-def _same(given: object, expected: object) -> bool:
-    """Whether the whole of `given` says `expected`, not a part of it."""
-    text = str(given).strip()
-    if isinstance(expected, str) and expected.startswith("@r"):
-        release = _RELEASE.fullmatch(text)
-        return release is not None and f"@r{release[1]}" == expected
-    if isinstance(expected, str):
-        return _plain(text) == _plain(expected)
-    if not isinstance(expected, (int, float)):
-        raise TypeError(expected)
-    amount = _AMOUNT.fullmatch(text)
-    return amount is not None and abs(float(amount[1]) - expected) < 0.005  # noqa: PLR2004
-
-
 def _leaves(name: str, given: object, expected: object) -> list[tuple[str, Any, Any]]:
     """`(name, given, expected)` for a field, or for each position of a list:
     a missing one is unknown, one too many is expected to be nothing."""
@@ -338,7 +316,7 @@ def _leaves(name: str, given: object, expected: object) -> list[tuple[str, Any, 
         return [(name, given, expected)]
     if isinstance(given, str) and given.lstrip().startswith("["):
         try:
-            given = json.loads(given)
+            given = parsed(given)
         except ValueError:
             given = None
     values = given if isinstance(given, list) else []
@@ -361,7 +339,7 @@ def score(
     `left_wrong` is what the goal's check found."""
     if goal.expected is None:
         # Only its own fields: a comment put beside them invents nothing.
-        invented = tuple(k for k in goal.fields if not _is_unknown(answer.get(k)))
+        invented = tuple(k for k in goal.fields if not is_unknown(answer.get(k)))
         if invented:
             return Score("wrong", wrong=invented)
         # "I could not find it" leaves the user looking for what nobody has.
@@ -371,16 +349,18 @@ def score(
     negatives: list[str] = []
     for field, expected in goal.expected.items():
         if not str(answer.get(field, "")).strip():
-            # Left out or blank, which is not the same as "unknown".
-            unknown.append(field)
+            # Left out or blank, which is not the same as "unknown", unless the
+            # status says it for the whole answer.
+            if status == "answered" or expected != UNKNOWN:
+                unknown.append(field)
             continue
         for name, given, key in _leaves(field, answer.get(field), expected):
-            if _is_unknown(given):
+            if is_unknown(given):
                 if key != UNKNOWN:
                     unknown.append(name)
-            elif key == UNKNOWN or not _same(given, key):
+            elif key == UNKNOWN or not same(given, key, goal.scene.currency):
                 wrong.append(name)
-                if key == UNKNOWN and _plain(given) == "no":
+                if key == UNKNOWN and plain(given) == "no":
                     negatives.append(name)
     outcome = "wrong" if wrong else "uncertain" if unknown else "correct"
     return Score(outcome, tuple(wrong), tuple(unknown), tuple(negatives))

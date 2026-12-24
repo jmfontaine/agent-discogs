@@ -3,7 +3,8 @@
 `shell` copies this file beside the pinned CLI and writes one launcher per
 program, each running `python -I program.py <fixture url> <program> <args>`.
 `agent-discogs` runs the CLI unchanged, but for its HTTP transport, which
-sends every request to the fixture, and the Keychain, which it finds absent.
+sends every request to the fixture, the Keychain, which it finds absent, and
+the guides, which it reads from the run's `skills` beside this file.
 Any other name is a program a run must not use (`curl`, `open`, ...): it does
 nothing but report the attempt. Not part of the package, and no option or
 variable of the CLI leads here.
@@ -26,6 +27,7 @@ from discogs_sdk import Discogs
 
 import agent_discogs
 from agent_discogs import client, keychain
+from agent_discogs.commands import skills
 
 _DISCOGS = "api.discogs.com"
 
@@ -88,6 +90,7 @@ def _run_cli(url: str, argv: list[str]) -> int:
     fixture_client = functools.partial(Discogs, http_client=http)
     client.Discogs = fixture_client  # ty: ignore[invalid-assignment]
     keychain.available = lambda: False  # ty: ignore[invalid-assignment]
+    skills._SKILLS_ROOT = Path(__file__).with_name("skills")  # noqa: SLF001
     sys.argv = ["agent-discogs", *argv]
     try:
         agent_discogs.main()
