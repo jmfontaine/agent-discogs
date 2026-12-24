@@ -181,6 +181,6 @@ How sure a match is, and why:
 - **Probable**: the evidence favors this entry, but another could fit. Name it, and what would decide.
 - **Unresolved**: several entries fit alike, or the deciding data or lookup is missing: say which.
 
-Keep apart what an entry records, what the collector sees and what you infer. A rating proves none of them. Outside or conflicting sources: `--ref discogs-domain`, Checking a Source.
+Keep apart what an entry records, the collector sees and you infer. A rating proves none of them. Outside or conflicting sources: `--ref discogs-domain`, Checking a Source.
 
 `search release --track "Hurt" --artist "Nine Inch Nails"` shows 5 releases, none marked live, and a `Next page:`. Say "None of the first 5 official matches is marked live, and other pages are unread", not "There is no live version".
