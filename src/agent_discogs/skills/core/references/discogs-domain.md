@@ -72,7 +72,7 @@ A member and the band have separate refs. A credit to one is not a credit to the
 
 ### Artist roles on releases
 
-A release has one or more **main artists**, as billed: `Queen [@a...] & David Bowie [@a...]`. Other contributors are in its **credits**. A discography row shows a role:
+A release has one or more **main artists**, as billed: `Queen [@a...] & David Bowie [@a...]`. Others are billed on a track or in the **credits**. A discography row shows a role:
 
 | Role | Meaning |
 |------|---------|
