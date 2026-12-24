@@ -1,6 +1,7 @@
 """The task scenarios of the bundled skills: every Tasks entry's status, the
 index of task IDs in `core`, and each working recipe run as written against
-a small Discogs world, with the answer it promises and its request count.
+a small Discogs world, with the answer it promises and its request count. The
+examples of `get <noun> --help` run there too.
 
 An entry's cost formula is asserted on the world's sizes, so a recipe that
 gets cheaper, or a flag it uses that disappears, fails the test named after
@@ -20,6 +21,7 @@ import pytest
 from click.testing import CliRunner, Result
 
 from agent_discogs import cli
+from agent_discogs.commands.get import NOUN_HELP
 from tests.conftest import REPO_ROOT, SKILLS, _FakeAPI
 
 _SKILLS_DIR = REPO_ROOT / "src" / "agent_discogs" / "skills"
@@ -428,6 +430,9 @@ def _catalogue(release_id: int) -> dict[str, Any]:
         "title": TDS if release_id in VERSIONS else f"Catalogue {release_id}",
         "artist": "Nine Inch Nails",
         "catno": f"NOTHING {release_id}",
+        "year": _tds(release_id)["year"]
+        if release_id in VERSIONS
+        else 1970 + release_id % 40,
         "stats": _stats(release_id),
     }
 
@@ -706,6 +711,8 @@ def _account(path: str, params: dict[str, str]) -> object:
         return {"fields": FIELDS}
     if path == f"{_ME}/collection/value":
         return _VALUE
+    if path == f"{_ME}/lists":
+        return _page([{"id": 123, "name": "Pressings"}], params, "lists")
     if path == f"{_ME}/wants":
         return _page([_want(n) for n in range(WANTS)], params, "wants")
     records = [_record(n) for n in range(COLLECTION)]
@@ -762,6 +769,9 @@ def world(path: str, params: dict[str, str]) -> object:
         return {"id": 3857, "name": "Nine Inch Nails"}
     if path == "/artists/3857/releases":
         return _page([_nin_row(i) for i in range(NIN_ROWS)], params, "releases")
+    if path == "/lists/123":
+        items = [{"id": 847868, "type": "release", "display_title": TDS}]
+        return {"id": 123, "name": "Pressings", "items": items}
     if path == "/labels/647":
         return {"id": 647, "name": "Nothing Records"}
     if path == "/labels/647/releases":
@@ -871,6 +881,35 @@ def page(argv: list[str], number: int) -> list[str]:
 
 def paths(sent: Sent) -> list[str]:
     return [path for path, _ in sent]
+
+
+# The help of a noun.
+
+
+@pytest.mark.parametrize(
+    "example", [example for about in NOUN_HELP.values() for example in about.examples]
+)
+def test_each_example_of_a_nouns_help_works(discogs: World, example: str) -> None:
+    program, *argv = shlex.split(example)
+    assert program == "agent-discogs"
+    run = discogs.run(argv)
+    assert run.sent
+    assert run.stdout
+    discogs.cold()  # so what the first run cached cannot help this one
+    output = discogs.run([*argv, "--json"]).json()
+    # Several refs print a list of documents. Only a listing has `results`, and
+    # only --count-by has `counts`: neither may be empty.
+    for document in output if isinstance(output, list) else [output]:
+        assert document.get("results", True)
+        assert document.get("counts", True)
+
+
+def test_the_label_example_keeps_only_its_year(discogs: World) -> None:
+    (example,) = (e for e in NOUN_HELP["releases"].examples if "--year" in e)
+    run = discogs.run(shlex.split(example)[1:])
+    kept = [i for i in _CATALOGUE if _catalogue(i)["year"] == 1994]
+    assert len(kept) == 4
+    assert run.refs() == [f"@r{i}" for i in kept]
 
 
 # The entries.

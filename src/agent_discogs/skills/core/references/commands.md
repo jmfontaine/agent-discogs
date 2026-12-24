@@ -189,6 +189,8 @@ Artist and label profiles (cut to about 300 characters, never inside a ref), rel
 
 ### Which flags apply where
 
+`agent-discogs get versions --help` prints what one noun takes: its flags, what cannot be combined, examples. It needs no ref or credentials and sends nothing.
+
 Each flag applies only to the nouns below. Any other flag fails with `invalid_argument` before a request is made, even one set to its default value (`--limit 5`). `--after` continues one listing: several refs are rejected.
 
 | Noun | Flags besides `--json`, `--full`; with refs `--jsonl`, `--progress`, `--resume` |

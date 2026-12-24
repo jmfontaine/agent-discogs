@@ -58,6 +58,7 @@ agent-discogs tracks @r847868                     # only the tracklist
 agent-discogs price @r847868                      # suggested price per condition
 agent-discogs get versions @m3719 --country US    # the pressings of an album, here the US ones
 agent-discogs --cached get release @r847868 --json   # global flags before the command, all others after
+agent-discogs get versions --help                 # one noun's flags and rules
 ```
 
 `--cached`, `--fresh`, `--wait`, `--debug`, `--budget-json` and `--color` are the global flags.
@@ -133,11 +134,11 @@ api: 4 requests · 6/60 left this minute ⚠ pause ~60s before uncached calls
 
 ## Error Recovery
 
-The message and hint say what happened and what to do; every error: `--ref errors`. Under `--json`, `error.retryable` is `true` when repeating may help, `false` when it will not, absent when unknown.
+The message and hint say what to do; every error: `--ref errors`. Under `--json`, `error.retryable` is `true` when repeating may help, `false` when it will not, absent when unknown.
 
 - **`auth_required`** — relay the message to the user, who fixes the credentials.
 - **`seller_settings_required`** — not a bad ref, nothing to retry: `price` needs the account's seller settings. `get stats @r...` needs none.
-- **`invalid_argument`** — the message says what to pass, or [which flags the noun takes](references/commands.md#which-flags-apply-where). Usually nothing was spent.
+- **`invalid_argument`** — the message says what to pass, and `get <noun> --help` what the noun takes. Usually nothing was spent.
 - **`rate_limited`** — wait the `Retry in Ns.` of the hint (`retry_after` in JSON), else ~60s.
 - **`connection_error`, `bad_response`** — retry once if the hint says so.
 - **`cache_error`, `keychain_error`** — relay to the user, delete nothing. After a `cache_error`, lookups still work with `--fresh`.

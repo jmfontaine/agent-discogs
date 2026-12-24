@@ -9,6 +9,7 @@ from discogs_sdk import CurrencyCode, Discogs
 
 from agent_discogs import account
 from agent_discogs.commands.get_common import amount, fresh, price_error
+from agent_discogs.commands.get_help import NounHelp
 from agent_discogs.errors import classify, error_document
 from agent_discogs.formatting import format_wantlist
 from agent_discogs.json_output import Mode
@@ -16,6 +17,32 @@ from agent_discogs.pagination import fetch_filtered_page, fetch_page, next_page_
 from agent_discogs.projections import project_market, project_want
 from agent_discogs.refs import make_ref
 from agent_discogs.wantlist import ForSale
+
+# The help of the noun; its rules are what `wantlist_error()`, and the checks
+# `get`'s `_flag_error()` shares between the listings, enforce.
+WANTLIST_HELP = NounHelp(
+    "The releases on your wantlist, a page at a time, or only those with copies for "
+    "sale.",
+    "It takes no REF. Needs a user token or OAuth.",
+    (
+        "agent-discogs get wantlist --limit 100",
+        (
+            "agent-discogs get wantlist --for-sale --max-price 20 --currency EUR "
+            "--max-requests 60"
+        ),
+    ),
+    (
+        (
+            "--max-price, --currency and --max-requests need --for-sale, and "
+            "--max-price needs --currency."
+        ),
+        (
+            "--for-sale scans client-side: go on with --after, not --page. Its "
+            "--max-requests is 3 or more."
+        ),
+    ),
+    metavar="",
+)
 
 
 def wantlist_error(

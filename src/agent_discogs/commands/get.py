@@ -37,6 +37,7 @@ from agent_discogs.collection import (
 )
 from agent_discogs.commands.get_collection import (
     COLLECTION_FILTER_FLAGS,
+    COLLECTION_HELP,
     collection_error,
     get_collection,
     get_collection_counts,
@@ -51,12 +52,20 @@ from agent_discogs.commands.get_common import (
     parse_currency,
     price_error,
 )
+from agent_discogs.commands.get_help import (
+    NounHelp,
+    NounOption,
+    write_noun_help,
+)
 from agent_discogs.commands.get_inventory import (
+    INVENTORY_HELP,
     get_inventory,
     inventory_cap_error,
     inventory_error,
 )
 from agent_discogs.commands.get_releases import (
+    RELEASES_HELP,
+    VERSIONS_HELP,
     artist_year_error,
     get_releases,
     get_versions,
@@ -64,7 +73,11 @@ from agent_discogs.commands.get_releases import (
     versions_error,
     versions_scan,
 )
-from agent_discogs.commands.get_wantlist import get_wantlist, wantlist_error
+from agent_discogs.commands.get_wantlist import (
+    WANTLIST_HELP,
+    get_wantlist,
+    wantlist_error,
+)
 from agent_discogs.config import RELEASE_TYPES
 from agent_discogs.errors import (
     JSON_ERROR_HELP,
@@ -150,6 +163,10 @@ USERNAME_NOUNS = ("inventory",)
 
 # Nouns about the user behind the credentials, which take no ref.
 REFLESS_NOUNS = ("collection", "lists", "wantlist")
+
+# Nouns that print one document, so they take none of the streaming flags.
+ONE_DOCUMENT_NOUNS = (*USERNAME_NOUNS, *REFLESS_NOUNS)
+_STREAMING = frozenset({"jsonl", "progress", "resume"})
 
 GET_NOUNS = [
     *NOUN_EXPECTED_TYPE,
@@ -614,6 +631,92 @@ NOUN_OPTIONS: dict[str, frozenset[str]] = {
     ),
 }
 
+_RELEASE_REF = (
+    "REF is a release: its ref (@r847868) or raw ID. A master fails: get versions "
+    "lists its releases."
+)
+
+# What `get <noun> --help` says besides the options, for every noun. The nouns
+# with their own module keep it there, next to their checks.
+NOUN_HELP: dict[str, NounHelp] = {
+    "artist": NounHelp(
+        "An artist: profile, sites, members past and present.",
+        "REF is an artist: its ref (@a3857) or raw ID.",
+        ("agent-discogs get artist @a3857",),
+    ),
+    "collection": COLLECTION_HELP,
+    "credits": NounHelp(
+        "Who worked on a release, and on which tracks, with their roles.",
+        _RELEASE_REF,
+        ("agent-discogs get credits @r847868",),
+    ),
+    "identifiers": NounHelp(
+        "A release's barcodes, matrix and runout etchings, label codes and rights "
+        "societies. ids is the same noun.",
+        _RELEASE_REF,
+        ("agent-discogs get identifiers @r847868 @r352665",),
+    ),
+    "inventory": INVENTORY_HELP,
+    "label": NounHelp(
+        "A label: profile, sites, parent label, sub-labels.",
+        "REF is a label: its ref (@l647) or raw ID.",
+        ("agent-discogs get label @l647",),
+    ),
+    "list": NounHelp(
+        "The items of one Discogs list, with their comments.",
+        "REF is the number get lists prints: a list has no @ ref.",
+        ("agent-discogs get list 123",),
+    ),
+    "lists": NounHelp(
+        "Your own Discogs lists, private ones included, with their numbers.",
+        "It takes no REF. Needs a user token or OAuth.",
+        ("agent-discogs get lists --limit 20",),
+        metavar="",
+    ),
+    "master": NounHelp(
+        "An album: artists, year, genres, main release, copies for sale, tracklist.",
+        "REF is a master: its ref (@m3719) or raw ID.",
+        ("agent-discogs get master @m3719",),
+    ),
+    "owned": NounHelp(
+        "Whether you own a release, or any release of a master, with the number "
+        "of copies and their folders.",
+        "REF is a release (@r847868) or a master (@m3719); a raw ID is a release. "
+        "Needs a user token or OAuth.",
+        ("agent-discogs get owned @r847868 @m3719",),
+    ),
+    "price": NounHelp(
+        "Discogs' suggested price per condition, the copies for sale and the "
+        "lowest price.",
+        f"{_RELEASE_REF} The account needs seller settings; get stats does not.",
+        ("agent-discogs get price @r847868",),
+    ),
+    "release": NounHelp(
+        "One pressing: artists, first label (every label with --json), format, "
+        "country, date, community and Marketplace counts, tracklist.",
+        _RELEASE_REF,
+        (
+            "agent-discogs get release @r847868 -v",
+            "agent-discogs get release @r847868 @r352665 --compact",
+        ),
+        ("--include needs --json or --jsonl, and goes with neither -v nor --full.",),
+    ),
+    "releases": RELEASES_HELP,
+    "stats": NounHelp(
+        "How many people have or want a release, its rating, the copies for sale "
+        "and the lowest price.",
+        _RELEASE_REF,
+        ("agent-discogs get stats @r847868 @r352665 --currency EUR",),
+    ),
+    "tracklist": NounHelp(
+        "Only the tracklist of a release. agent-discogs tracks is the same.",
+        _RELEASE_REF,
+        ("agent-discogs get tracklist @r847868",),
+    ),
+    "versions": VERSIONS_HELP,
+    "wantlist": WANTLIST_HELP,
+}
+
 NOUN_SPECIFIC_OPTIONS: frozenset[str] = frozenset().union(*NOUN_OPTIONS.values())
 
 
@@ -934,8 +1037,7 @@ def _mode(
     neither it nor `--progress`. Say so up front, before any request.
     `--full` alone keeps the message it had before `--jsonl` existed, which
     its callers may match."""
-    streams = noun not in REFLESS_NOUNS and noun not in USERNAME_NOUNS
-    if (jsonl or progress) and not streams:
+    if (jsonl or progress) and noun in ONE_DOCUMENT_NOUNS:
         takes = "a seller's username" if noun in USERNAME_NOUNS else "no ref"
         message = (
             "--jsonl and --progress need a command that accepts several refs, "
@@ -1545,14 +1647,19 @@ _JSON_OPTIONS = [
         default=False,
         callback=style.off_for_json,
         help="Output JSON Lines: one record per ref (kind, position, ref, and "
-        "its result or error), written as each ref ends",
+        "its result or error), written as each ref ends; not with --json",
     ),
     click.option(
         "--full",
         is_flag=True,
         default=False,
+        cls=NounOption,
         help="With --json or --jsonl: the complete, normalized record instead "
         "of the projection",
+        by_noun={
+            ONE_DOCUMENT_NOUNS: "With --json: the complete, normalized "
+            "record instead of the projection",
+        },
     ),
     click.option(
         "--progress",
@@ -1583,17 +1690,32 @@ def _json_options(command: Any) -> Any:
     return command
 
 
-def _max_requests_option(where: str = "") -> Any:
-    """`--max-requests` for `get` and its shortcuts; `where` names the nouns
-    without refs that take it."""
+def _max_requests_option(by_noun: dict[str, str]) -> Any:
+    """`--max-requests` for `get` and its shortcuts; `by_noun` says where the
+    nouns without refs take it, which `get --help` appends."""
+    cap = "Send at most N HTTP requests in the whole command"
+    several = (
+        f"{cap}, all refs together (N from 1; cache hits are free), and name the "
+        "first unfinished ref (default: no cap)"
+    )
     return click.option(
         "--max-requests",
         type=int,
         metavar="N",
-        help="Send at most N HTTP requests in the whole command, all refs "
-        "together (cache hits are free), and name the first unfinished ref "
-        f"(default: no cap){where}",
+        cls=NounOption,
+        help="; ".join([several, *(f"{n}: {where}" for n, where in by_noun.items())]),
+        by_noun={
+            (*NOUN_EXPECTED_TYPE, *ID_NOUNS): several,
+            **{
+                noun: f"{cap} (cache hits are free; default: no cap); only {where}"
+                for noun, where in by_noun.items()
+            },
+        },
     )
+
+
+# Where `ctx.meta` keeps the arguments of `get`, for its `--help`.
+_ARGS = f"{__name__}.args"
 
 
 def _negative_counts(args: list[str], takes_value: frozenset[str]) -> list[str]:
@@ -1630,10 +1752,36 @@ def _negative(text: str) -> bool:
 
 
 class _GetCommand(click.Command):
-    """`get`, whose `--random` count is optional (see `_negative_counts`)."""
+    """`get`, whose `--random` count is optional (see `_negative_counts`) and
+    whose `--help` after a noun shows that noun alone."""
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
-        return super().parse_args(ctx, self.normalize(args))
+        args = self.normalize(args)
+        ctx.meta[_ARGS] = tuple(args)
+        return super().parse_args(ctx, args)
+
+    def format_help(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        noun = self._noun(ctx)
+        if noun is None:
+            super().format_help(ctx, formatter)
+            return
+        options = [p for p in self.get_params(ctx) if isinstance(p, click.Option)]
+        output = [o for o in options if o.name not in NOUN_SPECIFIC_OPTIONS]
+        if noun in ONE_DOCUMENT_NOUNS:
+            output = [o for o in output if o.name not in _STREAMING]
+        sections = {
+            "Options": [o for o in options if o.name in NOUN_OPTIONS[noun]],
+            "Output options": output,
+        }
+        write_noun_help(ctx, formatter, noun, NOUN_HELP[noun], sections)
+
+    def _noun(self, ctx: click.Context) -> str | None:
+        """The noun of the command line `--help` was given on, None without
+        one or for a word that is none. Click calls for the help before it
+        reads the arguments, so they are parsed again."""
+        given, _, _ = self.make_parser(ctx).parse_args(list(ctx.meta.get(_ARGS, ())))
+        noun = NOUN_ALIASES.get(given.get("noun"), given.get("noun"))
+        return noun if noun in NOUN_HELP else None
 
     def normalize(self, args: list[str]) -> list[str]:
         """`args` as click's parser must read them: a negative `--random`
@@ -1667,7 +1815,17 @@ class _GetCommand(click.Command):
 )
 @click.option(
     "--after",
+    cls=NounOption,
     help="Continuation cursor copied from a previous Next page / Continue scan line",
+    shared="continue the scan at this cursor, copied from a previous Next page / "
+    "Continue scan line; only ",
+    by_noun={
+        "releases": "with --role or --year, for one REF",
+        "versions": "with a --release-type scan, for one REF",
+        "collection": "with a filter (not --folder alone)",
+        "wantlist": "with --for-sale",
+        "inventory": "with a filter",
+    },
 )
 @click.option(
     "-c",
@@ -1683,7 +1841,7 @@ class _GetCommand(click.Command):
     help="inventory: keep listings whose media grade is GRADE or better "
     f"({'|'.join(GRADES.values())} or the Discogs name, any case)",
 )
-@click.option("--country", help="Filter versions by country")
+@click.option("--country", help="versions: filter by country")
 @click.option(
     "--count-by",
     type=click.Choice(COUNT_KEYS),
@@ -1697,34 +1855,49 @@ class _GetCommand(click.Command):
     "--currency",
     metavar="CODE",
     shell_complete=_complete_currency,
-    help=f"{'|'.join(CURRENCIES)}, any case. wantlist --for-sale, stats, versions "
-    "--market: the currency of the Marketplace prices (sent as curr_abbr); "
-    "inventory: with --max-price, keep listings priced in it (matched "
-    "client-side, never sent)",
+    cls=NounOption,
+    shared=f"{'|'.join(CURRENCIES)}, any case. ",
+    by_noun={
+        "stats": "The currency of the Marketplace prices (sent as curr_abbr)",
+        "versions": "With --market: the currency of the Marketplace prices (sent "
+        "as curr_abbr)",
+        "wantlist": "With --for-sale: the currency of the Marketplace prices (sent "
+        "as curr_abbr)",
+        "inventory": "With --max-price: keep listings priced in it (matched "
+        "client-side, never sent)",
+    },
 )
 @click.option(
-    "--desc", is_flag=True, default=False, help="With --sort: descending order"
+    "--desc",
+    is_flag=True,
+    default=False,
+    help="With --sort: descending order (default ascending)",
 )
 @click.option(
     "--distinct",
     type=click.Choice(COPY_KINDS),
-    help="collection: list each release, or master, once instead of one row per "
-    "copy, those owned once included, after the filters (reads the whole "
-    "collection, 100 records a request, and prints every group; by master, a "
-    "release with none stays on its own row)",
+    help="collection: list each release (pressing), or master (album), once "
+    "instead of one row per copy, those owned once included, after the filters "
+    "(reads the whole collection, 100 records a request, and prints every group; "
+    "by master, a release with none stays on its own row)",
 )
 @click.option(
     "--duplicates",
     type=click.Choice(COPY_KINDS),
-    help="collection: list the releases, or masters, you own more than once "
-    "instead of the listing (reads the whole collection, 100 records a "
-    "request; filters choose the records checked)",
+    help="collection: list what you own more than once instead of the listing: "
+    "release, the same pressing; master, the same album in any pressing (reads "
+    "the whole collection, 100 records a request; filters choose the records "
+    "checked)",
 )
 @click.option(
     "--format",
     "format_",
-    help="versions: filter by format; collection: keep records with this format "
-    'name or description (e.g. Vinyl, 12"; a pattern, as --artist)',
+    cls=NounOption,
+    by_noun={
+        "versions": "filter by format",
+        "collection": "keep records with this format name or description (e.g. "
+        'Vinyl, 12"; a pattern, as --artist)',
+    },
 )
 @click.option(
     "--for-sale",
@@ -1754,14 +1927,17 @@ class _GetCommand(click.Command):
     is_flag=True,
     default=False,
     help="inventory: keep listings of releases on your wantlist, read whole "
-    "first (needs DISCOGS_TOKEN or OAuth; --fresh reads it again every run, "
+    "first (needs a user token or OAuth; --fresh reads it again every run, "
     "so it needs a higher --max-requests)",
 )
 @_json_options
 @click.option(
     "--label",
-    help="versions: filter by label; collection: keep records with this label "
-    "name (a pattern, as --artist)",
+    cls=NounOption,
+    by_noun={
+        "versions": "filter by label",
+        "collection": "keep records with this label name (a pattern, as --artist)",
+    },
 )
 @click.option(
     "--limit", type=int, default=DEFAULT_LIMIT, help="Results per page (1-100)"
@@ -1769,8 +1945,13 @@ class _GetCommand(click.Command):
 @click.option(
     "--max-price",
     type=float,
-    help="wantlist --for-sale: keep wants whose lowest price is at most this; "
-    "inventory: keep listings priced at most this in --currency (needs --currency)",
+    cls=NounOption,
+    by_noun={
+        "wantlist": "with --for-sale: keep wants whose lowest price is at most this, "
+        "0 or more, in --currency (needs --currency)",
+        "inventory": "keep listings priced at most this, 0 or more, in --currency "
+        "(needs --currency)",
+    },
 )
 @click.option(
     "--master-year",
@@ -1785,7 +1966,7 @@ class _GetCommand(click.Command):
     multiple=True,
     # One order and no repetition, so that --resume sees the same command.
     callback=lambda _ctx, _param, value: tuple(g for g in RELEASE_GROUPS if g in value),
-    help="release, with --json or --jsonl: add this group to the document, no "
+    help="release: with --json or --jsonl, add this group to the document, no "
     "extra request; repeat it for more, or use -v for all of them",
 )
 @click.option(
@@ -1796,23 +1977,40 @@ class _GetCommand(click.Command):
     "lowest price (one stats request per row)",
 )
 @_max_requests_option(
-    "; collection: with a filter (not --folder alone; with --random too), "
-    "--count-by, --distinct or --duplicates; wantlist: with --for-sale; "
-    "inventory: with a filter or --owned"
+    {
+        "collection": "with a filter (not --folder alone; with --random too), "
+        "--count-by, --distinct or --duplicates, N from 1",
+        "wantlist": "with --for-sale, N from 3",
+        "inventory": "with a filter or --owned, N from 1",
+    }
 )
 @click.option(
     "--owned",
     is_flag=True,
     default=False,
-    help="releases / versions / inventory: mark each release row with the copies "
-    "in your own collection (needs DISCOGS_TOKEN or OAuth; releases and versions "
-    "rows carry the count, inventory reads your collection)",
+    cls=NounOption,
+    shared="Mark each release row with the copies in your own collection (needs "
+    "a user token or OAuth). ",
+    by_noun={
+        ("releases", "versions"): "The rows carry the count: no extra request",
+        "inventory": "Reads your collection",
+    },
 )
 @click.option(
     "--page",
     type=int,
+    cls=NounOption,
     help="Page number, from 1 (server-side pages only: not with a collection "
     "filter; get collection --folder alone pages)",
+    shared="Page number, from 1",
+    by_noun={
+        "releases": " (not with --role or --year)",
+        "versions": " (not with a --release-type scan)",
+        "collection": " (not with a filter; --folder alone pages)",
+        "lists": "",
+        "wantlist": " (not with --for-sale)",
+        "inventory": " (not with a filter)",
+    },
 )
 @click.option(
     "--random",
@@ -1831,13 +2029,21 @@ class _GetCommand(click.Command):
     "--release-type",
     type=click.Choice(RELEASE_TYPES),
     default="all",
-    help="versions: all (default, unlike search), unofficial (filtered by Discogs; "
-    "with --format a client-side scan) or official (client-side scan, continues "
-    "via --after); collection: keep records whose release is tagged Unofficial "
-    "Release (unofficial: bootlegs, counterfeits and pirates alike) or is not "
-    "(official), a client-side scan; all (default) is no filter",
+    cls=NounOption,
+    by_noun={
+        "versions": "default all, unlike search; unofficial is filtered by Discogs "
+        "(with --format, a client-side scan), official a client-side scan, "
+        "which continues via --after",
+        "collection": "keep records whose release is tagged Unofficial Release "
+        "(unofficial: bootlegs, counterfeits and pirates alike) or is not "
+        "(official), a client-side scan; all (default) is no filter",
+    },
 )
-@click.option("--role", help="Filter releases by credit role (e.g., Main, Remix)")
+@click.option(
+    "--role",
+    help="releases: with an artist REF, keep the rows whose credit role contains "
+    "this, any case (e.g., Main, Remix; client-side scan, continues via --after)",
+)
 @click.option(
     "--ships-from",
     metavar="COUNTRY",
@@ -1853,12 +2059,12 @@ class _GetCommand(click.Command):
 @click.option(
     "--sort",
     shell_complete=_complete_sort,
-    help=(
-        "Server-side order. releases @a: year|title|format; "
-        "versions: released|title|format|label|catno|country; "
-        "collection: label|artist|title|catno|format|rating|added|year; "
-        "inventory: listed|price|item|artist|label|catno"
-    ),
+    cls=NounOption,
+    shared="Server-side order. ",
+    by_noun={
+        noun: "|".join(keys) + (", with an artist REF" if noun == "releases" else "")
+        for noun, keys in SORT_KEYS.items()
+    },
 )
 @click.option(
     "--style",
@@ -1869,7 +2075,7 @@ class _GetCommand(click.Command):
     "--top",
     type=int,
     metavar="N",
-    help="With --count-by: print only the N largest counts",
+    help="collection: with --count-by, print only the N (1 or more) largest counts",
 )
 @click.option(
     "--title",
@@ -1896,14 +2102,22 @@ class _GetCommand(click.Command):
     "--wanted",
     is_flag=True,
     default=False,
-    help="releases / versions: mark each release row with whether it is on your "
-    "own wantlist, from the want count the row carries (needs DISCOGS_TOKEN or "
-    "OAuth)",
+    cls=NounOption,
+    by_noun={
+        ("releases", "versions"): "mark each release row with whether it is on your "
+        "own wantlist, from the want count the row carries (needs a user token or "
+        "OAuth)",
+    },
 )
 @click.option(
     "--year",
-    help="versions: filter by release year; releases @l, collection: keep that "
-    "year (client-side scan, continues via --after)",
+    cls=NounOption,
+    by_noun={
+        "versions": "filter by release year",
+        "releases": "with a label REF, keep that year (client-side scan, continues "
+        "via --after)",
+        "collection": "keep records with this release year (a pattern, as --artist)",
+    },
 )
 def get(
     noun: str,
@@ -1916,6 +2130,9 @@ def get(
     **options: Any,
 ) -> None:
     """Get entity details for one or more refs.
+
+    A noun before --help shows that noun alone, with the options it takes and
+    an example: agent-discogs get versions --help.
 
     NOUN is the entity type: artist, credits, identifiers (alias: ids), label,
     list, master, owned, price, release, releases, stats, tracklist, versions;
@@ -1974,7 +2191,7 @@ def _shortcut(
 @click.command()
 @click.argument("refs", nargs=-1, required=True, metavar="REF...")
 @_json_options
-@_max_requests_option()
+@_max_requests_option({})
 def tracks(
     refs: tuple[str, ...],
     json_output: bool,
@@ -2001,7 +2218,7 @@ def tracks(
 @click.command()
 @click.argument("refs", nargs=-1, required=True, metavar="REF...")
 @_json_options
-@_max_requests_option()
+@_max_requests_option({})
 def price(
     refs: tuple[str, ...],
     json_output: bool,

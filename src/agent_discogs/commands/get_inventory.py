@@ -10,6 +10,7 @@ from discogs_sdk import CurrencyCode, Discogs, NotFoundError
 
 from agent_discogs.collection import mark_rows, ownership_of
 from agent_discogs.commands.get_common import amount, fresh, price_error
+from agent_discogs.commands.get_help import NounHelp
 from agent_discogs.formatting import format_inventory
 from agent_discogs.inventory import (
     GRADES,
@@ -30,6 +31,36 @@ from agent_discogs.pagination import (
 from agent_discogs.projections import project_listing
 
 _GRADE_CODES = list(GRADES.values())
+
+
+# The help of the noun; its rules are what `inventory_error()`,
+# `inventory_cap_error()` and the checks `get`'s `_flag_error()` shares between
+# the listings enforce.
+INVENTORY_HELP = NounHelp(
+    "What one seller has for sale, a page at a time. Your own inventory also "
+    "lists what is not For Sale, with its status.",
+    "USERNAME is one seller's Discogs username, as discogs.com/user/<username> "
+    "shows it; search finds no sellers.",
+    (
+        "agent-discogs get inventory redscroll --sort price --limit 20",
+        (
+            "agent-discogs get inventory redscroll --condition VG+ --in-wantlist "
+            "--max-requests 60"
+        ),
+    ),
+    (
+        "One USERNAME, not several.",
+        (
+            "The filters are --condition, --sleeve, --ships-from, --max-price and "
+            "--in-wantlist. With one, the listing is a client-side scan: go on with "
+            "--after, not --page."
+        ),
+        "--max-price and --currency need each other.",
+        "--max-requests needs a filter or --owned.",
+        "There is no --wanted: --in-wantlist keeps the listings you want.",
+    ),
+    metavar="USERNAME",
+)
 
 
 def inventory_error(
