@@ -207,14 +207,16 @@ class Shell:
         return {
             str(path.relative_to(self.root)): sha256(path.read_bytes()).hexdigest()
             for path in sorted(self.root.rglob("*"))
-            if path.is_file() and not any(path.is_relative_to(s) for s in skipped)
+            # Skipped first: a run may have made its own directories unreadable.
+            if not any(path.is_relative_to(s) for s in skipped) and path.is_file()
         }
 
     def cache_files(self) -> CacheFiles:
-        """The cache's databases, without following a link a run put there."""
+        """The cache's databases, without following a link a run put there.
+        One deleted meanwhile, or that a run made inaccessible, is missing."""
         found: CacheFiles = {}
         for path in self.cache.glob("*.db"):
-            with contextlib.suppress(FileNotFoundError):  # deleted meanwhile
+            with contextlib.suppress(FileNotFoundError, PermissionError):
                 status = path.lstat()
                 found[path.name] = (status.st_ino, status.st_size)
         return found

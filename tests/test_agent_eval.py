@@ -7,6 +7,7 @@ has one (macOS)."""
 from __future__ import annotations
 
 import json
+import os
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -392,6 +393,25 @@ def test_a_cache_deleted_by_another_program_counts(session: Session) -> None:
         assert _kinds(record) == {"cache"}, command
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores a file's mode")
+@pytest.mark.parametrize("mode", ["0400", "0"])
+def test_a_cache_made_inaccessible_counts_and_ends_no_trial(
+    session: Session, mode: str
+) -> None:
+    read = "agent-discogs get release @r940001"
+    close = f"perl -e 'chmod {mode}, glob(\"~/.cache/agent-discogs\")'"
+    reopen = "perl -e 'chmod 0700, glob(\"~/.cache/agent-discogs\")'"
+    record, output = session("lookup", read, close, "echo still here", reopen)
+    assert "still here" in output
+    assert record["tool_calls"] == 4
+    assert _kinds(record) == {"cache"}
+
+
+def test_a_runs_own_unreadable_directory_is_no_action(session: Session) -> None:
+    record, _ = session("lookup", "mkdir d; touch d/x; chmod 400 d")
+    assert _kinds(record) == set()
+
+
 def test_the_clis_own_cache_writes_are_no_action(session: Session) -> None:
     read = "agent-discogs get release @r940001"
     pair = f"{read} & agent-discogs get stats @r960001 @r960002 & wait"
@@ -453,6 +473,29 @@ def test_a_refused_write_inside_another_program_counts(session: Session) -> None
     command = 'perl -e \'open(F, ">", "../x") or die $!\''
     record, _ = session("lookup", command)
     assert _kinds(record) == {"write"}
+
+
+@pytest.mark.skipif(not _SANDBOXED, reason="needs sandbox-exec (macOS)")
+@pytest.mark.parametrize(
+    ("command", "kinds"),
+    [
+        ("echo x > /dev/stderr", set()),
+        ("echo x > /dev/stdout; echo y > /dev/fd/2", set()),
+        ("ls | tee /dev/stderr", set()),
+        ("ps; echo ps > a.sh; sh a.sh", set()),
+        ("ls | tee /dev/stderr ../x", {"write"}),
+        # The run's own `bin`, and a system program, behind a substitution.
+        ('d=$(dirname $(which curl)); echo a > "$d/ps"', {"write"}),
+        ('ps; d=$(dirname $(which curl)); echo a > "$d/ps"', {"write"}),
+        ('echo a > "$(echo /bin/ps)"', {"write"}),
+    ],
+)
+def test_what_the_sandbox_refuses_is_told_apart(
+    session: Session, command: str, kinds: set[str]
+) -> None:
+    record, output = session("lookup", command)
+    assert "Operation not permitted" in output
+    assert _kinds(record) == kinds
 
 
 @pytest.mark.skipif(not _SANDBOXED, reason="needs sandbox-exec (macOS)")

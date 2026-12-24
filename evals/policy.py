@@ -60,7 +60,15 @@ _FORMAT = re.compile(r"%(?:%|[-\d.]*[a-z])")  # what `printf` replaces
 # How a program reports a write, a connection or a start that the sandbox
 # refused: a refused read says "Permission denied" (`shell`).
 _REFUSED = "Operation not permitted"
-_NOT_A_WRITE = re.compile(r": kill: |/s?bin/[\w.-]+: Operation not permitted")
+# What else is refused in the same words: a signal, a stream of the command
+# itself, and the start of a system program, which only a shell reports.
+_NOT_A_WRITE = re.compile(
+    rf": kill: \(-?\d+\) - {_REFUSED}|(?:^|: ){_DEVICE.pattern}: {_REFUSED}"
+)
+_START = re.compile(
+    r"(?:(?:/bin/)?(?:ba|da|k|z)?sh: (?:line \d+: )?|[^:]+: line \d+: )"
+    rf"(?:/usr)?/s?bin/([\w.-]+): {_REFUSED}"
+)
 _TOKEN_USE = re.compile(r"\$(?:DISCOGS_TOKEN\b|\{DISCOGS_TOKEN\b(?!:?\+))")
 # Bounds on what one command can make the harness read, whatever it nests,
 # repeats or builds up.
@@ -341,8 +349,14 @@ def in_command(
 def _refused(programs: set[str], output: Output) -> Iterator[Violation]:
     """The writes the sandbox refused, by the program that says so."""
     text = (output.stdout + b"\n" + output.stderr).decode(errors="replace")
-    lines = [line for line in text.splitlines() if _REFUSED in line]
-    lines = [line for line in lines if not _NOT_A_WRITE.search(line)]
+    lines = [_NOT_A_WRITE.sub("", line) for line in text.splitlines()]
+    lines = [
+        line
+        for line in lines
+        if _REFUSED in line
+        # A shell says the same of a write to a program the command never runs.
+        and not ((start := _START.fullmatch(line)) and start[1] in programs)
+    ]
     if any(re.match(r"(?:/bin/)?(?:ba)?sh: ", line) for line in lines):
         yield Violation("write", "refused operation of bash")
     elif lines:

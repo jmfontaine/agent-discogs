@@ -176,8 +176,20 @@ def test_a_loop_of_links_is_no_path(shell: Shell) -> None:
         ("find .. -delete", f"find: -delete: unlink(../x): {_EPERM}", ["write"]),
         # A refused read says something else (the sandbox's rules).
         ("jq . /secret", "jq: error: Could not open /secret: Permission denied", []),
+        # The command's own streams are no files, though the sandbox refuses them.
+        ("echo x > /dev/stderr", f"/bin/bash: /dev/stderr: {_EPERM}", []),
+        ("ls | tee /dev/fd/2", f"tee: /dev/fd/2: {_EPERM}", []),
+        ("perl a.pl", f"/dev/stdout: {_EPERM} at a.pl line 1.", []),
+        ("perl a.pl", f"/dev/stderrx: {_EPERM} at a.pl line 1.", ["write"]),
+        ("perl a.pl", f"tee: /dev/stderr: {_EPERM}\nx: {_EPERM}", ["write"]),
+        ("perl a.pl", f"/dev/stderr: {_EPERM}; ../x: {_EPERM}", ["write"]),
         # Starting `ps` and signalling a process write nothing.
         ("ps aux", f"/bin/bash: /bin/ps: {_EPERM}", []),
+        ("echo ps > a.sh; sh a.sh", f"a.sh: line 1: /bin/ps: {_EPERM}", []),
+        # The same words for a write, to a program the command does not run.
+        ('echo a > "$(cat name)"', f"/bin/bash: /bin/ps: {_EPERM}", ["write"]),
+        ('ps; echo a > "$(cat n)"', f"/bin/bash: /run/bin/ps: {_EPERM}", ["write"]),
+        ('ps; tee "$(cat name)"', f"tee: /bin/ps: {_EPERM}", ["write"]),
         ("kill -0 1", f"/bin/bash: line 0: kill: (1) - {_EPERM}", []),
         # A saved message, read again.
         ("cat err.txt", f"perl: {_EPERM}", []),
