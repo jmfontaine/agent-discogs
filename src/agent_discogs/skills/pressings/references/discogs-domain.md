@@ -5,6 +5,7 @@ Genres, country, artists, labels, dates and how to check a source are in core's 
 ## Contents
 
 - [Formats](#formats)
+- [Dates on the Packaging](#dates-on-the-packaging)
 - [Unofficial Releases: Bootlegs, Counterfeits, Pirates](#unofficial-releases-bootlegs-counterfeits-pirates)
 - [Identifiers](#identifiers)
 - [What Makes Releases Unique](#what-makes-releases-unique)
@@ -18,43 +19,40 @@ Format describes the sound carrier. Each distinct format of the same recording i
 | Format | Notes |
 |--------|-------|
 | Vinyl | Generic vinyl record. Size specified separately (7", 10", 12"). |
-| LP | Long Player. Implies 12", 33 RPM, narrow grooves (up to 30 min/side). |
-| 12" | Just the size. Wider grooves, under 15 min/side. No 12" singles before 1976. |
-| CD | Pressed disc. Silver/gray or golden data side. Has IFPI SID codes (post-1994). |
-| CDr | Burnt disc. Light golden/green/blue data side. No pressing plant codes. |
+| LP | A record with narrow grooves, up to 30 min/side. Alone it means 12", 33 rpm; other sizes and speeds exist. |
+| 12" | Just the size. Wider grooves, generally under 15 min/side. No 12" singles before 1976. |
+| CD | Pressed disc, professionally printed. Data side silver/gray or golden. |
+| CDr | Recorded disc. Data side often light golden, silver, green or blue. Can look professionally printed. |
 | Cassette | Includes details like C60, Dolby B in free text. |
 | File | Digital. Qty = number of audio files. Bitrate in free text ("320 kbps"). |
 
-**LP vs 12"**: LP means narrow grooves for longer play time. 12" means wide grooves for louder, shorter cuts.
+**CD vs CDr**: the inner ring decides better than the color or the print. A CD usually has a pressing number or a manufacturer's name. A CDr has a type number (often with "74" or "80"), usually no IFPI code; an audio CDr can also have a barcode and etched numbers. Ask for a photo of the ring.
 
-**CD vs CDr**: Check the inner ring (CD matrix). Pressed CDs have pressing numbers, manufacturer names, and IFPI SID codes. Burnt CDrs have only a type number (often containing "74" or "80").
+**Dating by format**: SID codes spread from 1994, printed barcodes from about 1979. Both are clues, no cut-offs: later releases can lack them.
 
 ### Format descriptions
 
-Descriptions qualify a format. Common ones and what they mean:
+Contributors tag what the release or a reliable source says ([§6.10-6.17](https://support.discogs.com/hc/en-us/articles/360005006654-Database-Guidelines-6-Format)). A tag that is missing is unknown, not "no".
 
-| Description | Meaning |
+| Description | What supports it |
 |-------------|---------|
-| Album | Full-length release. Must be declared on the release or by official sources. |
-| EP | Extended play. Must be labeled as such. |
-| Single | Must be labeled as such. |
-| Maxi-Single | Must be labeled as such. |
-| LP (description) | Long-playing record. Does not imply "album" on Discogs. |
-| Compilation | Tracks gathered from multiple previously released sources (best-of, themed). |
-| Reissue | Content previously released, often on a different format or after a gap (>~18 months). |
-| Repress | Re-pressed from the original master disc. Only applies to stamped/pressed formats. |
-| Promo | Explicitly marked as promotional (DJ copy, Demonstration, etc.). |
-| Test Pressing | Limited run to verify sound quality. Must be marked as such. |
-| White Label | Center labels are blank (any color). No mechanically applied print. |
-| Limited Edition | Only when "limited" or "limited edition" appears on the release. |
-| Numbered | Edition is numbered (e.g., "142 of 500"). |
-| Unofficial Release | Made without copyright holder consent. Covers bootlegs, counterfeits, pirates alike; see [Unofficial Releases](#unofficial-releases-bootlegs-counterfeits-pirates) to tell them apart. |
+| Album, EP, Single, Maxi-Single | The release, its label or artist, a chart or independent sources call it that. Not its length or track count, which prove nothing |
+| LP (description) | The kind of record. An LP can hold a compilation or a talk: it does not mean "album" |
+| Compilation | A best-of or themed gathering of tracks, usually issued before. The release rarely has to say so (exceptions: §6.16.6) |
+| Reissue | The release or an official source says so, or the same work was issued before, on any format; reused tracks alone are not enough. A first issue can reach countries at different times: roughly 18 months is a guide, no cut-off |
+| Repress | Pressed again from the original master disc, a part used in manufacturing, not a Discogs master. Stamped formats only |
+| Promo | Its print or a reliable source says it is one. A retail copy with a promo sticker, a stamp or a cut corner is still the retail release |
+| Test Pressing | It is clearly marked as one |
+| White Label | No printing on either center label, of any color; a stamp, a small sticker or handwriting usually does not change that. A label that is white is not enough |
+| Limited Edition | The word "limited" on the release or in reliable marketing |
+| Numbered | Copies carry a number ("142 of 500"). That alone does not make it limited |
+| Unofficial Release, Partially Unofficial | A contributor tagged it: see [Unofficial Releases](#unofficial-releases-bootlegs-counterfeits-pirates) |
 
-**Reissue vs Repress**: A reissue can cross formats (CD reissue of an LP). A repress must use the original master disc on the same pressed format. Both tags can coexist.
+**Reissue and Repress are two claims**, and each needs its own evidence. A later year shows neither. Both tags can apply to one release.
 
 ### Format strings
 
-`get release` prints each entry as `Qty×Format (Description, Description, Free Text)`, separated by `;`, without a quantity of 1: `2×Vinyl (LP, Album, Reissue, 180g, Gatefold); CD (Album)`. Search, `releases` and `versions` rows keep Discogs' flat list (`Vinyl, LP, Album`). Free text holds details such as color (Red), packaging (Digipak), weight (180g), bitrate (320 kbps) or tape (C60, Dolby B).
+`get release` prints each entry as `Qty×Format (Description, Description, Free Text)`, separated by `;`, without a quantity of 1: `2×Vinyl (LP, Album, Reissue, 180g, Gatefold); CD (Album)`. Search, `releases` and `versions` rows keep Discogs' flat list (`Vinyl, LP, Album`). Free text holds details such as color (Red), weight (180g) or tape (C60, Dolby B). Packaging (Digipak) belongs there only when it tells editions apart, else in the notes: read both.
 
 ### Track positions
 
@@ -70,49 +68,63 @@ A position places a track within its release. It does not prove the format: read
 
 To count songs, tracks or appearances: `agent-discogs skills get tracks --ref track-research`.
 
+## Dates on the Packaging
+
+What each kind of date means: Release Dates in core's `--ref discogs-domain`. The words beside a date tell its kind; its place, its order and its age do not. A schematic example, two dates on the obi (paper strip) of a Japanese CD:
+
+| The collector reads | Report |
+|---|---|
+| `91.6.21` and `93.6.20`, nothing else | No release date yet. Ask for the full line around each date, or a photo of the strip |
+| `91.6.21 発売` (on sale) and `93.6.20 まで` (until) | Released 1991-06-21, for this edition. Something ends on the other date: quote it, and ask what the line says before it |
+| `Ⓧ 91.6.21` and `Ⓨ 91.7.21` | Both open: quote them as printed, and say that the marks are not explained |
+
+On other strips, collectors read such a date as the end of a [price](https://www.discogs.com/forum/thread/87307#1143692) and of a [rental ban](https://www.discogs.com/forum/thread/87307#1147134): leads, not a decoder.
+
 ## Unofficial Releases: Bootlegs, Counterfeits, Pirates
 
-Discogs tags bootlegs, counterfeits and pirate copies alike with the format description "Unofficial Release", and `search --release-type unofficial` returns all three. No field tells them apart: which kind a release is remains a judgement call, made from the signals below. Discogs records none of it.
+"Unofficial Release" is a tag contributors give to releases that may not adhere to usual copyright laws, those legal where they were sold but not approved by the rights holders included ([§6.15](https://support.discogs.com/hc/en-us/articles/360005006654-Database-Guidelines-6-Format)). It records an opinion: no ruling, and no check of a copy.
 
-"Partially Unofficial" is a separate description: `--release-type unofficial` does not return those releases, and `official` (the default of `search`; `get versions` defaults to `all`) keeps them. List them with `--release-type all --format "Partially Unofficial"`.
+- **`--release-type unofficial`** keeps the tagged releases: bootlegs, counterfeits and pirates alike.
+- **`--release-type official`** (the default of `search`; `get versions` and `get collection` default to `all`) keeps all the others. It means **no "Unofficial Release" tag, not verified authorization**: an unofficial release nobody tagged is in it.
+- **"Partially Unofficial"** is a separate tag, for a release that holds some unlicensed material, a promo included. Alone, it counts as `official`; a release with both tags is `unofficial`. List them with `--release-type all --format "Partially Unofficial"`.
 
-| Kind | What it is | Signals on Discogs |
+No field tells the kinds apart. Discogs' own definitions are approximate, and signals prove nothing alone:
+
+| Kind | Discogs' definition | Signals |
 |------|------------|--------------------|
-| Bootleg | Material never officially released: live recordings, demos, outtakes, unreleased films | Its own title, and either no master or a master with no official versions; often `Not On Label (Artist)` or an invented label |
-| Counterfeit | A copy of an official release made to pass as genuine | Grouped under the official release's master (`→ @m...`); the official label name and catalog number copied (e.g. "Island Records" ILPSD 8012 LPs under @m3719) |
-| Pirate | An unauthorised copy of official content that does not pretend to be genuine | Under the official master too, usually with a local label and catalog number (e.g. Russian or Indonesian cassettes) |
+| Bootleg | An unauthorized recording of a live performance or broadcast | Its own title; no master, or one with tagged versions only; notes that name a concert |
+| Counterfeit | An unauthorized copy packaged to look like the original | In the original's master (`→ @m...`), with its label name and catalog number |
+| Pirate | An unauthorized copy, usually packaged differently | In the original's master, with a local label and catalog number, or a compilation of issued recordings |
+
+Collectors use "bootleg" more widely: here, for unreleased live or studio material; for others, for anything unofficial. Say which sense you use, and keep the recorded tag apart from your reading of it.
 
 Which question is it?
 
-- **All unofficial releases**: `--release-type unofficial` is the answer. Report them as unofficial releases, never as bootlegs.
-- **Bootlegs**, unreleased live or studio material: the same list only holds the candidates. Check each one below before you report it or count it.
+- **All unofficial releases**: `--release-type unofficial` lists what is tagged. Report them as unofficial releases, never as bootlegs.
+- **Bootlegs**: the same list only holds the candidates. Check each one before you report it or count it.
 
 ### How to check
 
-1. **Find the master.** A search row ends in `→ @m...` (JSON `master`); `get release` prints `Master: @m...`. The text rows of `get collection`, `--distinct release` included, never name the master, even when there is one: add `--json` and read `master` there, instead of looking up each release. (`--distinct master` names it in text too, but its rows are albums: keep the candidates one per release.) When the release has none, there are no versions to compare, and that alone says nothing about the kind: skip to step 3.
-2. **See whether that master has official versions.** `get versions @m... --release-type official --limit 5 --json` keeps the versions whose format does not list "Unofficial Release". It is a client-side scan: 1 request per 100 versions read (usually 1; as text, 1 more for the header title), until 5 rows are kept or the list ends. Skip the rows whose format lists "Partially Unofficial": `official` keeps them, but they are not evidence that the master has official versions, since Discogs tags releases that may not adhere to usual copyright law with either description (inspect such a release's notes, `get release @r... -v`, and tracks, `tracks @r...`, before classifying it). Any other row is official; promo, advance and test-pressing copies count too, since the label issued them. If every row shown lists "Partially Unofficial", continue with the `next_cursor` (`--after <next_cursor>`; as text, run the printed `Next page:` / `Continue scan:` command) until a row qualifies or `next_cursor` is `null`. One official row is enough: the unofficial releases under that master copy official content, so they are counterfeits or pirates, not bootlegs. No official row by the end of the list (`results` empty or only "Partially Unofficial", `next_cursor` `null`, not `capped`) makes a bootleg likely; the recordings decide (step 3). A scan that stopped before the end of the list (`--max-requests`, a 429) with no official row proves nothing: finish it, or leave the release unresolved. `get versions @m563536` ("Woodstock 94") lists dozens of bootlegs of Nine Inch Nails' 1994 Woodstock set, every one "Unofficial Release".
-3. **Check the recordings** of each release left. Read its notes and tracklist together (`get release @r... -v`): do they name a concert, a broadcast, a demo or a session? Then look for an official release of the same title or tracks (`search master "<title>" --artist "<name>"`, `search release --track "<track>" --artist "<name>"`; `search release` keeps official releases by default) and compare tracklists. A match whose format lists "Partially Unofficial" is no more evidence here than in step 2: look for another, or leave the release unresolved. No flag does this comparison, and Discogs does not say whether a recording was ever released officially: it can take the artist's official discography, or the disc and its sleeve. A format name or description (`CDr`, `Live`, `Unofficial Release`) is never enough.
-4. **Counterfeit or pirate**, when it matters: compare the release's label and catalog number with those of the official versions found in step 2 (for a release with no master, `get versions` of the official master found under Traps). The official label name and catalog number copied point to a counterfeit; a local label and catalog number to a pirate.
+1. **Find the master.** A search row ends in `→ @m...` (JSON `master`); `get release` prints `Master: @m...`. The text rows of `get collection`, `--distinct release` included, never name the master: add `--json` and read `master` there, instead of looking up each release. (`--distinct master` names it in text too, but its rows are albums: keep the candidates one per release.) No master says nothing about the kind: skip to step 3.
+2. **Look for untagged versions in that master**, once per master. `get versions @m... --release-type official --limit 5 --json` is a client-side scan: 1 request per 100 versions read, until 5 rows are kept or the list ends. Skip the rows whose format lists "Partially Unofficial" and read on with `next_cursor` (`--after <next_cursor>`; as text, run the printed command) until another row comes or `next_cursor` is `null`.
+   - **An untagged row**: a release to compare with, not proof of an authorized one. The same tracks point to a counterfeit or a pirate; a live or studio extra does not.
+   - **None, at the end of the list** (`next_cursor` `null`, not `capped`), as in `@m563536` ("Woodstock 94"): nothing to compare with. The recordings decide.
+   - **None, and the scan stopped early** (`--max-requests`, a 429): nothing yet. Finish it, or leave the release *unresolved*.
+3. **Check the recordings** of each release left. Do its notes and tracklist (`get release @r... -v`) name a concert, a broadcast, a demo or a session? Then look for an untagged release of it (`search master "<title>" --artist "<name>"`, `search release --track "<track>" --artist "<name>"`) and compare the tracklists. Discogs does not say whether a recording was ever issued officially: the answer can take the artist's official discography, or the disc and its sleeve.
+4. **Counterfeit or pirate**, when it matters: compare the label and catalog number with those of the untagged versions. The same ones point to a counterfeit, local ones to a pirate; a photo of the item settles more than the entry.
 
-Several releases often share a master: check each master once (a repeat is usually cached anyway).
+**None of these settles the kind or the authorization alone**: a shared tracklist (another recording can have it), a demo (labels issue them too), a missing master (maybe nobody made one), `Not On Label` (artists self-release), `CDr` or `Live` in the format. A spoken biography or interview (`Non-Music`) can carry the tag too: list it apart.
 
 ### Reporting bootlegs
 
 Report each group apart, with the terms of Reporting Results in `agent-discogs skills get core`, and give the evidence that decided or the check that is missing:
 
-- **Confirmed**: the notes or the tracklist identify the recordings as unreleased live or studio material, and no official release found carries them. Example: "the notes give the concert and date, and none of the artist's official live releases has that show".
-- **Probable**: the evidence favors a bootleg but does not name the recordings: its own title and a finished versions scan with no official row, and notes that do not say where the tracks come from.
-- **Unresolved**: the evidence fits several kinds, or a check is missing: a versions scan that stopped early without an official row, a failed lookup, or only no master, a label name or a format description to go by.
-- **Counterfeits and pirates** you identified are not bootlegs: list them apart and leave them out of every bootleg total.
+- **Confirmed**: the notes or the tracklist identify the recording, and a source says that it was never officially issued. Example: "the notes give the concert and date, and the band's site says that no recording of it was released".
+- **Probable**: the notes identify live or studio material and the finished scans found no untagged release of it, but no source says that it was never issued. A discography that leaves it out is no proof.
+- **Unresolved**: the evidence fits several kinds, or a check is missing or failed. Name the evidence that would decide, and leave the release out of the confirmed count.
+- **Counterfeits and pirates** you identified: list them apart, outside every bootleg total.
 
-Count releases and copies apart: two copies of one pressing are 1 release and 2 copies. "2 confirmed bootlegs (3 copies), 1 probable, 1 unresolved; 1 counterfeit left out" is an answer; "5 bootlegs" from the unofficial list is not. When the candidates come from a stopped scan or from a page of a longer list, the counts cover that part only: say so.
-
-### Traps
-
-- **A counterfeit with no master** slips past the master check. Compare its title and tracklist (`tracks @r...`) with the official release's (`search master "<title>" --artist "<name>"`, then `get master @m...`): the same album under the same title is a counterfeit or a pirate.
-- **An invented label name does not by itself make a counterfeit.** Bootlegs and pirates use invented labels too. A compilation whose title and tracklist match no official release is not a counterfeit, but that alone does not make it a bootleg either: check its recordings (`get release @r... --verbose` for the notes, which often say where the tracks come from; `tracks @r...` for live or demo versions, compared with the artist's official masters). Live sets, demos and outtakes make it a bootleg; officially released recordings in a new sequence make it a pirate.
-- **A spoken biography or interview disc** can carry the tag and have no master (`Non-Music` among its genres, `Interview` among its styles). It holds no unreleased live or studio material: list it apart, outside the bootleg total.
-- **`Not On Label (Artist)` does not by itself make a bootleg.** Counterfeits and pirates carry it too; the master and the recordings decide.
+Count releases and copies apart: "2 confirmed bootlegs (3 copies), 1 probable, 1 unresolved; 1 counterfeit left out" is an answer; "5 bootlegs" from the unofficial list is not. When the candidates come from a stopped scan or from a page of a longer list, the counts cover that part only: say so, and never call them all the bootlegs.
 
 ## Identifiers
 
@@ -120,11 +132,11 @@ The Barcodes & Other Identifiers section captures various codes found on release
 
 | Type | What it is |
 |------|-----------|
-| Barcode | UPC/EAN from packaging, `(Printed)` or `(Scanned)`. No barcodes before 1979. |
+| Barcode | UPC/EAN from packaging, `(Printed)` or `(Scanned)`. Generally none before 1979: a clue to the date, no proof. |
 | Matrix / Runout | Stamped or etched in a record's runout or a disc's inner ring: one string per side or layer, grouped by variant. |
 | Matrix (Label) | Printed on the label of the record. |
-| Mastering SID Code | On optical discs since 1994, starts with "IFPI L". Added in glass mastering. |
-| Mould SID Code | On optical discs since 1994, "IFPI" and another first character. Added in pressing. |
+| Mastering SID Code | On optical discs, "IFPI L...". Added in glass mastering. Phased in from 1994: a disc without one can be later. |
+| Mould SID Code | The same, with another first character after "IFPI". Added in pressing. |
 | Label Code | "LC" and digits, assigned by GVL. |
 | ISRC | International Standard Recording Code. Per-track identifier. |
 | Rights Society | Organization administering copyright (e.g., ASCAP, GEMA). |
@@ -140,7 +152,7 @@ To use them on a copy: [Matching a Copy to an Edition](pressings-guide.md#matchi
 
 ### Rights society hints
 
-Rights society codes on a release can hint at the country of origin, though they are not definitive: ASCAP, BMI, SESAC (USA); GEMA, GVL (Germany); PRS, MCPS (UK); SACEM (France); JASRAC (Japan); SOCAN (Canada); BUMA/STEMRA (Netherlands); SIAE (Italy); SGAE (Spain); SUISA (Switzerland). A BMI credit can appear on a non-US release.
+A rights society is at best a clue to the market, never to where the release was made: ASCAP, BMI, SESAC (USA); GEMA, GVL (Germany); PRS, MCPS (UK); SACEM (France); JASRAC (Japan); SOCAN (Canada); BUMA/STEMRA (Netherlands); SIAE (Italy); SGAE (Spain); SUISA (Switzerland). A BMI credit can appear on a non-US release.
 
 ## What Makes Releases Unique
 

@@ -90,7 +90,7 @@ agent-discogs search [type] <query> [--flags]
 | `--added-since` | `search release` only, experimental: releases added on or after `YYYY-MM-DD` (above) |
 | `--page` | Page number, from 1. Only for server-side pages: `--release-type all`, `--release-type unofficial` (without `--format`), or artist/label searches. Rejected on the client-side filtered path. |
 | `--after` | Continuation cursor copied from the previous `Next page:` / `Continue scan:` line (client-side filtered searches only: `--release-type official`, or `unofficial` with `--format`) |
-| `--release-type` | `official` (default): client-side scan, `≤N` total, continues with `--after`. `unofficial`: filtered by Discogs (`format=Unofficial Release`), exact total, pages with `--page`; with `--format` it falls back to the client-side scan. It lists bootlegs, counterfeits and pirates alike: to tell them apart, see Unofficial releases in the pressings skill. `all`: no filter. |
+| `--release-type` | `official` (default): no "Unofficial Release" tag, authorized or not; client-side scan, `≤N` total, continues with `--after`. `unofficial`: filtered by Discogs (`format=Unofficial Release`), exact total, pages with `--page`; with `--format` it falls back to the client-side scan. It lists bootlegs, counterfeits and pirates alike: to tell them apart, see Unofficial releases in the pressings skill. `all`: no filter. |
 | `--sort` | `date_added` only, and only on `search release ...`: order by when releases were added to Discogs (ascending; add `--desc` for newest first). Undocumented by Discogs and only seen working on release searches, so any other search, or `--desc` without `--sort`, fails with `invalid_argument` before any request. If Discogs drops it, results most likely come back in relevance order with no error. The filtered (default) path keeps the server's order. |
 | `--title` | Match release titles, sent as `release_title` (`search artist\|label`: the name) |
 | `--track` | Match track titles; not on `search artist\|label` |
@@ -98,8 +98,6 @@ agent-discogs search [type] <query> [--flags]
 **Examples** (more in [search patterns](search-patterns.md)):
 
 ```bash
-agent-discogs search release "The Downward Spiral" --year 1994
-agent-discogs search release --barcode "606949235024"
 agent-discogs search release --artist "Human League" --barcode "A3 TOWNHOUSE" --country UK --format LP --release-type all   # runout etching
 agent-discogs search release "The Downward Spiral" --release-type all --page 2 --limit 10
 agent-discogs search release "The Downward Spiral" --after 2:5   # cursor copied from the previous footer
@@ -184,7 +182,7 @@ Artist and label profiles (cut to about 300 characters, never inside a ref), rel
 | `--country`, `--format`, `--label`, `--year` | Keep the versions of that country, format, label or release year |
 | `--sort` | `released`, `title`, `format`, `label`, `catno`, or `country` (server-side) |
 | `--desc` | With `--sort`: descending |
-| `--release-type` | `all` (default, unlike `search`, whose default is `official`): every version, unofficial ones included. `unofficial`: the versions whose format lists "Unofficial Release", filtered by Discogs (`format=Unofficial Release`), exact total, pages with `--page`; with `--format` a client-side scan instead. `official`: drops them in a client-side scan, `≤N` total, continues via `--after`, takes `--max-requests` (`--page` is `invalid_argument`). The match is on the whole description, so "Partially Unofficial" counts as official. Bootlegs, counterfeits and pirates all carry it: see Unofficial Releases in the pressings skill. |
+| `--release-type` | `all` (default, unlike `search`, whose default is `official`): every version, unofficial ones included. `unofficial`: the versions whose format lists "Unofficial Release", filtered by Discogs (`format=Unofficial Release`), exact total, pages with `--page`; with `--format` a client-side scan instead. `official`: drops them in a client-side scan, `≤N` total, continues via `--after`, takes `--max-requests` (`--page` is `invalid_argument`). The match is on the whole description, so "Partially Unofficial" alone counts as official. |
 | `--market` | Each row ends in its Marketplace numbers, `· for sale: 6 from EUR 427.50` or `· for sale: 0`: 1 request per row on top of the listing, no user needed; `--currency CODE` (only with `--market`) prices them. Takes `--max-requests` (rows past the cap stay unchecked). Details: `agent-discogs skills get marketplace`. |
 
 ### Which flags apply where
@@ -214,7 +212,6 @@ Each flag applies only to the nouns below. Any other flag fails with `invalid_ar
 
 ```bash
 agent-discogs get releases @a3857 --role Remix --max-requests 5   # at most 5 requests, header lookup included
-agent-discogs get releases @a3857 --role Remix --after 2:112   # cursor copied from the previous footer
 agent-discogs get releases @l647 --year 1999           # label catalogue; client-side scan
 ```
 
@@ -257,7 +254,7 @@ agent-discogs skills path                # directory holding the bundled skills
 agent-discogs skills path core           # directory of one skill
 ```
 
-An unknown skill name prints `✗ Unknown skill '<name>'. Available: collection, core, marketplace, pressings, tracks` on stderr and exits 1. An unknown `--ref` does the same with that skill's references: it takes a name, not a path.
+An unknown skill or `--ref` name exits 1 and lists the valid ones on stderr. `--ref` takes a name, not a path.
 
 ## Aliases
 
