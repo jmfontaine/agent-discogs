@@ -65,7 +65,7 @@ A suite prints as an index line with its parts indented under it. From `tracks @
 
 ## Songs, Tracks and Appearances
 
-When these units give different numbers and the request does not say which it means, ask. If you cannot, give each. Always name the unit and the releases counted.
+When these units give different numbers and the request does not say which it means, ask. If you cannot, give each. Always name the unit and the releases counted. Count from `tracks @r... --json`.
 
 A made-up cassette, side A (side B repeats it as `B1a` to `B3`):
 
