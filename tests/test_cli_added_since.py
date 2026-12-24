@@ -12,7 +12,7 @@ import pytest
 from click.testing import CliRunner, Result
 
 from agent_discogs import cli
-from tests.conftest import _FakeAPI
+from tests.conftest import _FakeAPI, json_error
 
 _NEWEST_ADDED = datetime(2026, 10, 1, 12, tzinfo=timezone(timedelta(hours=-7)))
 
@@ -296,12 +296,19 @@ class TestAddedSince:
     def test_broken_date_order_is_reported(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """Its responses are cached, so a rerun fails with no request sent:
+        the error does not say that a retry may help."""
         self._api(monkeypatch, shuffled=True)
-        result, _ = self._run(*_ADDED, "--release-type", "all", "--json")
-        assert result.exit_code == 1
-        error = json.loads(result.stdout)["error"]
-        assert error["code"] == "bad_response"
-        assert "not sorted by date_added" in error["message"]
+        argv = (*_ADDED, "--release-type", "all", "--json")
+        first, sent = self._run(*argv)
+        assert sent
+        again, sent = self._run(*argv)
+        assert sent == []
+        for result in (first, again):
+            error = json_error(result)
+            assert error["code"] == "bad_response"
+            assert "not sorted by date_added" in error["message"]
+            assert "retryable" not in error
 
     def test_new_filters_reach_the_date_sorted_search(
         self, monkeypatch: pytest.MonkeyPatch

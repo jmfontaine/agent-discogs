@@ -20,7 +20,7 @@ Errors under `--json` are described in [Errors](errors.md#errors-under---json).
 
 ## Companies and images
 
-`get release -v --json` adds `companies` and `images`, both from the release's own response and in Discogs' order. An excerpt, with two adjacent entries of this release's 16 under `companies`, and one image:
+`get release -v --json` adds `companies` and `images`, and [`--include`](commands.md#release) either one alone, both from the release's own response and in Discogs' order. An excerpt, with two adjacent entries of this release's 16 under `companies`, and one image:
 
 ```json
 {"ref":"@r847868",...,"companies":[{"role":"Glass Mastered At","ref":"@l27576","name":"Specialty Records Corporation"},{"role":"Pressed By","ref":"@l27576","name":"Specialty Records Corporation"}],"images":[{"type":"primary","uri":"https://i.discogs.com/...","width":600,"height":534}]}
@@ -28,7 +28,7 @@ Errors under `--json` are described in [Errors](errors.md#errors-under---json).
 
 - `companies` has one entry per role, so a company in two roles appears twice. `catno` is present when Discogs has one for that role, and `ref` when the company has an id.
 - `images` is in no text view. `uri` is the full-size image, `type` is `primary` or `secondary`, and `width` and `height` are its size in pixels. A field Discogs did not send is absent: an entry with no `uri` is an image whose URL is not available. The thumbnail (`uri_150`) is in `--full` only. Nothing is downloaded.
-- A release with no companies, or no images, has no such key.
+- A release with no companies, or no images, has no such key, even when `--include` asks for it.
 
 ## Pagination
 
@@ -273,7 +273,7 @@ With `--for-sale` (a filtered scan, so `pagination` carries `filtered`, `capped`
 {"ref":"@r352665","title":"...","master":"@m3719","master_year":1994,...}
 ```
 
-- When the master was not read, `master_year` is absent and `master_year_error` takes its place: `{"code":"cache_miss","message":"Not cached: GET /masters/3719"}` under `--cached`, or `"code":"not_found"` for a deleted master, with `hint` when there is one. The release document is complete either way.
+- When the master was not read, `master_year` is absent and `master_year_error` takes its place: `{"code":"cache_miss","message":"Not cached: GET /masters/3719",...}` under `--cached`, or `"code":"not_found"` for a deleted master, the [error object](errors.md#errors-under---json) of every other failure. The release document is complete either way.
 - A release with no master, or a master year Discogs does not know, has neither key.
 - `--json --full` adds a top-level `master_year` (or `master_year_error`) beside the release record's own keys, as `get price --full` adds `marketplace_stats`.
 - Without `--master-year`, neither key appears in any shape.
@@ -283,6 +283,7 @@ With `--for-sale` (a filtered scan, so `pagination` carries `filtered`, `capped`
 ```bash
 agent-discogs get release @r352665 --json            # projection
 agent-discogs get release @r352665 --json -v         # plus notes, credits, identifiers, companies, and image URLs
+agent-discogs get release @r352665 --json --include notes --include companies   # plus those two only
 agent-discogs get release @r352665 --json --full     # the complete record, when you need a field the projection drops
 agent-discogs get credits @r352665 --json --full     # complete release credits, plus track_credits: [{position, title, extra_artists}]
 ```
@@ -328,12 +329,27 @@ The exit status is the one `--json` gives: 1 when a ref failed (an `error` recor
 agent-discogs get stats @r847868 @r352665 @r847868 --jsonl --resume run.jsonl --max-requests 4
 ```
 
-Run the same command again until it says `nothing left to run` on stderr: every input then has its final record, and that command sends and prints nothing else. Anything else means that something ran or stopped it: records, the `{"error":{...}}` envelope of an error of the whole command, or exit 130 after an interruption.
+Run the same command again until it says `nothing left to run` on stderr: every input then has its final record, and that command sends and prints nothing else. Until then, what ended a command says what to do next:
 
-- **What runs.** With no `FILE`, or an empty one, everything. Otherwise only the inputs `FILE` has no `result` or `error` for, in order and at their original positions; a ref given twice is two inputs. A finished input is never looked up again, whatever the cache holds. An `incomplete` one starts over, a listing from where the command starts it (`--page`, `--after`), not from its partial result: what is still cached is free, but with `--fresh`, or once the cache has expired, a cap below what that input needs stops it at the same place every time, so raise the cap. A `get versions --market` row missing from the cache under `--cached` likewise stays `incomplete` until another command has cached it, a `rate_limited` one until the wait is over, and a `listing_changed` stop until the cached pages expire or `agent-discogs cache clear` removes them (adding `--fresh`, as its hint says, makes another run).
+| What ended it | What to do |
+|---|---|
+| Exit 2 with nothing on stdout, or an `{"error":{...}}` envelope with no `kind` | An error of the whole command, not of an input. Fix it before going on: the option, the credentials, or a `FILE` it cannot use (wait when another command has it open). The records printed before the envelope stay valid. |
+| An `error` record | That input failed, which finishes it, and the later ones still ran. The same command does not repeat it: see [Retrying failures](#retrying-failures). |
+| `interrupted`, exit 130 | An interruption. Run the same command again, as after a kill, which prints nothing. |
+| `max_requests` | The cap. Run the same command again: what it read is cached, so the next one reads further at the same cap, even when it stops at the same input. Under `--fresh`, or once the cache has expired, it starts that input from nothing: when a command finishes no input, raise the cap. |
+| `rate_limited` | Run the same command again once `retry_after`, or 60 seconds without one, is over. |
+| `cache_miss` | A `get versions --market` row missing from the cache under `--cached`. Have another command cache it first. |
+| `listing_changed` | Run `agent-discogs cache clear`, or wait until the cached pages expire (adding `--fresh`, as its hint says, makes another run). |
+
+Never judge progress by the number of lines printed: the last one can be an unfinished input. When the change an input needs is not possible, such as a higher cap under `--fresh`, stop there and report the inputs with no `result` or `error` as unfinished: the same command would stop at the same place.
+
+- **What runs.** With no `FILE`, or an empty one, everything. Otherwise only the inputs `FILE` has no `result` or `error` for, in order and at their original positions; a ref given twice is two inputs. A finished input is never looked up again, whatever the cache holds. An `incomplete` one starts over, a listing from where the command starts it (`--page`, `--after`), not from its partial result: what is still cached is free.
 - **What is printed.** On stdout, only the records of this command. On stderr, when `FILE` holds finished inputs, `resume: 3 of 5 inputs done, 1 of them failed; continuing at input 4, @r352665`. The exit status is that of the whole run: 1 when an input failed, in an earlier command too.
-- **What must stay the same.** The noun, every input and its order, and each option that changes a result: the noun's own flags, `--full`, `--cached` and `--fresh`. A `FILE` of another command is refused before any request, naming the difference ([Errors under --json](errors.md#errors-under---json)). `--max-requests`, `--wait`, `--progress`, `--debug`, `--budget-json` and `--color` may change from one command to the next. The account is not recorded: with `get owned`, `--owned` or `--wanted`, keep the same one.
-- **What `FILE` holds.** JSON Lines: first the run, `{"kind":"run","version":1,"noun":"stats","refs":[...],"options":{...}}`, then each record as printed, but for the `interrupted` ones. It holds no credential, but it does hold the results, your own copies and notes included. Each record goes to `FILE` before stdout. Use one command at a time per `FILE`, and never redirect stdout to it.
+- **What must stay the same.** The noun, every input and its order, and each option that changes a result: the noun's own flags, `--full`, `--cached` and `--fresh`. A `FILE` of another command is refused before any request, naming the difference ([Errors under --json](errors.md#errors-under---json)). `--max-requests`, `--wait`, `--progress`, `--debug`, `--budget-json` and `--color` may change from one command to the next. The account is not recorded, so nothing checks it: keep the same one for the whole run, its retry copy included.
+- **What `FILE` holds.** JSON Lines: first the run, `{"kind":"run","version":1,"noun":"stats","refs":[...],"options":{...}}`, then each record as printed, but for the `interrupted` ones. It holds no credential, but it does hold the results, your own copies and notes included. Each record goes to `FILE` before stdout; never redirect stdout to it.
+- **Who can read it.** `--resume` makes a new `FILE` with mode `0600`: nobody but its owner can read or write it, even under a umask that lets others. It never changes the permissions of an existing one: `chmod 600 run.jsonl` makes one from another version private. Windows has no such modes, so there a new file gets the permissions of its folder.
+- **One command at a time.** A command holds `FILE` from before it reads it until it has closed it. Another one on the same `FILE` fails at once with `invalid_argument`, before any request and with `FILE` unchanged ([A --resume file that cannot be used](errors.md#a---resume-file-that-cannot-be-used)). The lock goes with the process, so a kill leaves nothing to unlock. It stops other `--resume` commands, not an editor or a script. A file system that has no locks is refused, which can leave a new `FILE` behind, empty: delete it. One shared between machines may not see a command on another machine: keep `FILE` on a local disk.
+- **A regular file.** A symbolic link, a directory, a named pipe or a device is refused.
 
 The results of the whole run are in `FILE`, at most one final record per position. Leave out the `incomplete` ones, which are never a final answer, and the first line:
 
@@ -341,14 +357,38 @@ The results of the whole run are in `FILE`, at most one final record per positio
 jq -c -s 'map(select(.kind == "result" or .kind == "error")) | sort_by(.position)[]' run.jsonl
 ```
 
-**Retrying failures.** An `error` ends its input, so a rerun does not repeat it. A retry can help after `rate_limited` (once the wait is over), `bad_response`, an `api_error` whose `status` is 5xx, and a `connection_error` whose hint says to retry. After `invalid_argument` the input itself must change. After `not_found`, check the ref, whether the credentials can see it (a private list), and what else the command looks up (`--market` reads each row's release). A corrected list is another run, with its own `FILE`. To retry, leave the records of those failures out of a copy, and resume the copy with the same command:
+### Retrying failures
 
-```bash
-jq -c 'select(.error.code != "rate_limited")' run.jsonl > retry.jsonl
-agent-discogs --wait get stats @r847868 @r352665 @r847868 --jsonl --resume retry.jsonl
-```
+An `error` ends its input, so a rerun does not repeat it. Retry it at most once, in a copy, so that `run.jsonl` keeps what happened:
 
-**A damaged file.** A kill or a full disk can cut the last line short. The next command drops that part and runs its input again, and says so on stderr. Any other line that is not a record of this run, one with a key given twice in an object or a bare `NaN`, `Infinity` or `-Infinity` included, is refused by number, before any request and with `FILE` unchanged: delete the line to run its input again. A `FILE` whose first line is damaged, or that is no run at all, cannot be continued: delete it, or pass another one.
+1. Finish the run first: repeat its command until `nothing left to run`.
+2. Copy it without the failures a retry can fix, with [jq](https://jqlang.org/) 1.6 or later in a POSIX shell. `mktemp` always creates a new file, which only its owner can read where the system has file modes, and the last part prints its name, for a shell that no longer has `$copy`:
+
+   ```bash
+   copy=$(mktemp retry.XXXXXX) && jq -rR 'select((fromjson? // {}).error // {} | if has("retryable") then .retryable else (.status | tostring | startswith("5")) or (.code | IN("rate_limited", "bad_response", "connection_error")) and (.hint | test("will not help|No credentials") | not) end | not)' run.jsonl > "$copy" && echo "$copy"
+   ```
+
+3. Wait for the longest `retry_after` of those failures, or 60 seconds when a `rate_limited` one has none. Then resume the copy with the same command, account and options, until `nothing left to run`:
+
+   ```bash
+   agent-discogs --wait get stats @r847868 @r352665 @r847868 --jsonl --resume "$copy"
+   ```
+
+The command leaves out the failures whose [`error.retryable`](errors.md#whether-a-retry-can-help) is `true`. A record written by a version before 0.8.0 has no `retryable`, nor does an error it is unknown for: the command then leaves out a `rate_limited`, `bad_response` or `connection_error`, unless the hint says that retrying will not help or that no credentials are set, and any error with a 5xx `status`.
+
+Every other line is copied as it is, so only the positions of those failures run again: a success, another position of the same ref and any other failure stay done. When nothing was left out, the command says `nothing left to run` at once. Do not copy the copy to try again: an input that fails twice needs something else than a retry.
+
+The copy keeps the failures a retry does not help, and those nothing says it would:
+
+- `invalid_argument`: the input itself must change;
+- `not_found`: check the ref, whether the credentials can see it (a private list), and what else the command looks up (`--market` reads each row's release);
+- any other: do what its hint says first.
+
+Once the cause is fixed, such as a corrected ref or new credentials, run those refs as another run, with its own `FILE`.
+
+### A damaged file
+
+A kill or a full disk can cut the last line short. The next command drops that part and runs its input again, and says so on stderr. Any other line that is not a record of this run, one with a key given twice in an object or a bare `NaN`, `Infinity` or `-Infinity` included, is refused by number, before any request and with `FILE` unchanged: delete the line to run its input again. A `FILE` whose first line is damaged, or that is no run at all, cannot be continued: delete it, or pass another one.
 
 ## Non-ASCII and control characters
 

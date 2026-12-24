@@ -11,19 +11,58 @@ runs again.
 `open_run()` checks the whole file against the command before anything is
 sent and changes it only once it is accepted: a run of another command and a
 damaged line are refused, and a last line cut short by a kill or a full disk
-is cut off."""
+is cut off.
+
+The results can be private (the user's notes and copies), so a new file is
+its owner's only, where the system has file modes; an existing one keeps its
+permissions. One command at a time holds the file, from before it is read
+until it is closed, through a lock the system drops with the process."""
 
 from __future__ import annotations
 
 import contextlib
 import json
+import os
+import stat
+import sys
 from collections.abc import Generator, Mapping
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import IO, Any, NamedTuple
 
 from agent_discogs.json_output import dumps
 
+if sys.platform == "win32":
+    import msvcrt
+
+    # Windows bars every other process from a locked region, readers
+    # included: the byte locked lies past anything a run holds.
+    _LOCKED_BYTE = 1 << 40
+
+    def _lock(fd: int) -> None:
+        os.lseek(fd, _LOCKED_BYTE, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+
+else:
+    import fcntl
+
+    def _lock(fd: int) -> None:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 _VERSION = 1
+
+# How the file is opened: made when missing, never through a symbolic link,
+# without waiting for the other end of a named pipe, every write at its end.
+# Windows has no O_NOFOLLOW and no O_NONBLOCK, and is alone with O_BINARY.
+_FLAGS = (
+    os.O_RDWR
+    | os.O_CREAT
+    | os.O_APPEND
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_NONBLOCK", 0)
+    | getattr(os, "O_BINARY", 0)
+)
+_OWNER_ONLY = 0o600
 
 # The keys of each kind of record beside `kind`, `position` and `ref`. An
 # `incomplete` one may also hold the `result` read in part.
@@ -46,11 +85,11 @@ class _Saved(NamedTuple):
 class Run:
     """An accepted run: what is done, and where the next records go."""
 
-    def __init__(self, path: Path, file: Any, saved: _Saved, header: str) -> None:
+    def __init__(self, path: Path, file: IO[bytes], saved: _Saved, header: str) -> None:
         self.done: dict[int, bool] = saved.done
         self.cut_short: bool = saved.cut_short
         self._path: Path = path
-        self._file: Any = file
+        self._file: IO[bytes] = file
         self._header: str = "" if saved.end else header
 
     def begin(self) -> None:
@@ -75,7 +114,8 @@ def open_run(
     """The run of this command in the file at `path`, started when there is
     no file or an empty one. `options` are the ones that change a result, by
     flag. Raises `RunFileError`, the file unchanged, when it holds anything
-    else, and when closing it reports a write that did not last."""
+    else, is no regular file or is open in another command, and when closing
+    it reports a write that did not last."""
     header = {
         "kind": "run",
         "version": _VERSION,
@@ -84,15 +124,16 @@ def open_run(
         "options": dict(options),
     }
     try:
-        if path.exists() and not path.is_file():
-            raise RunFileError(f"--resume cannot use {path}: not a regular file.")
-        saved = _read(path, header) if path.exists() else _Saved({}, 0, False)
-        file = path.open("ab")
-        if saved.cut_short:
-            file.truncate(saved.end)
+        file = _open(path)
     except OSError as e:
         raise _unusable(path, e) from e
     try:
+        try:
+            saved = _read(path, file, header)
+            if saved.cut_short:
+                file.truncate(saved.end)
+        except OSError as e:
+            raise _unusable(path, e) from e
         yield Run(path, file, saved, dumps(header) + "\n")
     except BaseException:
         # A record that did not reach a full disk is still buffered, and
@@ -111,18 +152,62 @@ def _unusable(path: Path, e: OSError) -> RunFileError:
     return RunFileError(f"--resume cannot use {path}: {e.strerror or e}.")
 
 
-def _read(path: Path, header: dict[str, Any]) -> _Saved:
+def _open(path: Path) -> IO[bytes]:
+    """The file at `path`, made when there is none, held by this command
+    alone until it is closed. What the path names is checked before it is
+    opened, as opening a device can have effects, and what was opened after,
+    as the path can name something else by then. Last, the opened file must be
+    the very one the path names, itself and not through a link: where there is
+    no O_NOFOLLOW, a link put there meanwhile was followed, and one is caught
+    even when a file has taken its place since."""
+    with contextlib.suppress(FileNotFoundError):
+        _check_kind(path, path.lstat().st_mode)
+    fd = os.open(path, _FLAGS, _OWNER_ONLY)
+    try:
+        _check_kind(path, os.fstat(fd).st_mode)
+        try:
+            _lock(fd)
+        except (BlockingIOError, PermissionError) as e:
+            raise RunFileError(
+                f"{path} is in use by another --resume command. Wait until that "
+                "one ends, or pass another file."
+            ) from e
+        _check_same(path, fd)
+        return os.fdopen(fd, "a+b")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _check_kind(path: Path, mode: int) -> None:
+    if stat.S_ISLNK(mode):
+        raise RunFileError(
+            f"--resume cannot use {path}: a symbolic link. Pass the file itself."
+        )
+    if not stat.S_ISREG(mode):
+        raise RunFileError(f"--resume cannot use {path}: not a regular file.")
+
+
+def _check_same(path: Path, fd: int) -> None:
+    if not os.path.samestat(os.fstat(fd), path.lstat()):
+        raise RunFileError(
+            f"--resume cannot use {path}: it was replaced as it was opened. "
+            "Run the command again."
+        )
+
+
+def _read(path: Path, file: IO[bytes], header: dict[str, Any]) -> _Saved:
     done: dict[int, bool] = {}
     end = 0
-    with path.open("rb") as file:
-        for number, line in enumerate(file, 1):
-            if number == 1:
-                _check_header(path, _parse(line), header)
-            elif not line.endswith(b"\n"):
-                return _Saved(done, end, cut_short=True)
-            else:
-                _check_record(path, number, _parse(line), header["refs"], done)
-            end += len(line)
+    file.seek(0)
+    for number, line in enumerate(file, 1):
+        if number == 1:
+            _check_header(path, _parse(line), header)
+        elif not line.endswith(b"\n"):
+            return _Saved(done, end, cut_short=True)
+        else:
+            _check_record(path, number, _parse(line), header["refs"], done)
+        end += len(line)
     return _Saved(done, end, cut_short=False)
 
 

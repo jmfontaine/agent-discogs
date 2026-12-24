@@ -233,7 +233,13 @@ class TestRealSdk:
         )
         self._assert_error(
             mode,
-            {"code": "auth_required", "message": message, "hint": hint, "status": 401},
+            {
+                "code": "auth_required",
+                "message": message,
+                "hint": hint,
+                "retryable": False,
+                "status": 401,
+            },
         )
 
     @pytest.mark.parametrize(
@@ -296,6 +302,7 @@ class TestRealSdk:
                 "code": "rate_limited",
                 "message": f"Rate limited: 0/{limit} requests left this minute.",
                 "hint": hint,
+                "retryable": mode != "none",
                 "retry_after": 30,
                 "status": 429,
                 "limit": limit,
@@ -333,6 +340,7 @@ class TestRealSdk:
                 "code": "rate_limited",
                 "message": "Rate limit exceeded.",
                 "hint": hint,
+                "retryable": mode != "none",
                 "retry_after": 30,
                 "status": 429,
             },
@@ -896,6 +904,7 @@ class TestStoredToken:
                 "macOS Keychain.",
                 "hint": "Store a new one with agent-discogs auth login (generate it "
                 f"at discogs.com/settings/developers). {_SEE_STATUS}",
+                "retryable": False,
                 "status": 401,
             }
         }

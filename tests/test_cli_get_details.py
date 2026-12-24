@@ -122,6 +122,7 @@ class TestMultiRef:
                 "code": "not_found",
                 "message": "Release @r1 not found.",
                 "hint": 'Try: agent-discogs search "<title>"',
+                "retryable": False,
                 "status": 404,
             },
         }
