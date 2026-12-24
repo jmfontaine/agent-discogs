@@ -19,6 +19,7 @@ Discogs has no track entity: a track is a line in the tracklist of each release 
 3. **Find candidates**: `search master` for one row per album or single, `search release` for each edition and for releases with no master.
 4. **Read the release**, not only its master: `tracks @r...` for positions, version names and parts, `get credits @r...` for roles. Both read the same response, so the second is free. See [From Master to Tracklist](references/track-research.md#from-master-to-tracklist).
 5. **Report each appearance** with its release ref, position, full title and the credit that decides, and say what you did not read.
+6. **Before you count**, ask which unit is meant when they differ: distinct songs, playable tracks or listed appearances. Medleys, hidden parts and repeated sides make them differ. See [Songs, Tracks and Appearances](references/track-research.md#songs-tracks-and-appearances).
 
 ## Which search matches which artist
 

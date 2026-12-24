@@ -7,6 +7,7 @@ How to read tracklists and credits across releases, and what the answer can clai
 - [The Comparison Set](#the-comparison-set)
 - [From Master to Tracklist](#from-master-to-tracklist)
 - [Reading a Tracklist](#reading-a-tracklist)
+- [Songs, Tracks and Appearances](#songs-tracks-and-appearances)
 - [Reading Track Credits](#reading-track-credits)
 - [Same Name, Another Artist](#same-name-another-artist)
 - [Both Directions of a Remix](#both-directions-of-a-remix)
@@ -56,10 +57,41 @@ A suite prints as an index line with its parts indented under it. From `tracks @
 ```
 
 - **Index line** (`Lizard`): the whole work, often with no position of its own. With `--json` it has `"type": "index"` and its parts are in `sub_tracks`: walk them too, or you miss `Prince Rupert Awakes`.
-- **Heading**: text with no position, duration or parts (`"type": "heading"`), such as `Remixes, B-Sides, Demos And Non Album Tracks`. It describes the tracks below it and is not a track.
-- **Position**: as the release writes it: `A1`, `7`, `2-5` (disc 2, track 5), `Ba` or `3.2` (parts). It means something on that release only: quote it with the ref.
+- **Heading**: text with no position, duration or parts (`"type": "heading"`), such as `Remixes, B-Sides, Demos And Non Album Tracks`. It describes the tracks below it and is not a track. A heading `-` ends the group.
+- **Position**: as the release writes it: `A1`, `7`, `2-5` (disc 2, track 5), `Ba` or `3.2` (parts); `pos` with `--json`. It means something on that release only: quote it with the ref. It does not prove a format: read `Format:` (`get release @r... -c`).
 - **Track artist**: `4. <artist> [@a...] - <title>` on a release by several artists. With none, the artist is the release's, in the header.
-- **Hidden tracks** can be parts of the last track (`3.3`) or follow silent ones. `(silence)` and `(no audio)` are entries with positions of their own, which `get release @r... -c` counts: leave them out when you compare songs.
+- **Hidden tracks** can be parts of the last track (`3.3`) or follow silent ones. `(silence)` and `(no audio)` are entries with positions of their own, which `get release @r... -c` counts: leave them out when you compare songs. Between tracks `3` and `99`, `4-98. (no audio)` is a range of 95 tracks; on a set numbered `4-97`, `4-98` it is one track of disc 4.
+
+## Songs, Tracks and Appearances
+
+"How many tracks" has several right answers when a track holds several songs or a release repeats its music. If the units give different numbers and the request does not say which it means, ask. If you cannot ask, give each number with its unit. Always name the unit and the releases counted.
+
+A made-up cassette, side A. Side B lists the same lines as `B1a` to `B3`:
+
+```
+  Recorded In Concert
+  Medley (8:00)
+    A1a. Song One
+    A1b. Song Two
+  A2.1. Song Three (4:00)
+  A2.2. (silence) (1:00)
+  A2.3. Song Four (3:00)
+  A3. Song Five (5:00)
+```
+
+| Unit | Count | Cassette |
+|---|---|---|
+| Distinct songs | Each piece once. No headings, no silence, no medley title above its songs | 5 |
+| Playable tracks | Each numbered track on each side or disc, silent ones too: the parts `A2.1` to `A2.3` are one | 6 |
+| Listed appearances | Each piece every time it is listed, with its position | 10 |
+
+- **`get release @r... -c` gives none of these**: `Tracks: 12 (42:00)` counts each part and each silence, on both sides.
+- **Titles only suggest which rows are one song.** A cover is the same song by another artist, and two `Untitled` rows can be two songs. Use credits and notes, and say which pairs stay unresolved.
+- **Parts can lack an index line**: `3a`, `3b` in plain rows are still one track. Parts numbered `5`, `6` under an index line are two. When the numbering leaves it open (`Ba`, `Bb`), say so.
+- **A suite** is one work, its parts are movements: say which of the two you count.
+- **Repeated sides or media**: contributors list the music again for each side, and for each format of a CD and LP set. A set with the same 10 titles on both is 1 release, 10 songs and 20 appearances. Equal titles and durations make the repeat probable, not proven; a note such as "same tracks on both sides" confirms it.
+- **Read the notes** for a hidden or unlisted part, or a repeat: `get release @r... -v`, free after `tracks` while it is cached. A medley whose songs nobody listed makes the song count a minimum: say "at least".
+- **Count each edition on its own rows.** One can list a hidden part that another leaves out: the entries differ, the audio may not.
 
 ## Reading Track Credits
 
@@ -108,7 +140,8 @@ A plain title does not promise the original version: some releases leave the ver
 - **Missing** means that nobody entered it. It is not `0:00`, and it neither supports nor rules out a match. `get release @r... -c` prints no total when an untimed track leaves a gap.
 - **Measured per release.** Contributors copy the sleeve or time the copy they own, and keep a printed value that is a few seconds off. `Dead Souls` reads 4:50, 4:52 and 4:53 on three releases, which decides nothing.
 - **A gap of a minute** suggests an edit or another take. Look for a version name, a credit or a note before you say so.
-- **On an index line**, the duration is that of the whole suite, and its parts can be untimed.
+- **On an index line**, the duration is that of the whole work, and its parts can be untimed. Use it or the sum of the parts, never both: the medley above is 8:00, a side 21:00. With no time on the line and one part untimed, the sum is a minimum.
+- **On repeated media**, a total covers every copy: the cassette's 42:00 is the same 21:00 twice. Do not give an untimed LP the durations of the CD in its set.
 
 ## Grouping Appearances
 
