@@ -1,7 +1,8 @@
 """The task scenarios of the bundled skills: every Tasks entry's status, the
 index of task IDs in `core`, and each working recipe run as written against
 a small Discogs world, with the answer it promises and its request count. The
-examples of `get <noun> --help` run there too.
+examples of `get <noun> --help` run there too, and the worked examples of the
+guides are checked against the CLI's output.
 
 An entry's cost formula is asserted on the world's sizes, so a recipe that
 gets cheaper, or a flag it uses that disappears, fails the test named after
@@ -910,6 +911,52 @@ def test_the_label_example_keeps_only_its_year(discogs: World) -> None:
     kept = [i for i in _CATALOGUE if _catalogue(i)["year"] == 1994]
     assert len(kept) == 4
     assert run.refs() == [f"@r{i}" for i in kept]
+
+
+# The worked examples of the guides: the cassette the tracks reference counts.
+
+
+def _side(side: str) -> list[Any]:
+    medley = [_track(f"{side}1a", "Song One"), _track(f"{side}1b", "Song Two")]
+    return [
+        {**_track("", "Recorded In Concert"), "type_": "heading"},
+        {**_track("", "Medley", "8:00"), "type_": "index", "sub_tracks": medley},
+        _track(f"{side}2.1", "Song Three", "4:00"),
+        _track(f"{side}2.2", "(silence)", "1:00"),
+        _track(f"{side}2.3", "Song Four", "3:00"),
+        _track(f"{side}3", "Song Five", "5:00"),
+    ]
+
+
+def test_the_cassette_of_the_tracks_reference_prints_as_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reference = _SKILLS_DIR / "tracks" / "references" / "track-research.md"
+    section = reference.read_text(encoding="utf-8")
+    section = section.split("\n## Songs, Tracks and Appearances\n", 1)[1]
+    section = section.split("\n## ", 1)[0]
+    (side_a,) = re.findall(r"^```\n(.*?)^```$", section, re.MULTILINE | re.DOTALL)
+    (summary,) = re.findall(r"`(Tracks: [^`]+)`", section)
+    cassette = {
+        "id": 1,
+        "title": "Cassette",
+        "formats": [{"name": "Cassette", "qty": "1"}],
+        "notes": "Same tracks on both sides.",
+        "tracklist": [*_side("A"), *_side("B")],
+    }
+    api = _FakeAPI(monkeypatch, lambda _path, _params: cassette)
+    outputs = []
+    for argv in (["tracks", "1"], ["get", "release", "1", "-v"]):
+        result = CliRunner().invoke(cli, argv)
+        assert result.exit_code == 0, result.output
+        outputs.append(result.stdout)
+    tracks, notes = outputs
+    assert side_a + side_a.replace(" A", " B") in tracks
+    assert "Notes: Same tracks on both sides." in notes
+    compact = CliRunner().invoke(cli, ["get", "release", "1", "-c"])
+    assert summary in compact.stdout.splitlines()
+    # The notes and the summary are in the response `tracks` read.
+    assert len(api.sends) == 1
 
 
 # The entries.
