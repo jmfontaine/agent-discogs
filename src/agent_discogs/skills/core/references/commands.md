@@ -1,6 +1,6 @@
 # Command Reference
 
-The commands every task uses: the global flags, `search`, the database nouns of `get`, `auth`, `status`, `cache` and `skills`. The nouns that read the user's own collection and lists are in `references/commands.md` of the collection skill, the Marketplace ones (`price`, `get wantlist`, `get inventory`) in that of the marketplace skill.
+The commands every task uses: the global flags, `search`, the database nouns of `get`, `auth`, `status`, `cache` and `skills`. The other nouns are in `references/commands.md` of the collection and marketplace skills.
 
 ## Global Flags
 
@@ -223,20 +223,26 @@ For a list too long for one minute or one tool call. Plan by [requests](#request
 agent-discogs --wait get stats @r847868 @r352665 @r847868 --jsonl --progress --resume run.jsonl --max-requests 60
 ```
 
-`--max-requests` is what one command may send: about 60 per minute of a tool-call time limit; without a limit, leave it out. `--wait` is optional and paces one command only: at a `⚠` footer, pause before the next command even with it. `--progress` reports each ref on stderr as it ends.
+`--max-requests`: about 60 per minute of a tool-call time limit; without a limit, leave it out. `--wait` is optional and paces one command only: at a `⚠` footer, pause before the next command even with it. `--progress` reports each ref on stderr as it ends. Use one account and one command at a time per file.
 
 1. **Check the shape** before giving any output to an input:
 
    | Output | Meaning |
    |---|---|
    | Exit 2, no stdout, `Error: No such option ...` on stderr | A usage error: nothing ran. Fix the command line. |
-   | One `{"error":{...}}` with no `kind` | The command failed, not its first ref: an option the noun does not take, say. Do what the message says; keep any records before it. |
+   | One `{"error":{...}}` with no `kind` | The command failed, not its first ref: an option the noun does not take, say. Fix it before going on; keep any records before it. |
    | `"kind":"result"` or `"error"` | The final record of input `position`. An `error` did not stop the inputs after it. |
-   | `"kind":"incomplete"` | Input `position` is unfinished. With `max_requests`, no failure: the budget ran out, and no later input was read. |
+   | `"kind":"incomplete"` | Input `position` is unfinished: the cap (`max_requests`: no later input was read), Ctrl-C (`interrupted`, exit 130) or [another stop](json-output.md). |
 
-2. **Repeat the same command** until stderr says `nothing left to run`. Never work out where to go on from the number of lines printed: the last can be an unfinished input, and an interruption can cut one. Stuck on `max_requests`: raise the cap; on another stop: [JSON Output](json-output.md).
+2. **Repeat the same command** until stderr says `nothing left to run`. Never judge progress by the number of lines. After `max_requests`, the same cap reads further, even at the same input, while what was read is cached (6h). Under `--fresh`, or past that, a command that finished no input needs a higher cap; if you cannot raise it, stop and report the rest unfinished.
 3. **Read `run.jsonl`** by `position`, never by `ref`, which can repeat: its `result` and `error` lines are the answer, in any order, its `incomplete` ones are not.
-4. **Failed inputs.** Retry once after `rate_limited` (when the wait is over), `bad_response`, an `api_error` with a 5xx `status`, or a `connection_error` whose hint says to: delete those lines and go back to step 2. Correct an `invalid_argument`; for `not_found`, check the ref and the access. Run a corrected ref on its own.
+4. **Failed inputs.** Leave `run.jsonl` as it is. This makes a new, private copy without the failures a retry may fix, and prints its name:
+
+   ```bash
+   copy=$(mktemp retry.XXXXXX) && jq -rR 'select((fromjson? // {}).error // {} | (.status // 0) >= 500 or (.code | IN("rate_limited", "bad_response", "connection_error")) and (.hint | test("will not help|No credentials") | not) | not)' run.jsonl > "$copy" && echo "$copy"
+   ```
+
+   Wait the longest `retry_after` (~60s if a `rate_limited` has none), then do step 2 with `--resume <copy>`: only those positions run. Once: never copy the copy. For the failures it keeps, a retry is no help: correct the ref or the cause, and run that ref on its own.
 
 Plain `--json` prints only once every ref is done, so an interruption loses it all. Several refs give a list in input order (`{"ref","error"}` for a failure, the stop last); one ref gives its document alone, and its failure looks like the command's.
 

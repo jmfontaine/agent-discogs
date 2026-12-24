@@ -9,6 +9,8 @@ import json
 import os
 import re
 import shlex
+import stat
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -24,14 +26,15 @@ from tests.conftest import REPO_ROOT, _FakeAPI, json_error, text_error
 class World:
     """Release N is `RN`; release 404 does not exist. Artist 1 has 300
     releases, 3 of them by role Main. `stop_at` holds the paths that press
-    Ctrl-C and `failing` those that answer 429, once each;
-    `header` is one the transport refuses to send."""
+    Ctrl-C and `failing` those that fail, each with its answer or its
+    connection error, once each; `header` is one the transport refuses to
+    send."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
         self._monkeypatch = monkeypatch
         self.file = path
         self.stop_at: set[str] = set()
-        self.failing: set[str] = set()
+        self.failing: dict[str, httpx2.Response | httpx2.TransportError] = {}
         self.header: str | None = None
         self.empty_cache()
 
@@ -39,13 +42,19 @@ class World:
         """A client that has cached nothing, as once every entry expired."""
         self.api = _FakeAPI(self._monkeypatch, self._respond)
 
+    def sign_in(self) -> None:
+        """Credentials for the errors to name; the client has its own."""
+        self._monkeypatch.setenv("DISCOGS_TOKEN", "test-token")
+
     def _respond(self, path: str, params: dict[str, str]) -> object:
         if path in self.stop_at:
             self.stop_at.remove(path)
             raise KeyboardInterrupt
-        if path in self.failing:
-            self.failing.remove(path)
-            return httpx2.Response(429, json={"message": "Too many requests."})
+        failure = self.failing.pop(path, None)
+        if isinstance(failure, httpx2.TransportError):
+            raise failure
+        if failure is not None:
+            return failure
         if self.header:
             text = f"Illegal header value {self.header.encode()!r}"
             raise httpx2.LocalProtocolError(text)
@@ -516,17 +525,30 @@ class TestFlag:
         assert not world.file.exists()
 
 
+# The two guides to a saved run: the section that holds the recipe.
+_BUNDLED = (
+    "src/agent_discogs/skills/core/references/commands.md",
+    "\n### Reading many refs\n",
+)
+_PUBLIC = ("docs/json-output.md", "\n## Resuming a run (--resume)\n")
+
+
+def _recipe(guide: tuple[str, str], start: str) -> list[str]:
+    """The lines of a guide's recipe that begin with `start`."""
+    path, heading = guide
+    text = (REPO_ROOT / path).read_text(encoding="utf-8")
+    section = text.split(heading)[1].split("\n## ")[0]
+    return re.findall(rf"^ *({re.escape(start)}.*)$", section, re.MULTILINE)
+
+
 class TestReadingManyRefs:
     """The recipe of `Reading many refs` in core's `references/commands.md`,
     followed as written: no result lost, no input passed over."""
 
     def _args(self, world: World, *refs: str, cap: int = 60) -> list[str]:
         """The recipe's command, its refs, its file and its cap replaced."""
-        guide = "src/agent_discogs/skills/core/references/commands.md"
-        text = (REPO_ROOT / guide).read_text(encoding="utf-8")
-        section = text.split("\n### Reading many refs\n")[1].split("\n## ")[0]
-        (command,) = re.findall(r"^agent-discogs (.*)$", section, re.MULTILINE)
-        args = [arg for arg in shlex.split(command) if not arg.startswith("@")]
+        (command,) = _recipe(_BUNDLED, "agent-discogs ")
+        args = [arg for arg in shlex.split(command)[1:] if not arg.startswith("@")]
         at = args.index("stats") + 1
         args[args.index("run.jsonl")] = str(world.file)
         args[args.index("60")] = str(cap)
@@ -595,22 +617,157 @@ class TestReadingManyRefs:
         finals = [r for shapes in printed for r in shapes if r[0] != "incomplete"]
         assert finals == _shape(whole)  # each input answered once, in order
 
-    def test_a_retry_repeats_only_the_failures_worth_one(self, world: World) -> None:
-        refs = ("@r404", "@r1", "@r2")
-        world.failing = {"/releases/1"}
-        world.follow(self._args(world, *refs))
-        assert [r["kind"] for r in world.final()] == ["error", "error", "result"]
-        kept = [
-            line
-            for line in world.lines
-            if line.get("error", {}).get("code") != "rate_limited"
-        ]
-        world.file.write_text("".join(json.dumps(line) + "\n" for line in kept))
+    def test_a_rejected_command_is_fixed_before_the_run_goes_on(
+        self, world: World
+    ) -> None:
+        """It fails the same way each time, and costs the run nothing."""
+        args = self._args(world, "@r1", "@r2")
+        CliRunner().invoke(cli, [*args, "--max-requests", "2"])
+        saved = world.file.read_bytes()
         world.api.sends.clear()
-        world.follow(self._args(world, *refs))
-        assert world.sent == ["/releases/1", "/marketplace/stats/1"]
-        assert _shape(sorted(world.final(), key=lambda r: r["position"])) == [
-            ("error", 1, "@r404"),
-            ("result", 2, "@r1"),
-            ("result", 3, "@r2"),
+        for _ in range(2):
+            rejected = CliRunner().invoke(cli, [*args, "--limit", "5"])
+            assert json_error(rejected)["code"] == "invalid_argument"
+            assert world.file.read_bytes() == saved
+        assert world.sent == []
+        world.follow(args)
+        assert [r["kind"] for r in world.final()] == ["result", "result"]
+
+    def test_a_cap_too_small_for_one_input(self, world: World) -> None:
+        """`get stats` sends two requests: under a cap of 1, the cache lets
+        the second command finish the input. Under `--fresh` nothing does
+        but a higher cap."""
+        stopped = [("incomplete", 1, "@r1")]
+        first, second = (
+            world.run("get stats @r1", "--max-requests", "1") for _ in range(2)
+        )
+        assert _shape(_records(first)) == stopped
+        assert _shape(_records(second)) == [("result", 1, "@r1")]
+
+        world.file.unlink()
+        for _ in range(3):
+            fresh = world.run("--fresh get stats @r1", "--max-requests", "1")
+            assert _shape(_records(fresh)) == stopped
+        raised = world.run("--fresh get stats @r1", "--max-requests", "2")
+        assert _shape(_records(raised)) == [("result", 1, "@r1")]
+
+
+def _throttled() -> httpx2.Response:
+    return httpx2.Response(
+        429, json={"message": "Too many requests."}, headers={"Retry-After": "0"}
+    )
+
+
+@pytest.mark.parametrize("guide", [_BUNDLED, _PUBLIC], ids=["bundled", "public"])
+class TestRetryCopy:
+    """The retry both guides describe: their shell command, run as written,
+    makes the copy, and their `agent-discogs` command resumes it."""
+
+    _REFS = ("@r1", "@r2", "@r404", "@r2", "@r3", "@r4", "@r5", "@r6", "@r1")
+
+    def _copy(self, world: World, guide: tuple[str, str]) -> Path:
+        """The file the guide's copy command names, run in the directory of
+        the run under a umask that lets everyone read new files."""
+        (command,) = _recipe(guide, "copy=")
+        shell = subprocess.run(  # noqa: S603  # the command is the guide's own
+            ["/bin/sh", "-c", f"umask 022; {command}"],
+            cwd=world.file.parent,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return world.file.with_name(shell.stdout.strip())
+
+    def _args(self, guide: tuple[str, str], file: Path) -> list[str]:
+        """The guide's last command, on this run's refs and `file`."""
+        command = _recipe(guide, "agent-discogs ")[-1]
+        args = [arg for arg in shlex.split(command)[1:] if not arg.startswith("@")]
+        args[args.index("--resume") + 1] = str(file)
+        at = args.index("stats") + 1
+        return [*args[:at], *self._REFS, *args[at:]]
+
+    def _failed_run(self, world: World, guide: tuple[str, str]) -> bytes:
+        """A finished run with four failures worth a retry (positions 2, 6,
+        7 and 8) and two that are not (3 and 5). A 429 is worth one only
+        with credentials."""
+        world.sign_in()
+        world.failing = {
+            "/releases/2": _throttled(),
+            "/releases/3": httpx2.ProxyError("407 Proxy Authentication Required"),
+            "/releases/4": httpx2.ConnectError("Connection refused"),
+            "/releases/5": httpx2.Response(503, text="down"),
+            "/releases/6": httpx2.Response(200, text="<html>"),
+        }
+        world.follow(self._args(guide, world.file))
+        kinds = "result error error result error error error error result"
+        assert [r["kind"] for r in world.final()] == kinds.split()
+        return world.file.read_bytes()
+
+    def test_only_the_eligible_positions_run_again(
+        self, world: World, guide: tuple[str, str]
+    ) -> None:
+        saved = self._failed_run(world, guide)
+        copy = self._copy(world, guide)
+        assert stat.S_IMODE(copy.stat().st_mode) == 0o600
+        copied = copy.read_bytes().splitlines()
+        assert copied == [
+            line
+            for line in saved.splitlines()
+            if json.loads(line).get("position") not in (2, 6, 7, 8)
         ]
+        world.api.sends.clear()
+        first, _ = world.follow(self._args(guide, copy))
+        assert _shape(_records(first)) == [
+            ("result", 2, "@r2"),
+            ("result", 6, "@r4"),
+            ("result", 7, "@r5"),
+            ("result", 8, "@r6"),
+        ]
+        # The other @r2 left its responses in the cache.
+        assert "/releases/2" not in world.sent
+        assert world.file.read_bytes() == saved
+        assert copy.read_bytes().splitlines()[: len(copied)] == copied
+
+    def test_an_input_that_fails_again_is_finished(
+        self, world: World, guide: tuple[str, str]
+    ) -> None:
+        self._failed_run(world, guide)
+        copy = self._copy(world, guide)
+        world.failing = {"/releases/4": _throttled()}
+        first, last = world.follow(self._args(guide, copy))
+        assert ("error", 6, "@r4") in _shape(_records(first))
+        assert last.stdout == ""
+
+    def test_a_copy_overwrites_nothing(
+        self, world: World, guide: tuple[str, str]
+    ) -> None:
+        self._failed_run(world, guide)
+        first = self._copy(world, guide)
+        first.write_text("mine")
+        assert self._copy(world, guide) != first
+        assert first.read_text() == "mine"
+
+    def test_a_429_without_credentials_stays_done(
+        self, world: World, guide: tuple[str, str]
+    ) -> None:
+        world.failing = {"/releases/1": _throttled()}
+        world.run("get stats @r1")
+        copy = self._copy(world, guide)
+        assert copy.read_bytes() == world.file.read_bytes()
+
+    def test_a_line_jq_cannot_parse_is_kept(
+        self, world: World, guide: tuple[str, str]
+    ) -> None:
+        """A lone surrogate, which the CLI writes as its escape: jq rejects
+        it, and the success around it must not be lost."""
+        world.run("get stats @r1")
+        with world.file.open("a") as file:
+            file.write('{"kind":"result","result":{"title":"\\ud800"}}\n')
+        copy = self._copy(world, guide)
+        assert copy.read_bytes() == world.file.read_bytes()
+
+
+def test_both_guides_make_the_same_copy_and_resume_it() -> None:
+    assert _recipe(_BUNDLED, "copy=") == _recipe(_PUBLIC, "copy=")
+    # The bundled guide repeats its one command, naming the copy in words.
+    assert _recipe(_PUBLIC, "agent-discogs ")[-1].endswith(' --resume "$copy"')
