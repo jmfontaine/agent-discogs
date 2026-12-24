@@ -173,14 +173,14 @@ Do not spend requests looking for these; say so and offer the alternative.
 
 ## Reporting Results
 
-State what you searched and what it leaves open: the filters that matter (`search` defaults to `--release-type official`), pages not read, a stopped scan, failed lookups, `owned ?` or `wanted ?` rows. Give the count you read; `≤N` is an upper bound, not a total. A finished search supports a claim about that search, not about every recording ever released.
+Say what you searched and what stays open: the filters that matter (`search` defaults to `--release-type official`), pages not read, a stopped scan, failed lookups, `owned ?` or `wanted ?` rows. Give the count you read; `≤N` is an upper bound. A finished search supports a claim about that search, not every recording ever released.
 
-Name how sure a match is, and why:
+How sure a match is, and why:
 
 - **Confirmed**: the evidence fits this entry and contradicts every other candidate. An entry that lacks the data is not ruled out.
 - **Probable**: the evidence favors this entry, but another could fit. Name it, and what would decide.
-- **Unresolved**: several entries fit alike, or the deciding data or lookup is missing. Say which.
+- **Unresolved**: several entries fit alike, or the deciding data or lookup is missing: say which.
 
-A guide, profile, list or post is a source to check first: `--ref discogs-domain`, Checking a Source.
+Keep apart what an entry records, the collector sees and you infer. A rating proves none of them. Outside or conflicting sources: `--ref discogs-domain`, Checking a Source.
 
-`search release --track "Hurt" --artist "Nine Inch Nails"` shows 5 releases, none marked live, and a `Next page:`. Say "None of the first 5 official matches is marked live; I have not read the other pages, so whether a live version exists is unresolved", not "There is no live version".
+`search release --track "Hurt" --artist "Nine Inch Nails"` shows 5 releases, none marked live, and a `Next page:`. Say "None of the first 5 official matches is marked live, and other pages are unread", not "There is no live version".

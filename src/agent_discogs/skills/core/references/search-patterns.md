@@ -10,12 +10,8 @@ agent-discogs search release "The Downward Spiral" --year 1994 --country US   # 
 ```
 
 ### Finding the newest additions
-```bash
-# Newest-added first
-agent-discogs search release --artist "Nine Inch Nails" --sort date_added --desc
-```
 
-`date_added` is undocumented: see the `--sort` row under [search](commands.md#search), and check the dates before trusting the order.
+`agent-discogs search release --artist "Nine Inch Nails" --sort date_added --desc`: undocumented by Discogs, so check the dates before trusting the order.
 
 ### Releases (or unofficial releases) added since a date
 Every release: task I3 in [tasks.md](tasks.md). Unofficial ones only (Discogs filters them, so no other is looked up):

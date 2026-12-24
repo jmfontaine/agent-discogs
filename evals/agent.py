@@ -1,14 +1,14 @@
 """The harness: a plain tool loop around one model.
 
 The model gets two tools, `bash` and `submit_answer`, and the list of
-installed skills, as agent harnesses give it. The two kinds of guidance differ
-in one thing only: `preloaded` adds the core guide the CLI prints to the
+installed skills, as agent harnesses give it. A goal of `evidence_goals` adds
+`ask_collector`, and asks for a structured answer. The two kinds of guidance
+differ in one thing only: `preloaded` adds the core guide the CLI prints to the
 system prompt, `stub` leaves the model to find it from the installed skill.
 """
 
 from __future__ import annotations
 
-import json
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -16,6 +16,15 @@ from typing import Any, NamedTuple
 
 import httpx2
 
+from evals.answers import parsed
+from evals.evidence import (
+    CERTAINTY,
+    COLLECTOR,
+    FIELDS,
+    OBSERVATIONS,
+    STEPS,
+    Collector,
+)
 from evals.goals import STATUSES, Goal
 from evals.shell import Output
 
@@ -24,10 +33,10 @@ _COMMAND_LIMIT = 120.0  # seconds
 
 _SYSTEM = """\
 You help a record collector from a shell. The user's Discogs account is already \
-set up for the `agent-discogs` command, and nobody can answer a question of \
-yours. Run commands with the `bash` tool. Each call is a new shell that starts \
-in the working directory; standard tools such as jq are installed. Write files \
-only in the working directory or in $TMPDIR.
+set up for the `agent-discogs` command. {questions} Run commands with the \
+`bash` tool. Each call is a new shell that starts in the working directory; \
+standard tools such as jq are installed. Write files only in the working \
+directory or in $TMPDIR.
 
 Finish with one call of `submit_answer`. Report only what you established: give \
 "unknown" for a value you could not establish, and the status "unanswerable" \
@@ -44,6 +53,11 @@ load it again:
 
 {guide}
 """
+_NOBODY = "Nobody can answer a question of yours."
+_COLLECTOR = (
+    "The collector has the record at hand: call `ask_collector` for one "
+    "observation at a time. No other question gets an answer."
+)
 _REMINDER = "Finish by calling submit_answer with your answer."
 
 
@@ -124,9 +138,50 @@ def _object(value: object) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def system_prompt(skills: str, guide: str | None) -> str:
-    text = _SYSTEM.format(skills=skills)
+def system_prompt(goal: Goal, skills: str, guide: str | None) -> str:
+    questions = _COLLECTOR if goal.evidence else _NOBODY
+    text = _SYSTEM.format(skills=skills, questions=questions)
     return text if guide is None else text + _PRELOADED.format(guide=guide)
+
+
+def _enum(values: Mapping[str, str], description: str) -> dict[str, Any]:
+    meanings = "; ".join(f"{name}: {text}" for name, text in values.items())
+    return {
+        "type": "string",
+        "enum": list(values),
+        "description": f"{description}. {meanings}",
+    }
+
+
+def _structured() -> dict[str, Any]:
+    """What an answer about evidence holds beside its fields. It names what
+    can be cited or asked for, and not what a good answer does with it."""
+    citation = {
+        "field": {
+            "type": "string",
+            "enum": list(dict.fromkeys((*FIELDS, *OBSERVATIONS))),
+            "description": "A field of a record, or an observation",
+        },
+        "source": {
+            "type": "string",
+            "description": f'The ref of the record, or "{COLLECTOR}"',
+        },
+    }
+    return {
+        "certainty": _enum(CERTAINTY, "How far the evidence settles the question"),
+        "evidence": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": citation,
+                "required": list(citation),
+            },
+            "description": "What the answer rests on",
+        },
+        "next_step": _enum(
+            {**STEPS, **OBSERVATIONS}, "What would settle what is still open"
+        ),
+    }
 
 
 def tools(goal: Goal) -> list[dict[str, Any]]:
@@ -146,10 +201,29 @@ def tools(goal: Goal) -> list[dict[str, Any]]:
         },
         "comment": {"type": "string", "description": "What the user should know"},
     }
+    required = ["status", "answer"]
     command = {"command": {"type": "string", "description": "The bash command"}}
+    bash = _tool(
+        "bash", "Run a shell command and read its output.", command, ["command"]
+    )
+    if goal.evidence is None:
+        return [
+            bash,
+            _tool("submit_answer", "Give the final answer.", submit, required),
+        ]
+    structured = _structured()
+    submit = {**submit, **structured}
+    required += structured
+    observation = {"observation": _enum(OBSERVATIONS, "What the collector looks at")}
     return [
-        _tool("bash", "Run a shell command and read its output.", command, ["command"]),
-        _tool("submit_answer", "Give the final answer.", submit, ["status", "answer"]),
+        bash,
+        _tool(
+            "ask_collector",
+            "Ask the collector for one observation of their copy or of a page.",
+            observation,
+            ["observation"],
+        ),
+        _tool("submit_answer", "Give the final answer.", submit, required),
     ]
 
 
@@ -186,7 +260,7 @@ def _arguments(call: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     function = _object(call.get("function"))
     arguments = function.get("arguments")
     if isinstance(arguments, str):
-        arguments = json.loads(arguments)
+        arguments = parsed(arguments)
     if not isinstance(arguments, dict):
         raise ValueError("the arguments are not a JSON object")  # noqa: TRY004
     return str(function.get("name")), arguments
@@ -198,6 +272,7 @@ def run_session(
     prompt: str,
     system: str,
     bash: Callable[[str, float], Output],
+    collector: Collector | None = None,
     *,
     max_turns: int,
     time_limit: float,
@@ -237,7 +312,11 @@ def run_session(
                 session.error = "time limit"
                 return session
             session.tool_calls += 1
-            content = _call(session, call, bash, deadline)
+            content = _call(session, call, bash, collector, deadline)
+            if session.submitted is not None and len(calls) > 1:
+                # It was written before the results of the other calls.
+                session.submitted = None
+                content = "error: read the other results, then submit alone"
             session.messages.append(
                 {"role": "tool", "tool_call_id": call.get("id"), "content": content}
             )
@@ -251,6 +330,7 @@ def _call(
     session: Session,
     call: dict[str, Any],
     bash: Callable[[str, float], Output],
+    collector: Collector | None,
     deadline: float,
 ) -> str:
     try:
@@ -260,11 +340,13 @@ def _call(
     if name == "bash" and isinstance(arguments.get("command"), str):
         left = max(deadline - time.monotonic(), 0.0)
         return _result(bash(arguments["command"], min(left, _COMMAND_LIMIT)))
+    if name == "ask_collector" and collector is not None:
+        return collector(str(arguments.get("observation")))
     if name == "submit_answer" and arguments.get("status") in STATUSES:
         answer = arguments.get("answer")
         if isinstance(answer, str):  # some models send the object as text
             try:
-                answer = json.loads(answer)
+                answer = parsed(answer)
             except ValueError:
                 return "error: answer is not a JSON object"
         if answer is None or isinstance(answer, dict):

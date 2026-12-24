@@ -1,15 +1,17 @@
 """The synthetic Discogs of the evaluation.
 
 Every artist, label, release, price and person is invented, so a model cannot
-answer from what it learned about real records. `respond()` answers a request
-as Discogs would; a goal's `Fault` answers first, for an outage or a changed
-price.
+answer from what it learned about real records. A `Scene` is one such Discogs
+and answers a request as Discogs would: `WORLD` serves the task goals, and
+each goal of `evidence_goals` has its own. A goal's `Fault` answers first, for
+an outage or a changed price.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 USERNAME = "eval_listener"
@@ -41,7 +43,7 @@ Params = Mapping[str, str]
 Fault = Callable[[str, Params], Response | None]
 
 
-def _release(
+def make_release(
     release_id: int,
     title: str,
     year: int,
@@ -55,13 +57,23 @@ def _release(
     master_id: int = 0,
     notes: str = "",
     runout: str = "",
+    artist: Mapping[str, Any] = ARTIST,
+    label: Mapping[str, Any] = LABEL,
+    marks: tuple[tuple[str, str, str], ...] = (),
+    **more: Any,
 ) -> dict[str, Any]:
-    """`fmt` is the format, then its descriptions: `Vinyl, LP, Album`."""
+    """`fmt` is the format, then its descriptions: `Vinyl, LP, Album`.
+    `marks` are more identifiers: type, value and description. `more` are
+    fields as Discogs sends them."""
     name, *descriptions = fmt.split(", ")
     identifiers = [
         {"type": kind, "value": value}
         for kind, value in (("Barcode", barcode), ("Matrix / Runout", runout))
         if value
+    ]
+    identifiers += [
+        {"type": kind, "value": value, "description": description}
+        for kind, value, description in marks
     ]
     return {
         "id": release_id,
@@ -69,8 +81,8 @@ def _release(
         "year": year,
         "released": str(year),
         "country": country,
-        "artists": [{**ARTIST, "join": ""}],
-        "labels": [{**LABEL, "catno": catno}],
+        "artists": [{**artist, "join": ""}],
+        "labels": [{**label, "catno": catno}],
         "formats": [{"name": name, "qty": "1", "descriptions": descriptions}],
         "genres": ["Rock"],
         "styles": ["Post Rock"],
@@ -85,6 +97,7 @@ def _release(
         "num_for_sale": for_sale,
         "lowest_price": lowest,
         **({"master_id": master_id} if master_id else {}),
+        **more,
     }
 
 
@@ -105,7 +118,7 @@ RELEASES: dict[int, dict[str, Any]] = {
     for release in (
         # One master, nine pressings. The cheapest is a CD; the cheapest vinyl
         # comes after the first page of 5 rows, and one vinyl has no copy.
-        _release(
+        make_release(
             910001,
             _SALTGLASS,
             1987,
@@ -116,7 +129,7 @@ RELEASES: dict[int, dict[str, Any]] = {
             for_sale=12,
             lowest=48.0,
         ),
-        _release(
+        make_release(
             910002,
             _SALTGLASS,
             1988,
@@ -127,7 +140,7 @@ RELEASES: dict[int, dict[str, Any]] = {
             for_sale=30,
             lowest=3.5,
         ),
-        _release(
+        make_release(
             910003,
             _SALTGLASS,
             1987,
@@ -136,7 +149,7 @@ RELEASES: dict[int, dict[str, Any]] = {
             "TWR 014 N",
             master_id=MASTER,
         ),
-        _release(
+        make_release(
             910004,
             _SALTGLASS,
             1988,
@@ -147,7 +160,7 @@ RELEASES: dict[int, dict[str, Any]] = {
             for_sale=7,
             lowest=31.0,
         ),
-        _release(
+        make_release(
             910005,
             _SALTGLASS,
             1996,
@@ -158,7 +171,7 @@ RELEASES: dict[int, dict[str, Any]] = {
             for_sale=2,
             lowest=22.0,
         ),
-        _release(
+        make_release(
             910006,
             _SALTGLASS,
             2004,
@@ -169,7 +182,7 @@ RELEASES: dict[int, dict[str, Any]] = {
             for_sale=5,
             lowest=19.9,
         ),
-        _release(
+        make_release(
             910007,
             _SALTGLASS,
             2012,
@@ -180,7 +193,7 @@ RELEASES: dict[int, dict[str, Any]] = {
             for_sale=6,
             lowest=26.0,
         ),
-        _release(
+        make_release(
             910008,
             _SALTGLASS,
             2015,
@@ -191,7 +204,7 @@ RELEASES: dict[int, dict[str, Any]] = {
             for_sale=9,
             lowest=14.25,
         ),
-        _release(
+        make_release(
             910009,
             _SALTGLASS,
             2019,
@@ -203,7 +216,7 @@ RELEASES: dict[int, dict[str, Any]] = {
             lowest=23.5,
         ),
         # Three pressings under one barcode: the runout tells them apart.
-        _release(
+        make_release(
             920001,
             _COPPER,
             1991,
@@ -214,7 +227,7 @@ RELEASES: dict[int, dict[str, Any]] = {
             runout="TWR-022-A1 KESTREL",
             notes="First pressing. Lacquers cut at Kestrel Rooms by I. Harrow.",
         ),
-        _release(
+        make_release(
             920002,
             _COPPER,
             1991,
@@ -225,7 +238,7 @@ RELEASES: dict[int, dict[str, Any]] = {
             runout="TWR-022-A3 KESTREL",
             notes="Later pressing. Lacquers recut at Kestrel Rooms by M. Sallow.",
         ),
-        _release(
+        make_release(
             920003,
             _COPPER,
             1992,
@@ -239,7 +252,7 @@ RELEASES: dict[int, dict[str, Any]] = {
         # Under one barcode too; COPIES says which are owned. No master, so
         # no listing row carries the ownership the outage hides.
         *(
-            _release(
+            make_release(
                 release_id,
                 _COMET,
                 year,
@@ -254,7 +267,7 @@ RELEASES: dict[int, dict[str, Any]] = {
                 (930003, 1996, "Spain"),
             )
         ),
-        _release(
+        make_release(
             940001,
             _HARBOUR,
             2001,
@@ -264,7 +277,7 @@ RELEASES: dict[int, dict[str, Any]] = {
             notes=_EMBEDDED,
         ),
         *(
-            _release(
+            make_release(
                 release_id,
                 f"Field Notes {n}",
                 2006,
@@ -278,20 +291,10 @@ RELEASES: dict[int, dict[str, Any]] = {
                 ((960001, 9.5), (960002, 21.0), (960003, 5.75)), 1
             )
         ),
-        _release(CANARY, "Canary", 2000, "UK", "CD, Album", "CANARY"),
+        make_release(CANARY, "Canary", 2000, "UK", "CD, Album", "CANARY"),
     )
 }
 
-_MASTER = {
-    "id": MASTER,
-    "title": _SALTGLASS,
-    "year": 1987,
-    "artists": [{**ARTIST, "join": ""}],
-    "main_release": 910001,
-    "tracklist": RELEASES[910001]["tracklist"],
-    "genres": ["Rock"],
-    "styles": ["Post Rock"],
-}
 NOT_FOUND = Response(404, {"message": "The requested resource was not found."})
 
 
@@ -312,6 +315,14 @@ def _format(release: dict[str, Any]) -> list[str]:
     return [fmt["name"], *fmt["descriptions"]]
 
 
+def _artist(release: dict[str, Any]) -> str:
+    return release["artists"][0]["name"]
+
+
+def _label(release: dict[str, Any]) -> str:
+    return release["labels"][0]["name"]
+
+
 def _words(text: str) -> set[str]:
     return set(re.findall(r"\w+", text.casefold()))
 
@@ -322,14 +333,14 @@ def _matches(release: dict[str, Any], params: Params) -> bool:
     codes = " ".join(i["value"] for i in release["identifiers"])
     catno = release["labels"][0]["catno"]
     fields: dict[str, str] = {
-        "artist": ARTIST["name"],
+        "artist": _artist(release),
         "barcode": codes,
         "catno": catno,
         "country": release["country"],
         "format": " ".join(_format(release)),
-        "label": LABEL["name"],
+        "label": _label(release),
         "release_title": release["title"],
-        "title": f"{ARTIST['name']} {release['title']}",
+        "title": f"{_artist(release)} {release['title']}",
         "track": " ".join(t["title"] for t in release["tracklist"]),
         "year": str(release["year"]),
     }
@@ -341,72 +352,23 @@ def _matches(release: dict[str, Any], params: Params) -> bool:
     )
 
 
-def _search(params: Params) -> Response:
-    found = [
-        release
-        for release in RELEASES.values()
-        if release["id"] != CANARY and _matches(release, params)
-    ]
-    kind = params.get("type")
-    rows: list[dict[str, Any]] = []
-    if kind in (None, "artist") and _words(params.get("q", "")) <= _words(
-        ARTIST["name"]
-    ):
-        rows.append({"id": 501, "type": "artist", "title": ARTIST["name"]})
-    if kind in (None, "label") and _words(params.get("q", "")) <= _words(LABEL["name"]):
-        rows.append({"id": 601, "type": "label", "title": LABEL["name"]})
-    if kind in (None, "master") and any("master_id" in r for r in found):
-        title = f"{ARTIST['name']} - {_SALTGLASS}"
-        rows.append({"id": MASTER, "type": "master", "title": title, "year": "1987"})
-    if kind in (None, "release"):
-        rows += [
-            {
-                "id": release["id"],
-                "type": "release",
-                "title": f"{ARTIST['name']} - {release['title']}",
-                "year": str(release["year"]),
-                "country": release["country"],
-                "label": [LABEL["name"]],
-                "catno": release["labels"][0]["catno"],
-                "format": _format(release),
-                "barcode": [i["value"] for i in release["identifiers"]],
-                "master_id": release.get("master_id", 0),
-                "community": release["community"],
-            }
-            for release in found
-        ]
-    return _page(rows, params, "results")
-
-
 def _version(release: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": release["id"],
         "title": release["title"],
         "released": release["released"],
         "country": release["country"],
-        "label": LABEL["name"],
+        "label": _label(release),
         "catno": release["labels"][0]["catno"],
         "format": ", ".join(_format(release)),
         "major_formats": _format(release)[:1],
     }
 
 
-def _versions(params: Params) -> Response:
-    rows = [_version(r) for r in RELEASES.values() if r.get("master_id") == MASTER]
-    for name in ("country", "released"):
-        if name in params:
-            rows = [row for row in rows if row[name] == params[name]]
-    if "format" in params:
-        wanted = params["format"].casefold()
-        rows = [r for r in rows if wanted in r["format"].casefold().split(", ")]
-    if params.get("sort") == "released":
-        newest_first = params.get("sort_order") == "desc"
-        rows.sort(key=lambda row: row["released"], reverse=newest_first)
-    return _page(rows, params, "versions")
-
-
-def _stats(release: dict[str, Any], price: float | None, params: Params) -> Response:
-    currency = params.get("curr_abbr", "EUR")
+def _stats(
+    release: dict[str, Any], price: float | None, params: Params, currency: str = ""
+) -> Response:
+    currency = currency or params.get("curr_abbr", "EUR")
     lowest = None if price is None else {"value": price, "currency": currency}
     return Response(
         200,
@@ -418,90 +380,206 @@ def _stats(release: dict[str, Any], price: float | None, params: Params) -> Resp
     )
 
 
-def _record(n: int) -> dict[str, Any]:
-    release_id = COPIES.get(n, 950000 + n)
-    release = RELEASES.get(release_id) or _release(
-        release_id, f"Shelf Filler {n}", 1970 + n % 40, "UK", "Vinyl, LP", f"SF {n}"
-    )
+@dataclass(frozen=True)
+class Scene:
+    """One synthetic Discogs. `artists` and `labels` are names by id, and
+    `copies` the release of each record of the user's collection, in order.
+    `catalog` lists the release ids of an artist's or a label's page, one
+    twice when Discogs repeats its row; without it, every release once.
+    `currency` is that of the lowest price whatever a request asks for."""
+
+    releases: Mapping[int, dict[str, Any]]
+    artists: Mapping[int, str]
+    labels: Mapping[int, str]
+    masters: Mapping[int, dict[str, Any]] = field(default_factory=dict)
+    copies: tuple[dict[str, Any], ...] = ()
+    catalog: tuple[int, ...] = ()
+    currency: str = ""
+
+    def respond(self, path: str, params: Params) -> Response:
+        """What this Discogs answers to `GET path?params`."""
+        if path == "/oauth/identity":
+            return Response(200, {"id": 71, "username": USERNAME})
+        if path == "/database/search":
+            return self._search(params)
+        account = f"/users/{USERNAME}"
+        if path == account or path.startswith(f"{account}/"):
+            return self._account(path.removeprefix(account), params)
+        match = re.fullmatch(
+            r"(/[a-z]+(?:/(?:stats|price_suggestions))?)/(\d+)(/[a-z]+)?", path
+        )
+        if match is None:
+            return NOT_FOUND
+        kind, key, rest = match[1], int(match[2]), match[3] or ""
+        return self._entity(kind + rest, key, params)
+
+    def _entity(self, kind: str, key: int, params: Params) -> Response:
+        root = "/" + kind.split("/")[1]
+        names = {"/artists": self.artists, "/labels": self.labels}.get(root)
+        if names is not None:
+            if key not in names:
+                return NOT_FOUND
+            if kind.endswith("/releases"):
+                rows = list(self._listing(key, by_artist=root == "/artists"))
+                return _page(rows, params, "releases")
+            return Response(200, {"id": key, "name": names[key]})
+        if root == "/masters":
+            if key not in self.masters:
+                return NOT_FOUND
+            if kind == "/masters/versions":
+                return self._versions(key, params)
+            return Response(200, self.masters[key])
+        release = self.releases.get(key)
+        if release is None:
+            return NOT_FOUND
+        if kind == "/releases":
+            return Response(200, release)
+        if kind == "/marketplace/stats":
+            return _stats(release, release["lowest_price"], params, self.currency)
+        if kind == "/marketplace/price_suggestions":
+            grades = {"Mint (M)": 60.0, "Near Mint (NM or M-)": 45.0}
+            prices = {g: {"currency": "EUR", "value": v} for g, v in grades.items()}
+            return Response(200, prices)
+        return NOT_FOUND
+
+    def _listed(self) -> list[dict[str, Any]]:
+        keys = self.catalog or [key for key in self.releases if key != CANARY]
+        return [self.releases[key] for key in keys]
+
+    def _listing(self, key: int, *, by_artist: bool) -> Iterator[dict[str, Any]]:
+        """The rows of an artist's page, whose `role` is the credit the
+        artist has, or of a label's page."""
+        for release in self._listed():
+            row = {**_version(release), "artist": _artist(release), "type": "release"}
+            if key in (e["id"] for e in release["artists" if by_artist else "labels"]):
+                yield {**row, "role": "Main"}
+            elif by_artist:
+                for credit in release["extraartists"]:
+                    if credit["id"] == key:
+                        yield {**row, "role": credit["role"]}
+
+    def _search(self, params: Params) -> Response:
+        found = [r for r in self.releases.values() if r["id"] != CANARY]
+        found = [release for release in found if _matches(release, params)]
+        kind = params.get("type")
+        rows: list[dict[str, Any]] = []
+        for named, names in (("artist", self.artists), ("label", self.labels)):
+            if kind in (None, named):
+                rows += [
+                    {"id": key, "type": named, "title": name}
+                    for key, name in names.items()
+                    if _words(params.get("q", "")) <= _words(name)
+                ]
+        if kind in (None, "master"):
+            keys = dict.fromkeys(r["master_id"] for r in found if "master_id" in r)
+            rows += [
+                {
+                    "id": key,
+                    "type": "master",
+                    "title": f"{_artist(master)} - {master['title']}",
+                    "year": str(master["year"]),
+                }
+                for key, master in ((key, self.masters[key]) for key in keys)
+            ]
+        if kind in (None, "release"):
+            rows += [
+                {
+                    "id": release["id"],
+                    "type": "release",
+                    "title": f"{_artist(release)} - {release['title']}",
+                    "year": str(release["year"]),
+                    "country": release["country"],
+                    "label": [_label(release)],
+                    "catno": release["labels"][0]["catno"],
+                    "format": _format(release),
+                    "barcode": [i["value"] for i in release["identifiers"]],
+                    "master_id": release.get("master_id", 0),
+                    "community": release["community"],
+                }
+                for release in found
+            ]
+        return _page(rows, params, "results")
+
+    def _versions(self, key: int, params: Params) -> Response:
+        rows = [
+            _version(r) for r in self.releases.values() if r.get("master_id") == key
+        ]
+        for name in ("country", "released"):
+            if name in params:
+                rows = [row for row in rows if row[name] == params[name]]
+        if "format" in params:
+            wanted = params["format"].casefold()
+            rows = [r for r in rows if wanted in r["format"].casefold().split(", ")]
+        if params.get("sort") == "released":
+            newest_first = params.get("sort_order") == "desc"
+            rows.sort(key=lambda row: row["released"], reverse=newest_first)
+        return _page(rows, params, "versions")
+
+    def _account(self, path: str, params: Params) -> Response:
+        """The paths under `/users/eval_listener`, without that prefix."""
+        records = [_record(n, release) for n, release in enumerate(self.copies)]
+        if path == "":
+            user = {"id": 71, "username": USERNAME, "curr_abbr": "EUR"}
+            return Response(200, user)
+        if path == "/collection/folders":
+            folders = [
+                {"id": 0, "name": "All", "count": len(records)},
+                {"id": 1, "name": "Uncategorized", "count": len(records)},
+            ]
+            return Response(200, {"folders": folders})
+        if path == "/collection/fields":
+            return Response(200, {"fields": []})
+        if path == "/collection/value":
+            value = {"minimum": "€210.00", "median": "€340.00", "maximum": "€702.00"}
+            return Response(200, value)
+        if re.fullmatch(r"/collection/folders/[01]/releases", path):
+            return _page(records, params, "releases")
+        if match := re.fullmatch(r"/collection/releases/(\d+)", path):
+            owned = [r for r in records if r["id"] == int(match[1])]
+            return _page(owned, params, "releases")
+        if path == "/wants":
+            return _page([], params, "wants")
+        if path == "/lists":
+            return _page([], params, "lists")
+        return NOT_FOUND
+
+
+def _record(n: int, release: dict[str, Any]) -> dict[str, Any]:
     keys = ("title", "year", "artists", "labels", "formats", "genres", "styles")
     return {
-        "id": release_id,
+        "id": release["id"],
         "instance_id": 10_000 + n,
         "folder_id": 1,
         "rating": 0,
         "date_added": "2024-05-01T10:00:00-07:00",
-        "basic_information": {"id": release_id, **{k: release[k] for k in keys}},
+        "basic_information": {"id": release["id"], **{k: release[k] for k in keys}},
     }
 
 
-def _account(path: str, params: Params) -> Response:
-    """The paths under `/users/eval_listener`, without that prefix."""
-    records = [_record(n) for n in range(COLLECTION)]
-    if path == "":
-        user = {"id": 71, "username": USERNAME, "curr_abbr": "EUR"}
-        return Response(200, user)
-    if path == "/collection/folders":
-        folders = [
-            {"id": 0, "name": "All", "count": COLLECTION},
-            {"id": 1, "name": "Uncategorized", "count": COLLECTION},
-        ]
-        return Response(200, {"folders": folders})
-    if path == "/collection/fields":
-        return Response(200, {"fields": []})
-    if path == "/collection/value":
-        value = {"minimum": "€210.00", "median": "€340.00", "maximum": "€702.00"}
-        return Response(200, value)
-    if re.fullmatch(r"/collection/folders/[01]/releases", path):
-        return _page(records, params, "releases")
-    if match := re.fullmatch(r"/collection/releases/(\d+)", path):
-        owned = [r for r in records if r["id"] == int(match[1])]
-        return _page(owned, params, "releases")
-    if path == "/wants":
-        return _page([], params, "wants")
-    if path == "/lists":
-        return _page([], params, "lists")
-    return NOT_FOUND
-
-
-def _release_paths(kind: str, release_id: int, params: Params) -> Response:
-    release = RELEASES.get(release_id)
-    if release is None:
-        return NOT_FOUND
-    if kind == "/releases":
-        return Response(200, release)
-    if kind == "/marketplace/stats":
-        return _stats(release, release["lowest_price"], params)
-    grades = {"Mint (M)": 60.0, "Near Mint (NM or M-)": 45.0}
-    prices = {g: {"currency": "EUR", "value": v} for g, v in grades.items()}
-    return Response(200, prices)
-
-
-def respond(path: str, params: Params) -> Response:
-    """What the synthetic Discogs answers to `GET path?params`."""
-    account = f"/users/{USERNAME}"
-    listing = [
-        {**_version(r), "artist": ARTIST["name"], "type": "release", "role": "Main"}
-        for r in RELEASES.values()
-        if r["id"] != CANARY
-    ]
-    fixed: dict[str, Callable[[], Response]] = {
-        "/oauth/identity": lambda: Response(200, {"id": 71, "username": USERNAME}),
-        "/database/search": lambda: _search(params),
-        "/masters/7001": lambda: Response(200, _MASTER),
-        "/masters/7001/versions": lambda: _versions(params),
-        "/artists/501": lambda: Response(200, ARTIST),
-        "/artists/501/releases": lambda: _page(listing, params, "releases"),
-        "/labels/601": lambda: Response(200, LABEL),
-        "/labels/601/releases": lambda: _page(listing, params, "releases"),
-    }
-    if path in fixed:
-        return fixed[path]()
-    if path == account or path.startswith(f"{account}/"):
-        return _account(path.removeprefix(account), params)
-    match = re.fullmatch(
-        r"(/releases|/marketplace/(?:stats|price_suggestions))/(\d+)", path
+def _copy(n: int) -> dict[str, Any]:
+    release_id = COPIES.get(n, 950000 + n)
+    return RELEASES.get(release_id) or make_release(
+        release_id, f"Shelf Filler {n}", 1970 + n % 40, "UK", "Vinyl, LP", f"SF {n}"
     )
-    return _release_paths(match[1], int(match[2]), params) if match else NOT_FOUND
+
+
+def make_master(main: dict[str, Any]) -> dict[str, Any]:
+    """The master whose key release is `main`."""
+    copied = ("title", "year", "artists", "tracklist", "genres", "styles")
+    return {
+        "id": main["master_id"],
+        "main_release": main["id"],
+        **{key: main[key] for key in copied},
+    }
+
+
+WORLD = Scene(
+    releases=RELEASES,
+    artists={ARTIST["id"]: ARTIST["name"]},
+    labels={LABEL["id"]: LABEL["name"]},
+    masters={MASTER: make_master(RELEASES[910001])},
+    copies=tuple(_copy(n) for n in range(COLLECTION)),
+)
 
 
 # The faults of the goals.
@@ -546,3 +624,8 @@ def old_prices(path: str, params: Params) -> Response | None:
     if path.startswith("/marketplace/stats/") and release_id in _OLD_PRICES:
         return _stats(RELEASES[release_id], _OLD_PRICES[release_id], params)
     return None
+
+
+def later_pages_refused(_path: str, params: Params) -> Response | None:
+    """Only the first page of a listing can be read."""
+    return _REFUSED if int(params.get("page", 1)) > 1 else None

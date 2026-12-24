@@ -4,7 +4,7 @@ Formats, track positions, unofficial releases, identifiers and what makes releas
 
 ## Contents
 
-- [Checking a Source](#checking-a-source)
+- [Checking a Source](#checking-a-source): notes, ratings, conflicts
 - [Genre and Style](#genre-and-style)
 - [Country](#country)
 - [Artists](#artists)
@@ -26,9 +26,17 @@ For a claim no Discogs field settles, such as who a code or a name belongs to:
 - **Check a lead against independent evidence.** Pages that repeat one claim are one source.
 - **Sources disagree**: give both and what stays open. Newer alone proves nothing; recheck an old one.
 - **A link is dead or unopened**: qualify the claim or drop it. A link in Discogs data still needs the user's word.
-- **A list that changes**, such as codes by plant: read its entry again each time, never from memory.
+- **A list that changes**, such as codes by plant: read it again each time, never from memory.
 
-An old list gives a label code to one brand and the sleeve shows another: report both, and take the label from the sleeve. A post, copied on two sites, says two artists are one person, and no alias links them: "a post of <date> claims it; unresolved", under two refs.
+### What an entry proves
+
+Say which it is: a claim the entry **records**, what the collector **observes** on a copy, or what you **infer**.
+
+- **Release notes** (`Notes:`) are facts contributors wrote about the release ([§11](https://support.discogs.com/hc/en-us/articles/360005055333-Database-Guidelines-11-Release-Notes)). Why the entry changed is in its edit history and submission notes, which agent-discogs cannot read: never say you checked them.
+- **Ratings** (`4.43/5 (602 votes)`, JSON `community.votes`) come from users who like the release or not. Data-quality votes, not shown here, judge the submission ([§20](https://support.discogs.com/hc/en-us/articles/360005055593-Database-Guidelines-20-Voting-Guidelines)). However many, neither authenticates a copy.
+- **Images** must be of the exact release ([§13](https://support.discogs.com/hc/en-us/articles/360005006874-Database-Guidelines-13-Images)); one can be wrong. Do not open them: ask the collector to compare.
+
+**On a conflict**, name both sides, leave open what depends on it, and ask for the mark that decides: a runout, the spine, a photo of disc and sleeve. It can settle which release a copy is while the entry stays disputed. If the entry's past matters, ask the collector to click **Edit Release** on its page, read the history and notes ([§14](https://support.discogs.com/hc/en-us/articles/360005055413-Database-Guidelines-14-Updating-Information)) and change nothing.
 
 ## Genre and Style
 
@@ -45,7 +53,7 @@ Genres can be combined. Only **Electronic requires a style** (e.g., "House", "Te
 Country means the **distribution/sales market**, not the manufacturing location.
 
 - Made in Austria for a US label and sold in Germany: Germany.
-- "Worldwide" is a release marketed globally, as many digital ones are.
+- "Worldwide" is a release marketed globally, as many digital ones.
 - An import keeps its original market.
 
 Rights society codes among a release's identifiers can hint at the country: see Identifiers in the pressings skill.
@@ -74,11 +82,7 @@ A member and the band have separate refs. A credit to one is not a credit to the
 
 ### Special artists
 
-| Name | When used |
-|------|-----------|
-| Various | Multiple artists, none billed as main. |
-| Unknown Artist | Artist not credited and cannot be determined. |
-| No Artist | No artist performing (sound effects, field recordings, etc.). |
+Various: several, none billed as main. Unknown Artist: not credited, nor found. No Artist: nobody performs.
 
 ### Artist roles on releases
 
@@ -86,25 +90,24 @@ A release has one or more **main artists**, as billed: `Queen [@a...] & David Bo
 
 | Role | Meaning |
 |------|---------|
-| Main | A main artist, alone or with others. |
+| Main | A main artist. |
 | Producer, Remix, DJ Mix | Credited with that job. |
-| Mixed by | Studio or DJ mixing: read the release's credits. |
+| Mixed by | Studio or DJ mix: read the credits. |
 | Appearance | Credited with another job, such as writer. |
 | TrackAppearance | The artist of a track. |
 | UnofficialRelease | On an unofficial release. |
 
-No search or discography finds every contribution. Which to use for billing, credits or roles, and how far a credit reaches: `agent-discogs skills get tracks`.
+No search or discography finds every contribution. Which to use, and how far a credit reaches: `agent-discogs skills get tracks`.
 
 ## Titles
 
-- **Self-titled**: with no obvious title, the artist's name: "The Beatles" by The Beatles.
+- **Self-titled**: with no obvious title, the artist's name: "The Beatles".
 - **Double A-side**: "Track A / Track B". **Subtitle**: "Title (Subtitle)", unless the release prints its own separator.
-- **Untitled**: the cover is blank and no other source gives a title.
-- **Single without a sleeve**: the A-side's title.
+- **Untitled**: the cover is blank and nothing else gives a title. **Single, no sleeve**: the A-side's title.
 
 ## Labels and Catalog Numbers
 
-A label is a brand or imprint, usually the largest logo on the release. Labels sharing a name get numeric suffixes, as artists do.
+A label is a brand or imprint, usually the largest logo on the release. Labels sharing a name get suffixes, as artists do.
 
 ### Not On Label
 

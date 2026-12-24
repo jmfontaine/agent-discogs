@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import ISOLATED_ENV
+from tests.conftest import ISOLATED_ENV, REPO_ROOT
 
 _INNER_TESTS = f"""
 import os
@@ -43,6 +43,8 @@ def test_offline_tests_drop_shell_env_and_live_tests_keep_it(
 ) -> None:
     for name in ISOLATED_ENV:
         monkeypatch.setenv(name, "from-shell")
+    # The conftest imports `evals`, which only the repository has.
+    monkeypatch.setenv("PYTHONPATH", str(REPO_ROOT))
     pytester.makeconftest(Path(__file__).with_name("conftest.py").read_text())
     pytester.makeini("[pytest]\nmarkers =\n    live: hits the real Discogs API\n")
     pytester.makepyfile(_INNER_TESTS)

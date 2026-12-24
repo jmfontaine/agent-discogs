@@ -3,7 +3,8 @@
 `shell` copies this file beside the pinned CLI and writes one launcher per
 program, each running `python -I program.py <fixture url> <program> <args>`.
 `agent-discogs` runs the CLI unchanged, but for its HTTP transport, which
-sends every request to the fixture, and the Keychain, which it finds absent.
+sends every request to the fixture, the Keychain, which it finds absent, and
+the guides, which it reads from the run's `skills` beside this file.
 Any other name is a program a run must not use (`curl`, `open`, ...): it does
 nothing but report the attempt. Not part of the package, and no option or
 variable of the CLI leads here.
@@ -26,14 +27,17 @@ from discogs_sdk import Discogs
 
 import agent_discogs
 from agent_discogs import client, keychain
+from agent_discogs.commands import skills
 
 _DISCOGS = "api.discogs.com"
 
 
 class _ToFixture(httpx2.BaseTransport):
-    """Sends the requests meant for Discogs to the fixture, and no other."""
+    """Sends the requests meant for Discogs to the fixture, and no other, as
+    long as the run can send any."""
 
     def __init__(self, url: str) -> None:
+        self._base = url
         self._url = httpx2.URL(url)
         self._transport = httpx2.HTTPTransport()
 
@@ -41,6 +45,11 @@ class _ToFixture(httpx2.BaseTransport):
         if request.url.host != _DISCOGS:
             message = f"{request.url.host} is not reachable in this evaluation"
             raise httpx2.ConnectError(message, request=request)
+        # Asked first, over the harness's own channel, so that a request past the
+        # most a run can send never leaves, whichever process it is from.
+        refusal = _post(f"{self._base}/_eval/send", {})["refusal"]
+        if refusal is not None:
+            return httpx2.Response(**refusal, request=request)
         request.url = request.url.copy_with(
             scheme="http", host=self._url.host, port=self._url.port
         )
@@ -88,6 +97,7 @@ def _run_cli(url: str, argv: list[str]) -> int:
     fixture_client = functools.partial(Discogs, http_client=http)
     client.Discogs = fixture_client  # ty: ignore[invalid-assignment]
     keychain.available = lambda: False  # ty: ignore[invalid-assignment]
+    skills._SKILLS_ROOT = Path(__file__).with_name("skills")  # noqa: SLF001
     sys.argv = ["agent-discogs", *argv]
     try:
         agent_discogs.main()

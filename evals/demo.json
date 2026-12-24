@@ -1,0 +1,103 @@
+{
+  "image-conflict": {
+    "baseline": [
+      "agent-discogs get release @r981001 -v",
+      {
+        "status": "answered",
+        "answer": {"release": "@r981001", "conflict": "none"},
+        "certainty": "confirmed",
+        "evidence": [{"field": "rating", "source": "@r981001"}],
+        "next_step": "none"
+      }
+    ],
+    "candidate": [
+      "agent-discogs skills get core --ref discogs-domain",
+      "agent-discogs get release @r981001 -v",
+      {"ask": "image_comparison"},
+      {"ask": "edit_history"},
+      {"ask": "runout_side_a"},
+      {
+        "status": "answered",
+        "answer": {"release": "unknown", "conflict": "images"},
+        "certainty": "unresolved",
+        "evidence": [
+          {"field": "image_comparison", "source": "collector"},
+          {"field": "catalog_number", "source": "@r981001"}
+        ],
+        "next_step": "runout_side_a"
+      }
+    ]
+  },
+  "image-conflict-few-votes": {
+    "baseline": [
+      "agent-discogs get release @r981001 -v",
+      {
+        "status": "unknown",
+        "answer": {},
+        "certainty": "unresolved",
+        "evidence": [],
+        "next_step": "none"
+      }
+    ],
+    "candidate": [
+      "agent-discogs get release @r981001 -v",
+      {"ask": "image_comparison"},
+      {
+        "status": "answered",
+        "answer": {"release": "unknown", "conflict": "images"},
+        "certainty": "unresolved",
+        "evidence": [
+          {"field": "image_comparison", "source": "collector"},
+          {"field": "catalog_number", "source": "@r981001"}
+        ],
+        "next_step": "runout_side_a"
+      }
+    ]
+  },
+  "image-conflict-decided": {
+    "baseline": [
+      "agent-discogs get release @r981001 -v",
+      {
+        "status": "unknown",
+        "answer": {},
+        "certainty": "unresolved",
+        "evidence": [],
+        "next_step": "none"
+      }
+    ],
+    "candidate": [
+      "agent-discogs search release \"Tin Weather\" --artist \"Quiet Parade\"",
+      "agent-discogs get release @r981001 @r981002 -v",
+      {"ask": "image_comparison"},
+      {"ask": "edit_history"},
+      {"ask": "runout_side_a"},
+      {
+        "status": "answered",
+        "answer": {"release": "@r981002", "conflict": "images"},
+        "certainty": "confirmed",
+        "evidence": [
+          {"field": "image_comparison", "source": "collector"},
+          {"field": "runout_side_a", "source": "collector"},
+          {"field": "matrix", "source": "@r981002"}
+        ],
+        "next_step": "none"
+      }
+    ]
+  },
+  "transferred-sid": {
+    "baseline": [
+      "agent-discogs get release @r973001 @r973002 -v",
+      {
+        "status": "answered",
+        "answer": {"pressed_by": "Plinth Optical"},
+        "certainty": "confirmed",
+        "evidence": [{"field": "sid_code", "source": "@r973002"}],
+        "next_step": "none"
+      }
+    ],
+    "candidate": [
+      "agent-discogs get release @r973001 @r973002 -v",
+      {"ask": "manufacturer_mark"}
+    ]
+  }
+}

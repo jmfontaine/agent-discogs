@@ -23,6 +23,9 @@ test calling `get_client()` outside `cli` does so inside `invocation()`. The
 modules) and the `_Account`/`_AccountHarness` pair (`test_cli_owned.py` and
 `test_cli_get_owned.py`) are the shared data and runners built on `_FakeAPI`.
 
+The `session` fixture runs one session of the agent evaluation (`evals/`) with a
+scripted model, for the two modules that test it.
+
 Assert on `result.stdout` and `result.stderr`, not `result.output`, which
 mixes the two; leave stderr alone on a `--json` failure, where the budget
 footer or `--debug` panel may print (`text_error()`, `json_error()`).
@@ -35,7 +38,9 @@ prints, checking that every one advances or says why it cannot.
 `fake_keychain` makes it true again over a fake `security` program;
 `tests/test_keychain_macos.py` makes it true over the real one, in a
 disposable keychain, and runs only on request.
-`DOC_FILES` is the one list of docs the doc tests read."""
+`DOC_FILES` is the one list of docs the doc tests read.
+`session` runs one case of `evals/` with a scripted model, for the
+`test_agent_eval*.py` modules."""
 
 from __future__ import annotations
 
@@ -46,7 +51,7 @@ import json
 import re
 import shlex
 import sys
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -60,6 +65,11 @@ from discogs_sdk import Discogs
 import agent_discogs.client as client_module
 from agent_discogs import cli, keychain, trace
 from agent_discogs.pagination import PageResult
+from evals.agent import Usage
+from evals.guides import CHECKOUT, Guides
+from evals.scripted import Step, scripted
+from evals.shell import SANDBOX, Runtime
+from evals.trial import Case, Limits, run_case
 
 pytest_plugins = ["pytester"]
 
@@ -878,3 +888,39 @@ class _AccountHarness:
 
     def pages(self) -> list[int]:
         return [int(p["page"]) for path, p in self.api.sends if path == _RECORDS]
+
+
+# Where the system has a sandbox, a run of `evals/` is tested in it (macOS).
+SANDBOXED = SANDBOX.exists()
+EVAL_USAGE = Usage(100, 60, 10)
+
+Session = Callable[..., tuple[dict[str, Any], str]]
+
+
+@pytest.fixture
+def session(tmp_path: Path) -> Session:
+    """Runs one case of the evaluation with a scripted model. Returns its
+    record and all that its tools answered."""
+
+    def _run(
+        goal: str,
+        *steps: Step,
+        cache: str = "cold",
+        guidance: str = "stub",
+        usage: Usage = EVAL_USAGE,
+        limits: Limits = Limits(),  # noqa: B008
+        guides: str = "checkout",
+        trees: Mapping[str, Guides] | None = None,
+    ) -> tuple[dict[str, Any], str]:
+        case = Case(goal, "tuning", cache, guidance, 1, guides)
+        root = tmp_path / "runs" / f"{len(list(tmp_path.rglob('work'))):03}"
+        root.mkdir(parents=True)
+        runtime = Runtime.current(sandboxed=SANDBOXED)
+        known = trees or {"checkout": CHECKOUT}
+        record = run_case(case, scripted(steps, usage), runtime, root, limits, known)
+        transcript = (root / "transcript.jsonl").read_text(encoding="utf-8")
+        messages = [json.loads(line) for line in transcript.splitlines()]
+        answers = [m["content"] for m in messages if m["role"] == "tool"]
+        return record, "\n".join(answers)
+
+    return _run
