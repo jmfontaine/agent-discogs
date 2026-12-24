@@ -38,10 +38,11 @@ agent-discogs - token-efficient Discogs CLI for AI agents
 
 Usage: agent-discogs [global options] <command> [args] [options]
 
-This is an index. A command's flags: agent-discogs <command> --help. How to
-use them (output, costs, errors, recipes): agent-discogs skills get core, the
-guide for agents, then collection, marketplace, pressings or tracks (a guide to
-track research, not the command below) as the task needs.
+This is an index. A command's flags: agent-discogs <command> --help, or for one
+noun: agent-discogs get <noun> --help. How to use them (output, costs, errors,
+recipes): agent-discogs skills get core, the guide for agents, then collection,
+marketplace, pressings or tracks (a guide to track research, not the command
+below) as the task needs.
 
 Commands:
   search [type] <query>       Search the database (aliases: find, query);

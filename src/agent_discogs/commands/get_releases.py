@@ -13,6 +13,7 @@ from discogs_sdk import CurrencyCode, Discogs
 
 from agent_discogs.collection import mark_rows_with, stat_copies, stat_wanted
 from agent_discogs.commands.get_common import fresh, price_error
+from agent_discogs.commands.get_help import NounHelp
 from agent_discogs.config import UNOFFICIAL
 from agent_discogs.errors import classify, error_document
 from agent_discogs.formatting import (
@@ -38,6 +39,41 @@ from agent_discogs.projections import (
 )
 from agent_discogs.refs import make_ref, names_label
 from agent_discogs.wantlist import MarketRead, read_markets
+
+# The help of the two nouns; their rules are what the checks below, and those
+# `get`'s `_flag_error()` shares between the listings, enforce.
+RELEASES_HELP = NounHelp(
+    "An artist's discography or a label's catalogue, one page of rows at a time.",
+    "REF is an artist (@a3857) or a label (@l647); a raw ID is an artist's.",
+    (
+        "agent-discogs get releases @a3857 --sort year --limit 20",
+        "agent-discogs get releases @l647 --year 1994 --max-requests 5",
+    ),
+    (
+        (
+            "Artist only: --role, --sort and --desc. A command with a label REF "
+            "takes none of them."
+        ),
+        "Label only: --year. For an artist, use --sort year.",
+        "--role and --year scan client-side: go on with --after, not --page.",
+    ),
+)
+VERSIONS_HELP = NounHelp(
+    "The versions of an album: every release of a master, one page of rows at a time.",
+    "REF is a master (@m3719, or a raw ID) or a release (@r847868), whose master "
+    "is looked up first.",
+    (
+        "agent-discogs get versions @m3719 --country US --format Vinyl",
+        "agent-discogs get versions @m3719 --sort released --limit 20",
+    ),
+    (
+        (
+            "--release-type official, or unofficial with --format, scans client-side: "
+            "go on with --after, not --page."
+        ),
+        "--currency needs --market.",
+    ),
+)
 
 
 def versions_scan(release_type: str, *, by_format: bool) -> bool:

@@ -161,6 +161,8 @@ agent-discogs search release --artist "Nine Inch Nails" --year 1994 --release-ty
 
 Get entity details by noun and ref. Aliases: `fetch`, `show`.
 
+`agent-discogs get versions --help` shows the help of one noun: what it takes in place of `REF`, its flags with what each does there, which flags cannot go together, and examples. It works for every noun, with or without a ref, needs no credentials and sends nothing. `agent-discogs get --help` covers all the nouns at once, and so does `--help` after a word that is no noun.
+
 ```bash
 agent-discogs get release @r352665
 agent-discogs get release @r352665 --master-year
@@ -675,6 +677,8 @@ agent-discogs get versions @m3719 --market --limit 100 --max-requests 60 --json
 Every navigable name in `artist` and `label` output carries a ref: members and former members, parent label, sub-labels. Their `URLs:` line lists each linked site by domain, omitting empty entries. `Former:` lists only members Discogs marks inactive; a member with no recorded status stays under `Members:`.
 
 ### Flags per noun
+
+The help of a noun (`agent-discogs get versions --help`) lists its flags too.
 
 Each flag applies only to the nouns below. Any other flag you pass (even `--limit 5`, the default value) fails with `invalid_argument` before a request is made, and so does `--after` with more than one ref, since a cursor continues one listing. `--max-requests` on a noun that takes refs needs no scan, and one cap covers them all.
 

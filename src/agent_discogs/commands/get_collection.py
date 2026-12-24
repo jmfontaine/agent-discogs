@@ -30,6 +30,7 @@ from agent_discogs.collection import (
     valuation,
 )
 from agent_discogs.commands.get_common import fresh, option_flag
+from agent_discogs.commands.get_help import NounHelp
 from agent_discogs.formatting import (
     format_collection,
     format_collection_counts,
@@ -61,6 +62,35 @@ _PAGE_FLAGS = frozenset({"limit", "page", "after", "sort", "desc"})
 COLLECTION_FILTER_FLAGS = (
     "--release-type official or unofficial, --format, --genre, --style, "
     "--year, --label, --artist, --artist-ref or --title"
+)
+
+# The help of the noun; its rules are what `collection_error()`, and the checks
+# `get`'s `_flag_error()` shares between the listings, enforce.
+COLLECTION_HELP = NounHelp(
+    "The records you own, one row per copy, a page at a time, or one view of the "
+    "whole collection.",
+    "It takes no REF. Needs a user token or OAuth.",
+    (
+        "agent-discogs get collection --sort added --desc --limit 20",
+        "agent-discogs get collection --genre Jazz --format Vinyl --max-requests 20",
+        "agent-discogs get collection --count-by decade",
+    ),
+    (
+        (
+            f"The filters are {COLLECTION_FILTER_FLAGS}. With one, the listing is a "
+            "client-side scan: go on with --after, not --page."
+        ),
+        (
+            "The views are --count-by, --distinct, --duplicates and --random: one at a "
+            "time, with any filter or --folder, never with --limit, --page, --after, "
+            "--sort or --desc."
+        ),
+        "--value goes with no other option but --json and --full.",
+        "--top needs --count-by, which takes neither --fields nor --full.",
+        "--fields does not go with --json --full.",
+        "--max-requests needs a filter, --count-by, --distinct or --duplicates.",
+    ),
+    metavar="",
 )
 
 
