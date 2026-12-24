@@ -240,9 +240,9 @@ Cost: 3 (the username, the profile and the value).
 
 ### C2 What is one folder or subset worth?
 
-Status: not possible (Discogs' value of a folder); works, costly (an estimate of your own)
+Status: not possible (Discogs' value of a folder); works, costly (an estimate of your own, with seller settings)
 
-Why not: Discogs values the whole collection only. Your own estimate adds up the suggestion for each copy's media grade (needs seller settings):
+Why not: Discogs values the whole collection only. Your own estimate adds up the suggestion for each copy's media grade:
 
 ```bash
 agent-discogs get collection --folder "<folder>" --fields --json --limit 100
