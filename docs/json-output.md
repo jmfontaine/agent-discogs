@@ -273,7 +273,7 @@ With `--for-sale` (a filtered scan, so `pagination` carries `filtered`, `capped`
 {"ref":"@r352665","title":"...","master":"@m3719","master_year":1994,...}
 ```
 
-- When the master was not read, `master_year` is absent and `master_year_error` takes its place: `{"code":"cache_miss","message":"Not cached: GET /masters/3719"}` under `--cached`, or `"code":"not_found"` for a deleted master, with `hint` when there is one. The release document is complete either way.
+- When the master was not read, `master_year` is absent and `master_year_error` takes its place: `{"code":"cache_miss","message":"Not cached: GET /masters/3719",...}` under `--cached`, or `"code":"not_found"` for a deleted master, the [error object](errors.md#errors-under---json) of every other failure. The release document is complete either way.
 - A release with no master, or a master year Discogs does not know, has neither key.
 - `--json --full` adds a top-level `master_year` (or `master_year_error`) beside the release record's own keys, as `get price --full` adds `marketplace_stats`.
 - Without `--master-year`, neither key appears in any shape.
@@ -361,7 +361,7 @@ An `error` ends its input, so a rerun does not repeat it. Retry it at most once,
 2. Copy it without the failures a retry can fix, with [jq](https://jqlang.org/) 1.6 or later in a POSIX shell. `mktemp` always creates a new file, which only its owner can read where the system has file modes, and the last part prints its name, for a shell that no longer has `$copy`:
 
    ```bash
-   copy=$(mktemp retry.XXXXXX) && jq -rR 'select((fromjson? // {}).error // {} | (.status // 0) >= 500 or (.code | IN("rate_limited", "bad_response", "connection_error")) and (.hint | test("will not help|No credentials") | not) | not)' run.jsonl > "$copy" && echo "$copy"
+   copy=$(mktemp retry.XXXXXX) && jq -rR 'select((fromjson? // {}).error // {} | if has("retryable") then .retryable else (.status | tostring | startswith("5")) or (.code | IN("rate_limited", "bad_response", "connection_error")) and (.hint | test("will not help|No credentials") | not) end | not)' run.jsonl > "$copy" && echo "$copy"
    ```
 
 3. Wait for the longest `retry_after` of those failures, or 60 seconds when a `rate_limited` one has none. Then resume the copy with the same command, account and options, until `nothing left to run`:
@@ -370,16 +370,15 @@ An `error` ends its input, so a rerun does not repeat it. Retry it at most once,
    agent-discogs --wait get stats @r847868 @r352665 @r847868 --jsonl --resume "$copy"
    ```
 
-Every line but those failures is copied as it is, so only their positions run again: a success, another position of the same ref and any other failure stay done. When nothing was left out, the command says `nothing left to run` at once. Do not copy the copy to try again: an input that fails twice needs something else than a retry.
+The command leaves out the failures whose [`error.retryable`](errors.md#whether-a-retry-can-help) is `true`. A record written by a version before 0.8.0 has no `retryable`, nor does an error it is unknown for: the command then leaves out a `rate_limited`, `bad_response` or `connection_error`, unless the hint says that retrying will not help or that no credentials are set, and any error with a 5xx `status`.
 
-| Failure | Does a retry help? |
-|---|---|
-| `rate_limited` | Yes, after the wait. Not when the hint says that no credentials are set. |
-| `bad_response`, `connection_error` | Yes, unless the hint says that retrying will not help: an unknown format to report, or a proxy, protocol or network configuration to fix |
-| `api_error` | Yes when `status` is 500 or more |
-| `invalid_argument` | No: the input itself must change |
-| `not_found` | No: check the ref, whether the credentials can see it (a private list), and what else the command looks up (`--market` reads each row's release) |
-| Any other | No: do what its hint says first |
+Every other line is copied as it is, so only the positions of those failures run again: a success, another position of the same ref and any other failure stay done. When nothing was left out, the command says `nothing left to run` at once. Do not copy the copy to try again: an input that fails twice needs something else than a retry.
+
+The copy keeps the failures a retry does not help, and those nothing says it would:
+
+- `invalid_argument`: the input itself must change;
+- `not_found`: check the ref, whether the credentials can see it (a private list), and what else the command looks up (`--market` reads each row's release);
+- any other: do what its hint says first.
 
 Once the cause is fixed, such as a corrected ref or new credentials, run those refs as another run, with its own `FILE`.
 

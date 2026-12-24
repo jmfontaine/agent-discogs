@@ -37,14 +37,25 @@ if TYPE_CHECKING:
     from discogs_sdk import AuthMode, RateLimit
 
 
+# In the `--json` help of every command that sends requests.
+JSON_ERROR_HELP = (
+    "a failure is an error object, whose retryable says whether repeating the "
+    "request may help (absent: unknown)"
+)
+
+
 @dataclass(frozen=True)
 class ErrorInfo:
     """A classified failure: a stable `code` for agents to branch on, a
-    human message, and the recovery hint that the text output prints."""
+    human message, and the recovery hint that the text output prints.
+    `retryable` says whether sending the failed request again, unchanged, may
+    help after `retry_after`; None when that is unknown, as for every error
+    raised before a request."""
 
     code: str
     message: str
     hint: str | None = None
+    retryable: bool | None = None
     retry_after: int | None = None
     status: int | None = None
     limit: int | None = None
@@ -74,6 +85,31 @@ def _is_bad_response(exc: Exception) -> bool:
     return type(exc) is DiscogsError or isinstance(
         exc, (json.JSONDecodeError, UnicodeDecodeError, pydantic.ValidationError)
     )
+
+
+def _is_date_order(exc: Exception) -> bool:
+    """The failed order check of `search --added-since`. Its responses parsed,
+    so they are cached, unlike the other bad responses, and a rerun may read
+    them again. The SDK raises both kinds as a bare `DiscogsError`, so only
+    the message tells them apart, by its start: the end can quote Discogs."""
+    return str(exc).startswith("Search results are not sorted by date_added")
+
+
+# The 4xx statuses a server may answer for a moment only, so whether a retry
+# helps is unknown: timeout, conflict, locked, too early.
+_AMBIGUOUS_STATUSES = frozenset({408, 409, 423, 425})
+_CLIENT_ERROR = 4
+_SERVER_ERROR = 5
+
+
+def _retryable_status(status: int) -> bool | None:
+    """`ErrorInfo.retryable` for an API error no other branch explains."""
+    kind = status // 100
+    if kind == _SERVER_ERROR:
+        return True
+    if kind == _CLIENT_ERROR and status not in _AMBIGUOUS_STATUSES:
+        return False
+    return None
 
 
 def _bad_response_detail(exc: Exception) -> str:
@@ -205,6 +241,7 @@ def _auth_failed() -> ErrorInfo:
             f"Authentication failed with the token stored in the {keychain.NAME}.",
             "Store a new one with agent-discogs auth login (generate it at "
             f"discogs.com/settings/developers). {_SEE_STATUS}",
+            retryable=False,
             status=401,
         )
     if found.mode == "none":
@@ -212,6 +249,7 @@ def _auth_failed() -> ErrorInfo:
             "auth_required",
             "Authentication failed: no credentials are set.",
             f"{_token_advice('Set token')}. {_SEE_STATUS}",
+            retryable=False,
             status=401,
         )
     sent, check = _REJECTED[found.mode]
@@ -219,6 +257,7 @@ def _auth_failed() -> ErrorInfo:
         "auth_required",
         f"Authentication failed with {sent}.",
         f"{check} {_SEE_STATUS}",
+        retryable=False,
         status=401,
     )
 
@@ -299,6 +338,7 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
                 "Fill them out at discogs.com/settings/seller, then retry. "
                 "Other commands work without them; `get release` shows "
                 "num_for_sale/lowest_price.",
+                retryable=False,
                 status=404,
             )
         return ErrorInfo(
@@ -307,6 +347,7 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
             _LIST_NOT_FOUND
             if (context or "").startswith("List ")
             else 'Try: agent-discogs search "<title>"',
+            retryable=False,
             status=404,
         )
 
@@ -315,6 +356,7 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
             "not_found",
             f"{context or 'Seller'} not found.",
             _SELLER_NOT_FOUND,
+            retryable=False,
             status=404,
         )
 
@@ -325,6 +367,7 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
         return ErrorInfo(
             "forbidden",
             "Access forbidden. This endpoint may require different permissions.",
+            retryable=False,
             status=403,
         )
 
@@ -350,6 +393,8 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
             "rate_limited",
             message,
             f"{wait} {_rate_budget(rl)}",
+            # Without credentials the retry gets a 401 (`_rate_budget()`).
+            retryable=auth_mode() != "none",
             retry_after=retry_after,
             status=429,
             limit=None if rl is None else rl.limit,
@@ -364,6 +409,7 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
         return ErrorInfo(
             "api_error",
             f"API error ({status}): {detail}" if detail else f"API error ({status}).",
+            retryable=_retryable_status(status),
             status=status,
         )
 
@@ -379,6 +425,7 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
             if exc.transient
             else "Retrying will not help: check your proxy, protocol, or network "
             "configuration.",
+            retryable=exc.transient,
         )
 
     if isinstance(exc, CacheMissError):
@@ -411,13 +458,15 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
         # Never the caller's input. The SDK stores no response that fails to
         # parse, so a retry asks Discogs again. `--fresh` is for
         # `search --added-since`, whose responses parse and are cached before
-        # its order check rejects them.
+        # its order check rejects them: whether a rerun reads them again
+        # depends on the cache, so its `retryable` stays unknown.
         detail = sanitize.summary(_bad_response_detail(exc))
         return ErrorInfo(
             "bad_response",
             f"Discogs sent a response that cannot be read: {detail}",
             "Not caused by your arguments. Retry in a moment, or with --fresh "
             "if the same error repeats.",
+            retryable=None if _is_date_order(exc) else True,
         )
 
     if isinstance(exc, UnknownFormatError):
@@ -438,6 +487,7 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
             "agent-discogs does not know this format. Please report it at "
             f"https://github.com/jmfontaine/agent-discogs/issues, naming the "
             f"field{shown}.",
+            retryable=False,
         )
 
     if isinstance(exc, UserRequiredError):
@@ -472,9 +522,9 @@ def format_error(
 
 
 def error_document(exc: Exception, context: str | None = None) -> dict[str, Any]:
-    """`{"code": ..., "message": ..., "hint": ...}` with empty fields omitted, so
-    agents can test `error.code` and read `error.retry_after` without null
-    checks on every field."""
+    """`{"code": ..., "message": ..., "hint": ...}` with unknown (None) fields
+    omitted, so agents can test `error.code` and read `error.retry_after`
+    without null checks on every field; a False `retryable` and a 0 stay."""
     return {k: v for k, v in asdict(classify(exc, context)).items() if v is not None}
 
 

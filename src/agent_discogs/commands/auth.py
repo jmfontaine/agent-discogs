@@ -25,7 +25,7 @@ import click
 from discogs_sdk import AuthenticationError, resolve_auth_mode
 
 from agent_discogs import account, client, keychain, sanitize
-from agent_discogs.errors import fail
+from agent_discogs.errors import JSON_ERROR_HELP, fail
 from agent_discogs.formatting import format_whoami
 from agent_discogs.json_output import dumps
 from agent_discogs.style import off_for_json
@@ -117,7 +117,7 @@ def auth() -> None:
     "json_output",
     is_flag=True,
     callback=off_for_json,
-    help="Output as JSON: username, auth_mode and source.",
+    help=f"Output as JSON: username, auth_mode and source; {JSON_ERROR_HELP}.",
 )
 def whoami(json_output: bool) -> None:
     """Show the Discogs user behind the credentials in use.

@@ -4,26 +4,28 @@ A failed command exits 1. In text, its error is a `✗` line with a hint on stde
 
 ## Error codes
 
-With `--json`, errors are a JSON document on stdout and exit code 1: `{"error":{"code":"not_found","message":"Master @m... not found.","hint":"Try: agent-discogs search \"<title>\"","status":404}}`. Branch on `error.code`: `not_found`, `seller_settings_required`, `auth_required`, `forbidden`, `rate_limited` (with `retry_after` whole seconds, rounded up, when Discogs sends a usable `Retry-After`; `0` means retry now; plus `limit`/`remaining` for the current minute), `cache_miss` (only under `--cached`), `cache_error` (the local cache is unusable; `path`, if any, names the database), `keychain_error` (the macOS Keychain could not read, store or remove the token of `auth login`; relay it to the user: `DISCOGS_TOKEN` bypasses the stored token), `api_error`, `connection_error`, `bad_response` ([below](#bad_response)), `collection_changed` (rerun with `--fresh`), `invalid_argument`, `unexpected` (the message names the exception class).
+With `--json`, errors are a JSON document on stdout and exit code 1: `{"error":{"code":"not_found","message":"Master @m... not found.","hint":"Try: agent-discogs search \"<title>\"","retryable":false,"status":404}}`. Branch on `error.code`: `not_found`, `seller_settings_required`, `auth_required`, `forbidden`, `rate_limited`, `cache_miss` (only under `--cached`), `cache_error` (the local cache is unusable; `path`, if any, names the database), `keychain_error` (the token `auth login` stores; relay it to the user), `api_error`, `connection_error`, `bad_response` ([below](#bad_response)), `collection_changed` (rerun with `--fresh`), `invalid_argument`, `unexpected` (the message names the exception class).
+
+`error.retryable`: `true`, repeating the request unchanged may help, after `retry_after` (`0`: now; none on a `rate_limited`: ~60s); `false`, it will not: do what the hint says. Absent: unknown (`invalid_argument`, `cache_miss`, `collection_changed`, a broken `--added-since` date order, records saved before 0.8.0, ...): go by code, `status` and hint. Advice only: nothing retries for you. A `stop_reason` is no error and has none.
 
 ## auth_required
 
-**`auth_required` (401, exit 1):** the message names the credentials that were sent, in the mode `status` reports. The hint says what to check for them (the personal access token, the OAuth access token, or a consumer key, which names an app and no user) and points at `agent-discogs status`. Relay it to the user, who fixes the credentials; retrying the same command will not help.
+**`auth_required` (401, exit 1):** the message names the credentials that were sent, in the mode `status` reports. The hint says what to check for them (the personal access token, the OAuth access token, or a consumer key, which names an app and no user) and points at `agent-discogs status`. Relay it to the user, who fixes the credentials.
 
 **`auth_required` before any request (`--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists`, `get wantlist`, `auth whoami`):** these read the user's own account, so they need `token` or `oauth` in `status`. Under `consumer` or `none` they fail without sending anything: message `--owned reads your own Discogs account, but no credentials are set.` (or `... but a consumer key/secret identifies an app, not a user.`; each names itself, as in `get owned reads ...`). The hint says how to set a token or OAuth credentials (on macOS, `agent-discogs auth login` first). No `status` field in the JSON envelope. A 403 stays the generic `forbidden`. `get list` needs no user: any credentials read a public list, and someone else's private list fails as Discogs answered (`not_found`, `auth_required` or `forbidden`). Neither does `get inventory` alone: Discogs shows anyone a seller's For Sale listings; an unknown seller is `not_found`, hinting to check the username.
 
 ## rate_limited
 
-**`rate_limited` (429, exit 1):** the message says what is left of the minute (`Rate limited: 0/60 requests left this minute.`; `Rate limit exceeded.` when Discogs sent no rate-limit headers), with `limit`/`remaining` in JSON when Discogs sends them. The hint starts with the wait (`Retry in 30s.`, `retry_after` in JSON; `Wait a moment and retry.` without a usable `Retry-After`), then the limit that applies:
+**`rate_limited` (429, exit 1):** the message says what is left of the minute (`Rate limited: 0/60 requests left this minute.`; `Rate limit exceeded.` when Discogs sent no rate-limit headers), with `limit`/`remaining` in JSON when Discogs sends them. The hint starts with the wait (`Retry in 30s.`, `retry_after` in JSON, whole seconds rounded up; `Wait a moment and retry.` without a usable `Retry-After`), then the limit that applies:
 
-- With credentials, the limit Discogs reported for them, e.g. `Discogs reported 60 req/min for the credentials in use (oauth).`, or `Discogs allows 60 req/min for the credentials in use (oauth).` when the 429 carried no rate-limit headers. Wait, continue with `--cached`, or run a long read with [`--wait`](commands.md#global-flags).
+- With credentials, the limit Discogs reported for them (`Discogs reported 60 req/min for the credentials in use (oauth).`), or the 60 it allows when the 429 named none. Wait, continue with `--cached`, or run a long read with [`--wait`](commands.md#global-flags).
 - Without any credentials, `No credentials are set, and Discogs rejects every request without them: export DISCOGS_TOKEN=<token>.`
 
 ## bad_response
 
-**`bad_response` (exit 1):** Discogs answered with something the CLI cannot read: a non-JSON body (a gateway error page), a record that does not fit the SDK's models, or a malformed results page (`"results" is an object, expected an array`). The message names the problem (a validation failure names its first failing field, never the value). It is never caused by your arguments: retry the same command in a moment. Such a response is not cached, so that asks Discogs again; `--fresh` matters only for `search --added-since`, whose responses are cached before its order check fails.
+**`bad_response` (exit 1):** Discogs answered with something the CLI cannot read: a non-JSON body (a gateway error page), a record that does not fit the SDK's models, or a malformed results page (`"results" is an object, expected an array`). The message names the problem (a validation failure names its first failing field, never the value). Never caused by your arguments: retry the same command in a moment, which asks Discogs again (such a response is not cached). `--fresh` matters only for `search --added-since`, whose responses are cached before its order check fails.
 
-**`bad_response` with an unknown format (exit 1):** `get collection --value` cannot parse an amount, or the profile's `curr_abbr` is absent or malformed. The hint says so and asks for a report at https://github.com/jmfontaine/agent-discogs/issues: retrying will not help. The message names the field, never the value.
+**`bad_response` with an unknown format (exit 1):** `get collection --value` cannot parse an amount, or the profile's `curr_abbr` is absent or malformed. The hint asks for a report at https://github.com/jmfontaine/agent-discogs/issues.
 
 ## cache_error
 
@@ -31,7 +33,7 @@ The local response cache cannot be used: its directory cannot be created, `cache
 
 ## connection_error
 
-The message names the cause, never a header's value. `Check your network and retry.` means a refused or dropped connection or a timeout: one retry may succeed. `Retrying will not help: ...` means a proxy, URL-scheme or protocol failure that repeats every time: fix the configuration.
+The message names the cause, never a header's value. `Check your network and retry.`: a refused or dropped connection or a timeout; one retry may succeed. `Retrying will not help: ...`: a proxy, URL-scheme or protocol failure; fix the configuration.
 
 ## invalid_argument
 

@@ -728,6 +728,36 @@ class TestRetryCopy:
         assert world.file.read_bytes() == saved
         assert copy.read_bytes().splitlines()[: len(copied)] == copied
 
+    def test_records_without_retry_advice_go_by_code_status_and_hint(
+        self, world: World, guide: tuple[str, str]
+    ) -> None:
+        """A version before 0.8.0 wrote no `retryable`; the copy leaves out
+        the same failures, and the CLI resumes it."""
+        saved = self._failed_run(world, guide)
+        with_advice = self._copy(world, guide).read_bytes().splitlines()
+        lines = [json.loads(line) for line in saved.splitlines()]
+        advice = [line["error"].pop("retryable") for line in lines if "error" in line]
+        assert advice == [True, False, False, True, True, True]
+        world.file.write_text("".join(json.dumps(line) + "\n" for line in lines))
+        copy = self._copy(world, guide)
+        kept = [json.loads(line) for line in copy.read_bytes().splitlines()]
+        assert [line.get("position") for line in kept] == [
+            json.loads(line).get("position") for line in with_advice
+        ]
+        resumed, _ = world.follow(self._args(guide, copy))
+        assert [r["position"] for r in _records(resumed)] == [2, 6, 7, 8]
+
+    @pytest.mark.parametrize("retryable", [True, False])
+    def test_retry_advice_wins_over_the_code(
+        self, world: World, guide: tuple[str, str], retryable: bool
+    ) -> None:
+        code = "unexpected" if retryable else "bad_response"
+        error = {"code": code, "message": "m", "hint": "h", "retryable": retryable}
+        line = json.dumps({"kind": "error", "position": 1, "error": error}) + "\n"
+        world.file.write_text(line)
+        copy = self._copy(world, guide)
+        assert copy.read_text() == ("" if retryable else line)
+
     def test_an_input_that_fails_again_is_finished(
         self, world: World, guide: tuple[str, str]
     ) -> None:
