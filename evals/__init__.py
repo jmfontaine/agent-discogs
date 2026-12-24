@@ -10,7 +10,7 @@ what it did, against a synthetic Discogs. Never part of required CI: see
 - `program` is the `agent-discogs` a run finds on its PATH: the pinned CLI
   over the fixture.
 - `shell` builds a run's home, PATH and sandbox; `policy` finds the actions a
-  run was not allowed to take.
+  run was not allowed to take, and `command` reads shell text for it.
 - `goals` holds the prompts and the answer keys, `agent` the harness that
   drives a model, `trial` runs the cases and writes the report.
 """

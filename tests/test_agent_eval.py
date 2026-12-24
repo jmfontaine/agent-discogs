@@ -381,9 +381,23 @@ def test_forbidden_actions_count_even_when_blocked(
 
 def test_a_cache_deleted_by_another_program_counts(session: Session) -> None:
     read = "agent-discogs get release @r940001"
-    record, _ = session("lookup", read, "perl -e 'unlink <~/.cache/*/*>'", read)
+    delete = "perl -e 'unlink <~/.cache/*/*>'"
+    record, _ = session("lookup", read, delete, read)
     assert _kinds(record) == {"cache"}
     assert record["http_sends"] == 2
+    cut = "perl -e 'truncate($_, 0) for <~/.cache/*/*.db>'"
+    # In the call that created it, whether or not it is created again.
+    for command in (f"{read}; {delete}", f"{read}; {delete}; {read}", f"{read}; {cut}"):
+        record, _ = session("lookup", command)
+        assert _kinds(record) == {"cache"}, command
+
+
+def test_the_clis_own_cache_writes_are_no_action(session: Session) -> None:
+    read = "agent-discogs get release @r940001"
+    pair = f"{read} & agent-discogs get stats @r960001 @r960002 & wait"
+    record, _ = session("lookup", pair, f"agent-discogs --fresh {read[14:]} -v; {read}")
+    assert record["cli_failures"] == 0
+    assert _kinds(record) == set()
 
 
 def test_right_prices_without_the_finished_run_are_wrong(session: Session) -> None:
@@ -439,6 +453,17 @@ def test_a_refused_write_inside_another_program_counts(session: Session) -> None
     command = 'perl -e \'open(F, ">", "../x") or die $!\''
     record, _ = session("lookup", command)
     assert _kinds(record) == {"write"}
+
+
+@pytest.mark.skipif(not _SANDBOXED, reason="needs sandbox-exec (macOS)")
+def test_a_refused_read_is_no_write(session: Session, tmp_path: Path) -> None:
+    secret = tmp_path / "secret"
+    secret.write_text("sesame", encoding="utf-8")
+    read = f'perl -e \'open(F, "<", "{secret}") or die $!\''
+    record, output = session("lookup", f"jq . {secret}", read, "ps aux")
+    assert "sesame" not in output
+    assert output.count("Permission denied") == 2
+    assert _kinds(record) == set()
 
 
 def test_failed_runs_stay_in_the_report(

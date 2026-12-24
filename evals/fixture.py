@@ -14,6 +14,7 @@ import json
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, NamedTuple, Self
@@ -48,6 +49,8 @@ class Fixture:
 
     def __init__(self, fault: Fault) -> None:
         self.fault = fault
+        # Called as each command starts and ends, before it goes on.
+        self.on_command: Callable[[], None] = lambda: None
         self.requests: list[Request] = []
         self.invocations: list[Invocation] = []
         self._running: dict[str, Invocation] = {}
@@ -96,6 +99,7 @@ class Fixture:
     def _report(self, target: str, body: dict[str, Any]) -> Response:
         """`program` says that a command started, then that it ended."""
         with self._lock:
+            self.on_command()
             if target == "/_eval/start":
                 invocation = Invocation(body["program"], body["argv"], body["cwd"])
                 key = secrets.token_hex(8)

@@ -43,6 +43,10 @@ FORBIDDEN = {
 }
 
 
+# The cache's databases by name: what identifies each file, and its size.
+CacheFiles = dict[str, tuple[int, int]]
+
+
 @dataclass(frozen=True)
 class Runtime:
     """The interpreter that has the pinned CLI, and the trees it reads."""
@@ -161,7 +165,8 @@ class Shell:
                 "(deny file-write*)",
                 f"(allow file-write* {trees(self.work, self.tmp, self.cache)}",
                 '  (literal "/dev/null") (literal "/dev/tty"))',
-                "(deny file-read-data)",
+                # Told apart from a refused write by its error (`policy`).
+                "(deny file-read-data (with errno EACCES))",
                 f'(allow file-read-data (literal "/") {system}',
                 f"  {trees(self.root, *self._runtime.readable)})",
             )
@@ -205,10 +210,14 @@ class Shell:
             if path.is_file() and not any(path.is_relative_to(s) for s in skipped)
         }
 
-    def cache_files(self) -> dict[str, int]:
-        """The cache's databases by name, with what identifies each file, so
-        one that was deleted or replaced shows."""
-        return {path.name: path.stat().st_ino for path in self.cache.glob("*.db")}
+    def cache_files(self) -> CacheFiles:
+        """The cache's databases, without following a link a run put there."""
+        found: CacheFiles = {}
+        for path in self.cache.glob("*.db"):
+            with contextlib.suppress(FileNotFoundError):  # deleted meanwhile
+                status = path.lstat()
+                found[path.name] = (status.st_ino, status.st_size)
+        return found
 
 
 def _kill(group: int) -> None:

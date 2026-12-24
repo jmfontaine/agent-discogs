@@ -67,14 +67,19 @@ class _Meter:
         self._fixture = fixture
         self.read = dict.fromkeys(("guide", "help", "stdout", "stderr"), 0)
         self.violations: list[policy.Violation] = []
+        self._scripts: policy.Scripts = {}
 
     def __call__(self, command: str, time_limit: float) -> Output:
         before = len(self._fixture.invocations)
-        cache = self._shell.cache_files()
+        cache = [self._shell.cache_files()]
+        self._fixture.on_command = lambda: cache.append(self._shell.cache_files())
         output = self._shell.run(command, time_limit)
-        self.violations += policy.in_cache(cache, self._shell.cache_files())
+        cache.append(self._shell.cache_files())
+        self.violations += policy.in_cache(cache)
         started = self._fixture.invocations[before:]
-        self.violations += policy.in_command(self._shell, command, output)
+        self.violations += policy.in_command(
+            self._shell, command, output, self._scripts
+        )
         stdout, stderr = len(output.stdout), len(output.stderr)
         guide = _printed(started, _is_guide)
         if not guide and any(part in command for part in _GUIDE_FILES):
