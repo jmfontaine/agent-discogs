@@ -11,6 +11,7 @@ import re
 import shlex
 import stat
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -319,12 +320,15 @@ class TestOtherRuns:
 def _open_with(monkeypatch: pytest.MonkeyPatch, method: str, after: int) -> None:
     """The run file on a full disk: `method` fails past its first `after`
     calls."""
-    real = Path.open
+    real = os.fdopen
 
     class Full:
         def __init__(self, file: Any) -> None:
             self._file = file
             self._calls = 0
+
+        def __iter__(self) -> Iterator[bytes]:
+            return iter(self._file)
 
         def __getattr__(self, name: str) -> Any:
             if name == method:
@@ -333,7 +337,7 @@ def _open_with(monkeypatch: pytest.MonkeyPatch, method: str, after: int) -> None
                     raise OSError(errno.ENOSPC, "No space left on device")
             return getattr(self._file, name)
 
-    monkeypatch.setattr(Path, "open", lambda *args: Full(real(*args)))
+    monkeypatch.setattr(os, "fdopen", lambda *args: Full(real(*args)))
 
 
 class TestDamage:
@@ -476,6 +480,18 @@ class TestDamage:
         result = world.run("tracks @r1 @r2")
         assert "No space left on device" in json_error(result)["message"]
         assert world.sent == ["/releases/1"]
+
+    def test_a_cut_line_that_cannot_be_dropped(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        world.run("tracks @r1")
+        world.file.write_bytes(world.file.read_bytes()[:-1])
+        saved = world.file.read_bytes()
+        _open_with(monkeypatch, "truncate", after=0)
+        result = world.run("tracks @r1")
+        assert "No space left on device" in json_error(result)["message"]
+        assert world.sent == []
+        assert world.file.read_bytes() == saved
 
     def test_a_failed_close_is_reported(
         self, world: World, monkeypatch: pytest.MonkeyPatch
