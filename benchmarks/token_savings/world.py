@@ -159,7 +159,8 @@ _ROLES = ("Main", "Main", "Main", "Appearance", "TrackAppearance")
 
 
 def work(n: int) -> Body:
-    """Row `n` of the discography. Two rows never share a title and a year."""
+    """Row `n` of the discography. Its id identifies it: two rows may share a
+    title and a year."""
     kind = "master" if _number("kind", n) % 5 < 2 else "release"  # noqa: PLR2004
     role = "Main" if kind == "master" else _pick(_ROLES, "role", n)
     title = f"{_pick(_ADJECTIVES, 'adjective', n)} {_pick(_NOUNS, 'noun', n)}"

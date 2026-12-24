@@ -113,6 +113,9 @@ Refs are stateless: `@r847868` is just the Discogs ID with a type prefix, so not
 
 `benchmarks/token_savings/` counts the tokens an agent reads through the CLI and through the Discogs API for the same questions; its [README](benchmarks/token_savings/README.md) says what is counted and how to publish new numbers. It has its own `pyproject.toml` and lock file, which pin the released agent-discogs it measures and the tokenizer, so a change to the CLI, its output or its skills never needs new numbers, and tiktoken stays out of the package and the test environment. `world.py` generates the synthetic bodies, `tasks.py` holds each path's requests and readers, `measure.py` runs both over a replay transport, `score.py` turns counts into savings. The readers follow the pinned release's text output, not this checkout's, so no test in `tests/` runs them on the CLI: `just benchmark-tokens` does, and CI does not run it. Never edit `expected.json` to make a run pass, nor the tables or `results.json` by hand.
 
+- A change to anything in `benchmarks/token_savings/` (sources, fixtures, pins, the discovery stub) needs a passing `just benchmark-tokens`, offline, before it is committed. CI cannot replace it: a response body can change and leave the answers intact, so the tests pass, while the published digest or token counts are no longer true.
+- `measure.py` runs against two versions of agent-discogs: `tests/test_token_savings.py` imports this checkout's, `just benchmark-tokens` the pinned release's. What it patches or calls in the package (`client.Discogs`, `keychain.available()`, `cli`) must therefore work in both. A change to one of these in `src/` keeps `measure.py` working with the pinned release too, or moves the pin to a release that has the change.
+
 ## Dependencies
 
 - Runtime: `click`, `discogs-sdk`, `pydantic`, each with a `>=` minimum. CI's
