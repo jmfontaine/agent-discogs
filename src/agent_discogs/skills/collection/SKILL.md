@@ -15,10 +15,10 @@ This skill assumes you have read `agent-discogs skills get core` (setup, refs, b
 - **Do I own any pressing of this master?** `get owned @m...`: `@m3719 owned ×3 in 2 releases`, then each release owned with its folders, or `@m3719 not owned`. It reads your whole collection once per command, where `get versions @m... --owned` costs a request per 100 versions.
 - **What is in my collection?** `get collection`, one row per copy, 5 a page (`--limit` 1-100, `--page`). `--sort label|artist|title|catno|format|rating|added|year` and `--desc` go to Discogs (newest additions: `--sort added --desc`). The filters `--format`, `--genre`, `--style`, `--year`, `--label`, `--artist` and `--title` keep records matching a pattern (a whole value, any case, so `CD` is not `CDr`; `*` is any run of characters; `\*` a literal `*`; single-quote it: `--artist '\*NSYNC'`). `--artist-ref @a...` keeps releases crediting that artist (never a namesake; no track credits), and `--release-type unofficial|official` those with or without the `Unofficial Release` tag. A filter makes it a client-side scan of 100 records a request: pass `--max-requests N` and paste the printed `Continue scan:` for more. `--folder NAME` (a name as rows print it, any case) lists one folder: alone it pages server-side, with a filter it scans that folder only. `--fields` adds each copy's notes and custom fields by name to its row (`· Media Condition: VG+ · Notes: Shelf A3`; JSON `fields`), for condition or shelf questions: 1 more request, not with `--json --full`.
 - **How many records do I own per label, year, decade, format, genre, style or artist?** `get collection --count-by KEY`: one `value: count` line per value, largest first (`--top N` for the N largest), from one read of the whole collection (1 request per 100 records, the pages `--owned` caches). The filters and `--folder` narrow what is counted. A record counts once per distinct value, so the counts can add up to more than the records.
-- **What do I own more than once?** `get collection --duplicates release` (two copies of one pressing) or `--duplicates master` (any two pressings of one album, as `@m3719 owned ×3 in 2 releases` and a row per release): most copies first, each row with `owned ×N` and its copies' folders. Same read as `--count-by`, plus the folder list. The filters choose the records checked (`--format Vinyl --duplicates master`), `--folder` checks one folder. A stopped read (`--max-requests`, a 429) ends in `Copies and groups may be missing: ...`.
+- **What do I own more than once?** `get collection --duplicates release` (two copies of one pressing) or `--duplicates master` (any two pressings of one album, as `@m3719 owned ×3 in 2 releases` and a row per release; records with no master are counted apart, not checked): most copies first, each row with `owned ×N` and its copies' folders. Same read as `--count-by`, plus the folder list. The filters choose the records checked (`--format Vinyl --duplicates master`), `--folder` checks one folder. A stopped read (`--max-requests`, a 429) ends in `Copies and groups may be missing: ...`.
 - **Which releases, or albums, do I own, each once?** `get collection --distinct release` or `--distinct master`: one row each, from one copy (`· owned`) up (`· owned ×N`); by master, a release with none keeps its own row (`· no master`). The filters apply first; the read is that of `--duplicates`, and every group prints: narrow it.
 - **What should I listen to? Pick something at random.** `get collection --random` (one record) or `--random 3`: rows drawn uniformly, one per copy, in collection order. Unfiltered it reads only page 1 and the pages of its picks (3 or 4 requests cold for one); with a filter (`--random --genre Jazz --format Vinyl`) it reads the whole collection, then draws from the matches (`--max-requests` there draws from the part read). A 429 on an unfiltered draw is an error.
-- **What is my collection worth?** `get collection --value`: Discogs' estimate of the whole collection (min, median, max) in your profile's currency. It takes no other flag.
+- **What is my collection worth?** `get collection --value`: Discogs' estimate of the whole collection (min, median, max) in your profile's currency, not of a folder or a record. It takes no other flag.
 - **What is on my lists?** `get lists` gives each list's id; `get list <id>` its items, with refs to pass to `get`. `get list` needs no user for a public list: any credentials do, a consumer key/secret included.
 
 The output of each, line by line and in JSON, is in [commands](references/commands.md): `agent-discogs skills get collection --ref commands`.
@@ -29,15 +29,12 @@ The output of each, line by line and in JSON, is in [commands](references/comman
 
 | Goal | Commands |
 |------|----------|
-| Which of my records are ...? | `get collection --style Techno --format 12\" --max-requests 20` (the filters above; 1 request per 100 records scanned, paste the printed `Continue scan:` for more). By artist: `get collection --artist 'Miles*' --max-requests 20`. What is in my folder X? `get collection --folder X` (alone: server-side pages, 3 requests cold). What did I add lately? `get collection --sort added --desc`. Needs a token or OAuth |
-| How many records do I own per label / decade / genre? | `get collection --count-by label` (keys: `label`, `year`, `decade`, `format`, `genre`, `style`, `artist`; `--top 10` for the largest; add a filter to count a subset: `--style Techno --count-by label`). Reads the whole collection: 1 request + 1 per 100 records cold, free while cached, `--max-requests N` gives partial counts flagged in the header. Needs a token or OAuth |
-| Do I own anything twice? | `get collection --duplicates release` (same pressing) or `--duplicates master` (any pressings of one album; records with no master are counted apart, not checked). Reads the whole collection: 2 requests + 1 per 100 records cold. Needs a token or OAuth |
+| Which of my records are ...? | `get collection --style Techno --format 12\" --max-requests 20` (the filters above; 1 request per 100 records scanned, paste the printed `Continue scan:` for more). By artist: `get collection --artist 'Miles*' --max-requests 20`. What is in my folder X? `get collection --folder X` (alone: server-side pages, 3 requests cold). What did I add lately? `get collection --sort added --desc` |
+| How many records do I own per label / decade / genre? | `get collection --count-by label` (keys: `label`, `year`, `decade`, `format`, `genre`, `style`, `artist`; `--top 10` for the largest; add a filter to count a subset: `--style Techno --count-by label`). `--max-requests N` gives partial counts flagged in the header |
 | Which unofficial CDs, or bootleg CDs, by X do I own? | `search artist "X"` → `get collection --release-type unofficial --format CD --artist-ref @a... --distinct release` (`--format CDr` for CDrs, no `--format` for all; `3 releases in 4 of 250 records`: 3 releases, 4 copies). For *all unofficial*, that is the answer. For *bootlegs* (unreleased live or studio material), these are only candidates, counterfeits and pirates included: follow Unofficial releases in `agent-discogs skills get pressings` before giving a result or total |
-| What should I listen to? | `get collection --random` (one record; `--random 3` for three; add a filter to draw from a subset: `--random --style Techno`). Unfiltered: 3 + 1 per other page holding a pick cold; filtered: the whole collection. Needs a token or OAuth |
-| What is my collection worth? | `get collection --value` (min, median and max, in your profile's currency; 3 requests). Needs a token or OAuth |
-| Which of these do I own? | Add `--owned` to the listing: `search release --artist "Nine Inch Nails" --year 1994 --release-type unofficial --limit 100 --owned` (also `get versions @m... --owned`, `get releases @a... --owned`, `get releases @l... --owned`); for a few refs, `get owned @r... @r...`. Needs a token or OAuth |
-| Do I own any pressing of X? | `search master "<title>"` → `get owned @m...` (lists the releases you own). Needs a token or OAuth |
-| What is on my list X? | `get lists` (find X's id) → `get list <id>` → follow an item's `@r...`/`@m...`/`@a...`/`@l...` into `get`. Needs a token or OAuth for `get lists` |
+| Which of these do I own? | Add `--owned` to the listing: `search release --artist "Nine Inch Nails" --year 1994 --release-type unofficial --limit 100 --owned` (also `get versions @m... --owned`, `get releases @a... --owned`, `get releases @l... --owned`); for a few refs, `get owned @r... @r...` |
+| Do I own any pressing of X? | `search master "<title>"` → `get owned @m...` (lists the releases you own) |
+| What is on my list X? | `get lists` (find X's id) → `get list <id>` → follow an item's `@r...`/`@m...`/`@a...`/`@l...` into `get` |
 
 ## Budget
 
@@ -70,7 +67,7 @@ agent-discogs get owned @m3719
 agent-discogs price @r847868 @r352665
 ```
 
-`get owned` prints `@m3719 owned ×3 in 2 releases`, then each release you own with its folders; price those. `price` needs seller settings on the account; without them, `get stats @r...` gives the count for sale and the lowest price (2 requests per ref).
+`get owned` prints `@m3719 owned ×3 in 2 releases`, then each release you own with its folders; price those, once you know the condition of each copy: `price` suggests an amount per grade, for some grades only. It needs seller settings on the account; without them, `get stats @r...` gives only asking prices (2 requests per ref).
 
 Cost: 1 (the username) + 1 per 100 collection records + 1 (the folder list), then 3 per release priced.
 
@@ -245,29 +242,29 @@ Cost: 3 (the username, the profile and the value).
 
 Status: not possible (Discogs' value of a folder); works, costly (an estimate of your own)
 
-Why not: Discogs values the whole collection only. For an estimate, list the folder's releases and add up their prices:
+Why not: Discogs values the whole collection only. Your own estimate adds up the suggestion for each copy's media grade (needs seller settings):
 
 ```bash
-agent-discogs get collection --folder "<folder>" --json --limit 100
-agent-discogs get stats @r847868 @r352665
+agent-discogs get collection --folder "<folder>" --fields --json --limit 100
+agent-discogs price @r847868 @r352665
 ```
 
-`get stats` gives each release's count for sale and lowest price (an asking price, not a value); with seller settings, `price @r...` gives the suggestion per condition (3 requests per release).
+`fields` holds each copy's media and sleeve condition when recorded: ask for the rest, and name the sleeves graded lower. Keep one subtotal per currency. List apart the copies with no grade, no suggestion for it or a failed lookup, and fill none in: "EUR 410 for 12 of 15 copies, 3 without a price" is a partial estimate, not the folder's value. Without seller settings there is no estimate: `get stats` gives only the lowest asks.
 
-Cost: 3 (the username, the folder list and the page) + 2 per release, any number of refs a command.
+Cost: 3 (the username, the folder list and the field names) + 1 per 100 copies + 3 per release, any number of refs a command.
 
 Would need: a value per folder (Discogs API limit).
 
 ### C3 Which of my records are worth over $50?
 
-Status: works, costly
+Status: works, costly (a screen of asking prices)
 
 ```bash
 agent-discogs get collection --json --limit 100
 agent-discogs get stats @r847868 @r352665 --currency USD
 ```
 
-List your releases, then keep those whose lowest price is over 50: the only per-release number without seller settings. With them, `price @r...` gives the suggestion per condition (3 requests per release).
+List your releases, then keep those whose lowest price is over 50. That screens asking prices: report "lowest ask over USD 50", not "worth over". A release with none for sale is unknown, and one below 50 can be worth more in your copy's grade. With seller settings, `price @r...` has the suggestions per grade (3 requests per release).
 
 Cost: 2 + 1 per 100 copies, then 2 per release: 500 records take about 1,000 requests, 17 minutes of budget. A command takes any number of refs, but one sending more than the minute's budget ends in 429s unless the global `--wait` paces it: about 25 refs (50 requests) a minute.
 
@@ -281,7 +278,7 @@ Status: works, costly
 agent-discogs get releases @l647 --owned --limit 100
 ```
 
-Each row ends `· owned`, `· owned ×2` or `· not owned`, from the count on the row; paste the printed `Next page:` for more.
+Each row ends in its ownership mark. Read every `Next page:`, then group the rows by ref: a release can have several rows, on any page. Two rows of `@r847868` with different numbers, both `· owned ×2`, are 1 release, 2 numbers and 2 copies, not 4. Different refs that share a number are different releases. An unread page leaves its releases unknown, not missing. For the numbers, keep every row.
 
 Cost: 1 (the label's name; none with `--json`) + 1 per 100 catalogue rows.
 
@@ -303,7 +300,7 @@ Cost: 1 (the username) + 1 per 100 records.
 
 Status: works, costly
 
-Find the labels (or artists, styles) you own most, then list a catalogue with ownership marks and suggest its `· not owned` rows:
+Find the labels (or artists, styles) you own most, then list a catalogue with ownership marks and suggest its `· not owned` releases, each ref once (D6):
 
 ```bash
 agent-discogs get collection --count-by label --top 5

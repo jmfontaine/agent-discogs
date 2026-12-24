@@ -629,7 +629,7 @@ Releases on @l281 "Blue Note" (page 1, 2 of 40,221 results; 1 repeated row dropp
 
 - **Server-side pages** (`--page`, the default): the rule applies to the one page Discogs returned, so a page can show fewer rows than `--limit`. The total is Discogs' own and still counts the repeats; `Next page:` is `--page N+1`, and dropping a row costs no request.
 - **The `--year` scan** drops a repeat as it reads, comparing each row with the row before it in the listing, whatever its year, so the page still fills with `--limit` distinct matches. The note counts the dropped repeats of matching rows; the cursor names the next row to scan and the cost is the scan's ([What commands cost](caching-and-budget.md#what-commands-cost)), as without repeats.
-- A release listed twice with a different catalogue number or format is two rows, and both stay. Artist discographies are not affected: a release on several rows there carries a different `role` on each.
+- A release listed twice with a different catalogue number or format is two rows, and both stay, next to each other or pages apart. To count releases, group the rows of every page by ref; `--owned` marks each of these rows with the same copies, so count them once. Artist discographies are not affected: a release on several rows there carries a different `role` on each.
 - Only a repeat within one page is seen: when the two rows of a pair fall on either side of a page break, the next page starts with the last row of the page before (about one page in five at the default `--limit 5`; `--limit 100` nearly always avoids it). A `--year` page that fills on the first of two equal rows likewise leaves the second to start the next page.
 
 Under `--json`, `pagination` adds `duplicates_dropped` when the page dropped any row (see [Pagination](json-output.md#pagination)). `--owned` marks the rows that remain.
@@ -711,7 +711,9 @@ agent-discogs tracks @r352665
 agent-discogs price @r352665
 ```
 
-`price` prints each amount with the ISO currency code Discogs returns, never a symbol: `Mint (M): EUR 20.00`, `Lowest: GBP 9.99`. Under `--json` every price carries its `currency`: `"suggestions":{"Mint (M)":{"value":20.0,"currency":"EUR"}}`, `"market":{"for_sale":9,"lowest":9.99,"currency":"GBP"}`.
+`price` prints each amount with the ISO currency code Discogs returns, never a symbol: `Mint (M): EUR 20.00`, `Lowest: GBP 9.99`. Under `--json` every price carries its `currency`: `"suggestions":{"Mint (M)":{"value":20.0,"currency":"EUR"}}`, `"market":{"for_sale":9,"lowest":9.99,"currency":"GBP"}`. The two currencies can differ, as here: suggestions come in the account's selling currency.
+
+`price` shows a suggestion only for the conditions Discogs sends one for, and `No price suggestions available` when it sends none (JSON: no `suggestions` key). A suggestion is not a sale, and the lowest price is what a seller asks, whatever the condition of that copy.
 
 The `Market: 9 for sale from 9.36` line of `get release` and `get master` is a bare amount: Discogs prices it in the token account's buyer currency (USD when the credentials name no account, such as a consumer key/secret) without naming it, so there it has no code and no `currency` key. Use [`get stats`](#stats) (the count, the lowest price and the community numbers, no seller settings needed) or `price` when the currency matters.
 
