@@ -40,6 +40,11 @@ dead-code:
         exit 1
     fi
 
+# Measure how well a model completes Discogs tasks, against a synthetic Discogs (opt-in; see evals/README.md)
+[positional-arguments]
+eval-agents *args:
+    uv run python -m evals "$@"
+
 # Run formatters
 format:
     uv run pyproject-fmt pyproject.toml
