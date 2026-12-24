@@ -207,6 +207,15 @@ Its format lists one entry per physical format, separated by `;`: the quantity w
 
 `-v, --verbose` on `release` appends notes, credits, identifiers, and [companies](#companies-and-images) in one call, at no extra request; `-c, --compact` replaces the tracklist with a one-line `Tracks: 14 (65:01)` summary; the total is omitted when any track lacks a duration or has one that is not a number of minutes and seconds (use `tracks` when the tracklist is what you want).
 
+`--include GROUP`, with `--json` or `--jsonl`, adds only the parts of `-v` you name: `notes`, `credits`, `identifiers`, `companies` or `images`. Repeat it for more than one; order and repetition do not matter. It sends no extra request, and leaving out the images makes most of the difference in size: they are often half of a `-v` document.
+
+```bash
+agent-discogs get release @r847868 --include notes --include companies --json
+agent-discogs get release @r847868 @r352665 -c --include identifiers --jsonl
+```
+
+It does not go with text output, with `-v` (every group) or with `--full` (the complete record).
+
 `--master-year` ends the `Master:` line with the master's year, the year of the work rather than of this pressing: `get release @r352665 --master-year` prints `Master: @m3719 (1994)` for a 2004 release (`--json`: `master_year` next to `master`; `--json --full`: a top-level `master_year` beside the record's keys). For a release that has a master it sends `GET /masters/{id}` after the release is read, the request `get master` sends, so the two share the cache and releases of one master share one request (except under `--fresh`; counts in [What commands cost](caching-and-budget.md#what-commands-cost)). A release with no master has no `Master:` line and sends nothing more; a master year Discogs does not know (`0`) prints no year. Two failures of that request leave the release whole, with exit code 0: a `--cached` miss and a deleted master (404) print the reason in place of the year (`Master: @m3719 · ✗ Not cached: GET /masters/3719`), and `--json` carries `master_year_error` (`code` `cache_miss` or `not_found`, and `message`) instead of `master_year`. Any other failure of it (a 429, a 5xx, a connection error, a response that does not parse) fails the ref as usual: its `✗` block, exit 1, the release not printed; the release is cached by then (not under `--fresh`), so a rerun costs only the master request.
 
 Index tracks (a suite or medley split into parts) list their sub-tracks indented beneath them. The compact count includes each part, and the total sums the parts' durations; when a part is untimed, the index track's own duration stands in for the suite.
@@ -224,7 +233,7 @@ Pressed By: Specialty Records Corporation [@l27576]
 
 They tell apart pressings that share a barcode and a catalog number but come from different plants. A company with no id prints without a ref, one with no name as `(no name)`, and a release with none as `(no companies listed)`. The names come with the release: no company is looked up.
 
-Images are in JSON output only (`--json` or `--jsonl`): `release -v --json` lists the URL of each full-size image, such as a label photo, under [`images`](json-output.md#companies-and-images). The CLI never downloads an image.
+Images are in JSON output only (`--json` or `--jsonl`): `release -v --json`, or `release --include images --json`, lists the URL of each full-size image, such as a label photo, under [`images`](json-output.md#companies-and-images). The CLI never downloads an image.
 
 ### Profiles and notes
 
@@ -671,7 +680,7 @@ Each flag applies only to the nouns below. Any other flag you pass (even `--limi
 
 | Noun | Flags besides `--json` / `--full`, and `--jsonl` / `--progress` / `--resume` on a noun that takes refs |
 |---|---|
-| `release` | `-v, --verbose`, `-c, --compact`, `--master-year`, `--max-requests` |
+| `release` | `-v, --verbose`, `--include` (with `--json` or `--jsonl`, not with `-v` or `--full`), `-c, --compact`, `--master-year`, `--max-requests` |
 | `releases @a...` | `--limit`, `--page`, `--role`, `--sort year\|title\|format`, `--desc`, `--owned`, `--wanted`, `--max-requests`, `--after` (with `--role`) |
 | `releases @l...` | `--limit`, `--page`, `--year`, `--owned`, `--wanted`, `--max-requests`, `--after` (with `--year`) |
 | `versions` | `--limit`, `--page`, `--country`, `--format`, `--label`, `--year`, `--sort released\|title\|format\|label\|catno\|country`, `--desc`, `--release-type official\|unofficial\|all`, `--owned`, `--wanted`, `--market`, `--currency` (with `--market`), `--max-requests`, `--after` (with a `--release-type` scan) |
