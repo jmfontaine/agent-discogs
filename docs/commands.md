@@ -255,7 +255,7 @@ An opening tag Discogs never closes ends with the field, and a closing tag with 
 
 ### credits and identifiers
 
-`credits` lists who did what on a release, grouped by role, each person with an artist ref. It includes credits Discogs files on individual tracks and sub-tracks: each person appears once per role with the tracks the credit covers, and no track list means all tracks or tracks Discogs does not specify.
+`credits` lists who did what on a release, grouped by role, each person with an artist ref unless Discogs links the credit to no artist. It includes credits Discogs files on individual tracks and sub-tracks: each person appears once per role with the tracks the credit covers, and no track list means all tracks or tracks Discogs does not specify.
 
 `identifiers` lists barcodes, matrix/runout etchings, and other codes: the data that tells two pressings with the same catalog number apart.
 

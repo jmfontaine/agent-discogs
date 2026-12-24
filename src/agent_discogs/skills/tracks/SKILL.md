@@ -1,6 +1,6 @@
 ---
 name: tracks
-description: Track research across Discogs releases. Load it when a task asks which releases carry a track, which tracks are on no album, what bonus tracks an edition adds, which compilations or soundtracks an artist appears on, what two artists recorded together, which other versions of a track exist, or who remixed whom. It is a guide, not the `tracks` command, which prints one release's tracklist.
+description: Track research across Discogs releases. Load it when a task asks which releases carry a track, which tracks are on no album, what bonus tracks an edition adds, which compilations or soundtracks an artist appears on, what two artists recorded together, which other versions of a track exist, who remixed whom, or who is credited on a track. It is a guide, not the `tracks` command, which prints one release's tracklist.
 allowed-tools: Bash(agent-discogs:*)
 ---
 
@@ -14,7 +14,7 @@ Two things share the name: `agent-discogs skills get tracks` prints this guide, 
 
 Discogs has no track entity: a track is a line in the tracklist of each release that carries it, with no ID that links the lines. A search finds candidate releases; their tracklists and credits give the answer.
 
-1. **Fix the artist.** Take the `[@a...]` ref, not the name: `Coil` and `Icon Of Coil` both answer `search artist "Coil"`, and `Name (2)` is someone else than `Name`. See [Same Name, Another Artist](references/track-research.md#same-name-another-artist).
+1. **Fix the artist.** Take the `[@a...]` ref, not the name: `Coil` and `Icon Of Coil` both answer `search artist "Coil"`, and `Name (2)` is someone else than `Name`. See [Artist Identity](references/track-research.md#artist-identity).
 2. **Name what you compare with** before you say "non-album", "bonus" or "exclusive": which albums, which editions, official releases only or not. See [The Comparison Set](references/track-research.md#the-comparison-set).
 3. **Find candidates**: `search master` for one row per album or single, `search release` for each edition and for releases with no master.
 4. **Read the release**, not only its master: `tracks @r...` for positions, version names and parts, `get credits @r...` for roles. Both read the same response, so the second is free. See [From Master to Tracklist](references/track-research.md#from-master-to-tracklist).
@@ -25,9 +25,12 @@ Discogs has no track entity: a track is a line in the tracklist of each release 
 
 | To find | Pass | Misses |
 |---|---|---|
-| Releases with the artist in the header | `--artist "<name>"` | Releases that name the artist only on a track or a credit, such as a soundtrack by `Various` |
+| Releases billed to the artist, alone or with others (`Queen & David Bowie`) | `--artist "<name>"` | Releases that name the artist only on a track or a credit, such as a soundtrack by `Various` |
 | Releases that name the artist on a track or in the credits | `--credit "<name>"` | Releases with the artist in the header only |
-| Discography rows whose role contains a word | `get releases @a... --role <word>` | Credits that Discogs gives no such row (few engineers have one), and which track it is: open the release |
+| Discography rows whose role contains a word | `get releases @a... --role <word>` | Unlinked credits, the job behind an `Appearance` (writer, engineer), and which track it is: open the release |
+| Who did what on one release | `get credits @r...`, then `tracks @r...` | Credits nobody entered |
+
+The first two match names, not refs: namesakes answer, and releases under an alias can be missed. Check the ref on the release.
 
 `--track` matches whole words in track titles, parts of a suite included, whatever their order, case or punctuation. An apostrophe can lose matches: `"I'm Afraid Of Americans"` missed releases that `"Afraid Of Americans"` found. Retry without the word that holds it before you report no result.
 
@@ -36,6 +39,7 @@ Discogs has no track entity: a track is a line in the tracklist of each release 
 - **The same title is not the same recording.** Live takes, edits and re-recordings often share one.
 - **A close duration is not the same recording either**, and a different one does not prove another: contributors time each release apart. A missing duration is unknown, not zero.
 - **An absent credit is unknown**, not a no. Read `Notes:` (`get release @r... -v`) before you say that nobody is credited.
+- **A credit with no positions names no track.** See [what each kind supports](references/track-research.md#reading-track-credits) and [when to stop](references/track-research.md#settling-a-doubtful-credit).
 
 Discogs holds no audio and no fingerprint. Call two appearances the same recording only when a release says so, and *probable* or *unresolved* otherwise (Reporting Results in `agent-discogs skills get core`). [Comparing Titles](references/track-research.md#comparing-titles) and [Durations](references/track-research.md#durations) have the rules.
 
@@ -125,7 +129,7 @@ agent-discogs get credits @r1156598
 agent-discogs tracks @r1156598
 ```
 
-`Vocals: ..., Jon Anderson [@a...] (Ba)` is a guest on position `Ba` alone, which the tracklist shows as a part of a suite. With no positions after a name, the credit is for the whole release or for tracks nobody specified: do not pin it on one. A shared main credit (`A & B`, `A Featuring B`) is in the release's header or before the track title instead. One release with both names is no collaboration if their credits are on different tracks.
+`Vocals: ..., Jon Anderson [@a...] (Ba)` is a guest on position `Ba` alone, which the tracklist shows as a part of a suite. With no positions after a name, do not pin the credit on a track. A shared main credit (`A & B`, `A Featuring B`) is in the release's header or before the track title instead. One release with both names is no collaboration if their credits are on different tracks.
 
 Cost: 1 per 100 rows of each search + 1 per release read; `tracks` after `get credits` is free.
 

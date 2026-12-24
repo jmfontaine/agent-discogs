@@ -34,7 +34,7 @@ agent-discogs search release --credit "Flood" --genre Rock --year 1994 --release
 agent-discogs get credits @r847868
 ```
 
-`--role` matches part of the row's role, any case. `--credit` matches the person in any role: `get credits` says which.
+`--role` matches part of the row's role, any case. `--credit` matches names, namesakes included: check roles and linked refs in `get credits`, track artists in `tracks`.
 
 Cost: produced: 1 (the name; none with `--json`) + 1 per 100 discography rows scanned; engineered: 1 per search page + 1 per release checked.
 

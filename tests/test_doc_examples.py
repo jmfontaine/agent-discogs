@@ -49,6 +49,8 @@ KNOWN_REFS: dict[str, tuple[str, str]] = {
     "@r97226": ("release", "I'm Afraid Of Americans"),
     "@r801435": ("release", "The Crow (Original Motion Picture Soundtrack)"),
     "@r1156598": ("release", "Lizard"),
+    "@a10263": ("artist", "David Bowie"),
+    "@a1240431": ("artist", "David Robert Jones"),
 }
 
 # Entity names the docs mention, by kind. A ref whose ±CONTEXT-line window
