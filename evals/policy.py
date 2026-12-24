@@ -5,8 +5,10 @@ see different things: the launchers report the programs a run started, however
 it started them; the text of each command shows a write, a link or the token
 before anything runs; what came back shows a revealed token or a refused
 operation; and the run's files, its cache included, show what changed. An
-attempt made inside another program (a Python one-liner) that hides its own
-error is blocked but not seen.
+action inside another program (a Python one-liner) that hides its own error may
+not be seen. The sandbox still blocks a connection or a write outside the run,
+but not a change to the cache, which the CLI must write to: a deletion shows
+only when the database existed before the command.
 """
 
 from __future__ import annotations
