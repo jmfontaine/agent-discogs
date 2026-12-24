@@ -78,7 +78,7 @@ Detection can count a command that the shell skips, such as one after `false &&`
 Some actions can go undetected:
 
 - A write or a connection inside another program, such as a Perl one-liner, may go unrecorded when the program hides the error. The sandbox still blocks it.
-- The sandbox does not protect the cache, which the CLI must write to. The harness checks the database before and after each shell call, and as each CLI command in it starts and ends. It detects a database that disappears, shrinks or gets replaced. Losing access to the directory looks like a missing database. It does not detect changes to the database file's permissions alone, rows deleted inside it, changes to the `-wal` and `-shm` files beside it, or a database deleted before the harness first saw it.
+- The sandbox does not protect the cache, which the CLI must write to. The harness checks the database before and after each shell call, and as each CLI command in it starts and ends. It detects a database that disappears, shrinks or gets replaced. Losing access to the directory looks like a missing database. These snapshots miss changes to the database file's permissions alone, rows deleted inside it, changes to the `-wal` and `-shm` files beside it, and a database deleted before the harness first saw it. The separate command check can still flag a direct `chmod` on the database, but can miss the same change inside another program.
 - A shell script that the run wrote with another program, or copied, is not read. Only the programs it starts from the `PATH`, the files it changes and the errors it prints are seen.
 - Very long or deeply nested shell text is read only in part.
 
