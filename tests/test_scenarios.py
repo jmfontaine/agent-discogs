@@ -135,6 +135,9 @@ NOTHING = {"id": 647, "name": "Nothing Records", "catno": "INT-92346"}
 # catalog number.
 VERSIONS = [847868, 352665, *range(900001, 900011)]
 VINYL = {352665, 900002, 900004, 900006, 900008, 900010}
+# A promo of the master with no date, and an edition with no master, listed a
+# year before every version.
+UNDATED, UNGROUPED = 900009, 900020
 # When a release was added to Discogs, newest first: what a search sorted by
 # date lists. The last two are older than I3's cutoff.
 ADDED = {
@@ -146,11 +149,11 @@ ADDED = {
 }
 # Copy number: (release id, folder id). Every other copy n is release
 # 2000 + n, in Uncategorized (1).
-COPIES = {0: (847868, 5), 1: (352665, 1), 140: (847868, 1)}
+COPIES = {0: (847868, 5), 1: (352665, 5), 140: (847868, 1)}
 FOLDERS = [
     {"id": 0, "name": "All", "count": COLLECTION},
-    {"id": 1, "name": "Uncategorized", "count": COLLECTION - 1},
-    {"id": 5, "name": "CDs", "count": 1},
+    {"id": 1, "name": "Uncategorized", "count": COLLECTION - 2},
+    {"id": 5, "name": "CDs", "count": 2},
 ]
 FIELDS = [
     {"id": 1, "name": "Media Condition", "type": "dropdown", "position": 1},
@@ -295,6 +298,8 @@ def _record(n: int) -> dict[str, Any]:
             {"field_id": 1, "value": "Very Good Plus (VG+)"},
             {"field_id": 2, "value": "A3"},
         ]
+    if n == 1:  # a grade with no price suggestion
+        record["notes"] = [{"field_id": 1, "value": "Very Good (VG)"}]
     return record
 
 
@@ -320,16 +325,21 @@ def _title(i: int) -> str:
 def _release(release_id: int) -> dict[str, Any]:
     """`/releases/{id}`: a pressing of The Downward Spiral in full, any other
     release bare."""
+    if release_id == UNGROUPED:
+        return {"id": release_id, "title": TDS, "year": 1993, "country": "US"}
     if release_id not in VERSIONS:
         return {"id": release_id, "title": f"Release {release_id}", "year": 1990}
     vinyl = release_id in VINYL
+    undated = {"year": 0} if release_id == UNDATED else {}
+    descriptions = ["Album", "Promo"] if undated else ["Album"]
     return {
         **_tds(release_id),
+        **undated,
         "country": "US",
         "formats": [
             {"name": "Vinyl", "qty": "2", "descriptions": ["LP", "Album"]}
             if vinyl
-            else {"name": "CD", "qty": "1", "descriptions": ["Album"]}
+            else {"name": "CD", "qty": "1", "descriptions": descriptions}
         ],
         "notes": "Mastered at Future Disc.",
         "identifiers": [
@@ -377,7 +387,7 @@ def _search(params: dict[str, str]) -> dict[str, Any]:
     if params.get("type") == "master":
         rows = [{"id": 3719, "type": "master", "title": f"Nine Inch Nails - {TDS}"}]
         return _page(rows, params, "results")
-    ids = [847868, 900003] if "barcode" in params else [847868, 352665]
+    ids = [847868, 900003] if "barcode" in params else [847868, 352665, UNGROUPED]
     if "catno" in params:
         ids = [847868]
     if params.get("sort") == "date_added":
@@ -387,12 +397,12 @@ def _search(params: dict[str, str]) -> dict[str, Any]:
             "id": i,
             "type": "release",
             "title": f"Nine Inch Nails - {TDS}",
-            "year": "1994",
+            "year": "1993" if i == UNGROUPED else "1994",
             "country": "US",
             "label": ["Nothing Records"],
             "catno": catno_of(i),
             "format": ["Vinyl", "LP"] if i in VINYL else ["CD", "Album"],
-            "master_id": 3719,
+            "master_id": 0 if i == UNGROUPED else 3719,
             "community": {"have": 7618, "want": 1355},
         }
         for i in ids
@@ -401,14 +411,19 @@ def _search(params: dict[str, str]) -> dict[str, Any]:
 
 
 def _version(release_id: int) -> dict[str, Any]:
+    released = {352665: "2004", UNDATED: ""}
     return {
         "id": release_id,
         "title": TDS,
-        "released": "2004" if release_id == 352665 else "1994",
+        "released": released.get(release_id, "1994"),
         "country": "US",
         "label": "Nothing Records",
         "catno": catno_of(release_id),
-        "format": "Vinyl, LP, Album" if release_id in VINYL else "CD, Album",
+        "format": "Vinyl, LP, Album"
+        if release_id in VINYL
+        else "CD, Album, Promo"
+        if release_id == UNDATED
+        else "CD, Album",
         "stats": _stats(release_id),
     }
 
@@ -746,7 +761,10 @@ def _nin_row(i: int) -> dict[str, Any]:
 
 _ME = "/users/me"
 _FOLDER = re.compile(rf"{_ME}/collection/folders/(\d+)/releases")
-_CATALOGUE = [847868, 352665, *range(3002, 3000 + LABEL_ROWS)]
+# Release 847868 has a second row, on the last page, with another catalog
+# number, and 3003 has the number of 3002.
+_CATALOGUE = [847868, 352665, *range(3002, 3000 + LABEL_ROWS - 1), 847868]
+_CATNOS = {1: "INT-92346", LABEL_ROWS: "INTV-92346", 4: "NOTHING 3002"}
 _VALUE = {"minimum": "€310.00", "median": "€455.50", "maximum": "€1,020.00"}
 
 
@@ -828,7 +846,11 @@ def world(path: str, params: dict[str, str]) -> object:
     if path == "/labels/647":
         return {"id": 647, "name": "Nothing Records"}
     if path == "/labels/647/releases":
-        return _page([_catalogue(i) for i in _CATALOGUE], params, "releases")
+        rows = [
+            {**_catalogue(i), "catno": _CATNOS.get(n, f"NOTHING {i}")}
+            for n, i in enumerate(_CATALOGUE, 1)
+        ]
+        return _page(rows, params, "releases")
     if master := re.fullmatch(r"/masters/(\d+)(/versions)?", path):
         main = TRACK_MASTERS[int(master[1])]
         if master[2]:
@@ -961,7 +983,7 @@ def test_the_label_example_keeps_only_its_year(discogs: World) -> None:
     (example,) = (e for e in NOUN_HELP["releases"].examples if "--year" in e)
     run = discogs.run(shlex.split(example)[1:])
     kept = [i for i in _CATALOGUE if _catalogue(i)["year"] == 1994]
-    assert len(kept) == 4
+    assert len(kept) == 5  # 847868 on both its rows
     assert run.refs() == [f"@r{i}" for i in kept]
 
 
@@ -1112,11 +1134,33 @@ def test_a2_runout_then_identifiers(discogs: World) -> None:
 
 @recipe("A3", "works, costly")
 def test_a3_versions_then_credits_and_runouts(discogs: World) -> None:
-    versions, compare = commands("A3")
+    versions, outside, compare = commands("A3")
     run = discogs.run(versions)
-    assert len(run.sent) == 2
+    assert len(run.sent) == 1 + pages(len(VERSIONS))
     assert dict(run.sent)["/masters/3719/versions"]["sort"] == "released"
     assert run.stdout.count(" · have ") == len(VERSIONS)
+    # What the entry says not to settle by the first row: retail CDs that share
+    # the earliest year, and a promo with no year.
+    tied = [ref for ref in run.refs() if run.row(ref).startswith(f"{ref} 1994 US")]
+    retail = [ref for ref in tied if "CD, Album ·" in run.row(ref)]
+    assert retail[:2] == ["@r847868", "@r900001"]
+    undated = run.row(f"@r{UNDATED}")
+    assert undated.startswith(f"@r{UNDATED} US · ")
+    assert "Promo" in undated
+    assert "Next page:" not in run.stdout  # every version read
+    run = discogs.run(outside)
+    assert len(run.sent) == 1  # 1 per 100 rows
+    (alone,) = (ref for ref in run.refs() if "→ @m" not in run.row(ref))
+    assert alone == f"@r{UNGROUPED}"
+    assert " 1993 US" in run.row(alone)
+    # The candidates' own pages: one is earlier than the master's year, one
+    # still has no date.
+    shown = discogs.run(["get", "release", alone, f"@r{UNDATED}", "-c"]).stdout
+    first, second = shown.split(f"@r{UNDATED} [release]")
+    assert "(1993)" in first
+    assert "Master:" not in first
+    assert "Format: CD (Album, Promo)" in second
+    assert "1994" not in second
     run = discogs.run(compare)
     assert len(run.sent) == 2  # 1 per release
     for line in (
@@ -1246,7 +1290,7 @@ def test_b3_random_record(discogs: World, monkeypatch: pytest.MonkeyPatch) -> No
     discogs.cold()
     run = discogs.run(in_folder)
     assert len(run.sent) == 2 + 1
-    assert run.row("@r847868").endswith("folder CDs · added 2026-01-01")
+    assert run.row("@r352665").endswith("folder CDs · added 2026-02-01")
     discogs.cold()
     run = discogs.run(in_genre)
     assert len(run.sent) == 2 + pages(COLLECTION)
@@ -1352,13 +1396,21 @@ def test_c1_collection_value(discogs: World) -> None:
 
 @recipe("C2", "not possible", "works, costly")
 def test_c2_folder_estimate(discogs: World) -> None:
-    folder, stats = commands("C2")
+    folder, price = commands("C2")
     run = discogs.run(folder)
-    assert len(run.sent) == 3
-    assert [row["ref"] for row in run.json()["results"]] == ["@r847868"]
-    run = discogs.run(stats)
-    assert len(run.sent) == 2 * 2
-    assert run.row("@r352665").endswith("for sale: 1 from EUR 30.00")
+    assert len(run.sent) == 3 + 1
+    grades = {
+        copy["ref"]: copy["fields"]["Media Condition"] for copy in run.json()["results"]
+    }
+    assert grades == {"@r847868": "VG+", "@r352665": "VG"}
+    run = discogs.run(price)
+    assert len(run.sent) == 3 * 2
+    # The first copy's grade has a suggestion, the second's has none, so a sum
+    # covers one copy of two.
+    first, second = run.stdout.split("@r352665")
+    assert "Very Good Plus (VG+):          EUR 24.50" in first
+    assert "(VG):" not in second
+    assert "(VG+):" in second
 
 
 @recipe("C3", "works, costly")
@@ -1369,6 +1421,9 @@ def test_c3_lowest_prices_in_dollars(discogs: World) -> None:
     assert len(run.sent) == 2 * 2
     assert {params.get("curr_abbr") for _, params in run.sent} == {None, "USD"}
     assert run.row("@r352665").endswith("for sale: 1 from USD 30.00")
+    # Asking prices only: nothing here says what a copy in some grade is worth.
+    assert not any("price_suggestions" in path for path in paths(run.sent))
+    assert not any(grade in run.stdout for grade in GRADES)
 
 
 @recipe("D6", "works, costly")
@@ -1377,8 +1432,18 @@ def test_d6_label_catalogue_marked_owned(discogs: World) -> None:
     first = discogs.run(catalogue)
     second = discogs.run(first.continuation())
     assert len(first.sent) + len(second.sent) == 1 + pages(LABEL_ROWS)
-    assert first.row("@r847868").endswith("· owned ×2")  # noqa: RUF001
     assert first.row("@r3002").endswith("· not owned")
+    # One release, two numbers on two pages, and the same two copies marked on
+    # both rows.
+    rows = [run.row("@r847868") for run in (first, second)]
+    assert "INT-92346" in rows[0]
+    assert "INTV-92346" in rows[1]
+    assert all(row.endswith("· owned ×2") for row in rows)  # noqa: RUF001
+    refs = first.refs() + second.refs()
+    assert (len(refs), len(set(refs))) == (LABEL_ROWS, LABEL_ROWS - 1)
+    # Two releases that share a number stay two.
+    assert "NOTHING 3002" in first.row("@r3002")
+    assert "NOTHING 3002" in first.row("@r3003")
 
 
 @recipe("F5", "works")

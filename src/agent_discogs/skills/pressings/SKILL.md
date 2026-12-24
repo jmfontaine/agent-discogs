@@ -10,12 +10,12 @@ This skill assumes you have read `agent-discogs skills get core` (setup, refs, b
 
 ## Masters, releases, versions
 
-A master groups every version of one album; each version is a release, one product with its own label, catalog number, country, format and year. To list the pressings of an album, find its master (a release row's `→ @m...`, or `search master`) and run `get versions @m...`; to pin one pressing, search releases with filters. [references/pressings-guide.md](references/pressings-guide.md) has the model and the rules that decide what shares a master.
+A release is one product with its own label, catalog number, country, format and date. A master is a group of related releases, its versions, that contributors put together. It is no complete discography: an edition can be missing from it or have no master at all. Its tracklist is that of one version (`Main release:`), and the others can have more, fewer or other tracks. To list the versions, find the master (a release row's `→ @m...`, or `search master`) and run `get versions @m...`; to pin one pressing, or to find an edition outside the master, search releases with filters. [references/pressings-guide.md](references/pressings-guide.md) has the model and what usually shares a master.
 
 ## Telling releases apart
 
-- **Versions** — `get versions @m...` lists one row per pressing, with Discogs' community counts (`have N · want N`); `--sort released` puts the earliest first, and `--country`, `--format`, `--label` and `--year` narrow it. Unlike `search`, its `--release-type` defaults to `all`, so unofficial versions are listed too: pass `--release-type official` to drop them. `--owned` and `--wanted` mark each row with the user's own copies and wantlist at no extra request (`· owned ×2 · not wanted`; needs a token or OAuth): see `agent-discogs skills get collection` and `skills get marketplace`. `--market` ends each row with its Marketplace numbers (`· for sale: 6 from EUR 427.50`, `· for sale: 0`; `--currency CODE` for another currency), at 1 request per row: keep `--limit` small or pass `--max-requests` (details: `agent-discogs skills get marketplace`).
-- **Catalog number and barcode** — `search release --catno ...` and `search release --barcode ...` are the most precise searches. Several rows with the same catalog number are variants of one pressing: compare them with `get release` and `get identifiers`.
+- **Versions** — `get versions @m...` lists one row per pressing, with Discogs' community counts (`have N · want N`); `--sort released` orders them by the date Discogs lists (a row with no year is undated), and `--country`, `--format`, `--label` and `--year` narrow it. Unlike `search`, its `--release-type` defaults to `all`, so unofficial versions are listed too: pass `--release-type official` to drop them. `--owned` and `--wanted` mark each row with the user's own copies and wantlist at no extra request (`· owned ×2 · not wanted`; needs a token or OAuth): see `agent-discogs skills get collection` and `skills get marketplace`. `--market` ends each row with its Marketplace numbers (`· for sale: 6 from EUR 427.50`, `· for sale: 0`; `--currency CODE` for another currency), at 1 request per row: keep `--limit` small or pass `--max-requests` (details: `agent-discogs skills get marketplace`).
+- **Catalog number and barcode** — `search release --catno ...` and `search release --barcode ...` are the most precise searches. Different release refs can share a catalog number: compare them with `get release` and `get identifiers`.
 - **Identifiers** — `get identifiers @r...` prints barcodes, matrix/runout etchings, label codes and rights societies. The matrix and runout are what usually tells apart pressings that share a catalog number. To find a pressing from its runout etching, see "Find by barcode or runout" below.
 - **Several at once** — `get release @r... @r... -c` compares formats, labels, countries and dates without the tracklists; add `-v` for notes, credits, identifiers and companies.
 - **Companies** — `get release @r... -v` ends with who made the record, one line per role (`Pressed By: Specialty Records Corporation [@l27576]`, `Glass Mastered At:`, `Manufactured By:`). Compare them when pressings share a barcode and a catalog number: [Same Barcode, Different Plant](references/pressings-guide.md#same-barcode-different-plant).
@@ -34,12 +34,13 @@ Bootlegs, counterfeits and pirate copies all carry the format description "Unoff
 | Goal | Commands |
 |------|----------|
 | Compare pressings | `search master "<title>"` → `get versions @m...` |
-| Release → all its pressings | Copy `→ @m...` from any release row → `get versions @m...` |
+| Release → the other versions of its master | Copy `→ @m...` from any release row → `get versions @m...` |
 | Which pressings do I own or want? | `get versions @m... --owned --wanted` (each row carries the user's counts; no extra request) |
 | Which pressing is for sale, and cheapest? | `get versions @m... --format Vinyl --market --currency EUR --limit 20` (1 request per row on top of the page; no user needed); compare the `for sale:` tails. Discogs cannot sort versions by price |
 | Do I own any pressing of it? | `get owned @m...`: only the releases you own, from one read of your collection, however many versions (needs a token or OAuth; `agent-discogs skills get collection`) |
-| Get original pressing | `search master "<title>"` → `get versions @m... --sort released` → `get release @r...`. From a release, `get release @r... --master-year` first gives the work's year (`Master: @m3719 (1994)`, 1 more request) |
-| Pick among look-alike rows | Compare catalog number, `have N` and `want N` in the row itself; `have` is how many Discogs users own it and `want` how many want it (the community's, not yours, not identification). Many wants against few haves is a scarce pressing; few wants against many haves, a common one. Same catno on several rows means variants: see `get release @r...` |
+| Get original pressing | `search master "<title>"` → `get versions @m... --sort released --limit 100`, then compare the candidates as in A3: the first row is not the answer by itself |
+| What year does the master show? | From a release, `get release @r... --master-year` (`Master: @m3719 (1994)`, 1 more request); from a master, `get master @m...`. It is the year Discogs lists, not proof of the first issue: F2 |
+| Pick among look-alike rows | Compare catalog number, `have N` and `want N` in the row itself; `have` is how many Discogs users own it and `want` how many want it (the community's, not yours, not identification). Many wants against few haves is a scarce pressing; few wants against many haves, a common one. Different refs can share a catno: compare them with `get release @r...` |
 | Identify by catalog number | `search release --catno "INT-92346"` → `get release @r...` |
 | Find by barcode or runout | `search release --barcode "606949235024"` (digits, no spaces); `search release --artist "Human League" --barcode "A3 TOWNHOUSE" --country UK --format LP --release-type all` (runout etching; try `TOWN HOUSE` too) → `get identifiers @r...` |
 | Compare several pressings cheaply | `get release @r... @r... @r... -c` in one command; `tracks @r...` only when the tracklist matters |
@@ -96,16 +97,19 @@ Would need: an exact identifier search (Discogs API limit).
 
 Status: works, costly
 
-List the versions earliest first, then read the candidates' notes, credits (Mastered By, Lacquer Cut By), runouts and companies (Mastered At, Pressed By) side by side:
+"Original" needs a scope: the first anywhere or in one country, on any format or one, retail only or promos and test pressings too. Take it from the request, else state the one you use. List the versions by listed date, search for editions the master lacks (rows with no `→ @m...`, or with another master's), then read the candidates' dates, notes, credits (Mastered By, Lacquer Cut By), runouts and companies (Mastered At, Pressed By) side by side:
 
 ```bash
-agent-discogs get versions @m3719 --sort released --limit 20
+agent-discogs get versions @m3719 --sort released --limit 100
+agent-discogs search release "The Downward Spiral" --artist "Nine Inch Nails" --limit 100
 agent-discogs get release @r847868 @r352665 -c -v
 ```
 
+Replace the last two refs with your candidates. For the best sound, that is any edition, later remasters included. For the original, it is every row in scope that shares the earliest date, and every undated one: [Finding the Original Pressing](references/pressings-guide.md#finding-the-original-pressing) has the rules. Name one original only when the evidence rules out the others. Otherwise report the tie, the undated candidates and the pages you did not read: "Two 1994 retail CDs, @r... and @r..., tie for the earliest listed year; a promo has no date".
+
 The best sound is a judgement: Discogs holds no ratings of it, only the credits, identifiers, companies and notes to base one on.
 
-Cost: 2 (the master's title and the versions page; 1 with `--json`) + 1 per release compared.
+Cost: per master listed, 1 (its title; none with `--json`) + 1 per 100 versions; then 1 per 100 rows of the search + 1 per release compared.
 
 Would need: credits, identifiers and companies on version rows (Discogs API limit).
 
@@ -117,7 +121,7 @@ Status: works
 agent-discogs search release --catno "INT-92346" --label "Nothing Records"
 ```
 
-Several rows with one catalog number are variants of one pressing: compare them as in A3.
+Different release refs can share a catalog number: compare them as in A3.
 
 Cost: 1 per 100 rows scanned (the default `--release-type official` filters client-side): 1 for a catalog number.
 
@@ -190,7 +194,7 @@ Cost: 1 (the search) + 1 per candidate; the tracklist is then cached.
 
 Would need: a lookup by disc ID or durations (Discogs API limit).
 
-### F2 What is the original year of this reissue?
+### F2 Which year does Discogs list for the master of this release?
 
 Status: works
 
@@ -198,6 +202,10 @@ Status: works
 agent-discogs get release @r352665 --master-year
 ```
 
-`Master: @m3719 (1994)` is the master's year, which Discogs sets to the year the work was first released.
+`Master: @m3719 (1994)` answers with the year Discogs lists for the master: "Discogs lists 1994 for the master of this release". That is enough for a question about the year shown. It does not prove when the first edition came out: for that, use A3. With no year, say why:
+
+- **`Master: @m3719` alone**: Discogs lists no year for the master. Unknown, not a date.
+- **`Master: @m3719 · ✗ <why>`**, or a `✗` block in place of the release: the lookup failed, which says nothing about the date. Follow the error (`agent-discogs skills get core --ref errors`).
+- **No `Master:` line**: the release has no master. Its own date is that of this edition; look for earlier ones with the search of A3.
 
 Cost: 2 (the release and its master).

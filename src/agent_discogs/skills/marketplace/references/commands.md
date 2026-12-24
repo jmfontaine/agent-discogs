@@ -4,7 +4,7 @@
 
 ### `price @r...`
 
-Price suggestions by condition (Mint, Near Mint, VG+, etc.) and marketplace stats, each amount with the ISO currency code Discogs returns: `Mint (M): EUR 20.00`, `Lowest: GBP 9.99`. It needs a token or OAuth *and* seller settings on that account (see Setup in `agent-discogs skills get core`).
+Price suggestions by condition (Mint, Near Mint, VG+, etc.), only for the grades Discogs sends one for (`No price suggestions available` when none), and marketplace stats, each amount with the ISO currency code Discogs returns: `Mint (M): EUR 20.00`, `Lowest: GBP 9.99`. The two can be in different currencies: suggestions come in the account's selling currency, the lowest price in its buyer currency. It needs a token or OAuth *and* seller settings on that account (see Setup in `agent-discogs skills get core`).
 
 ### `get stats @r... [@r...]`
 
