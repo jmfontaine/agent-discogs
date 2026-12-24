@@ -17,7 +17,7 @@ agent-discogs skills get pressings     # telling pressings apart: versions, iden
 agent-discogs skills get tracks        # credits, identity, non-album, bonus, remixes; not the `tracks` command
 ```
 
-Reuse a loaded guide. Load it again only after an upgrade you saw, a switch to another installation, or when it is no longer in your context. Do not check the version before each command: when a command contradicts a guide, run `agent-discogs skills list`, which prints the installed version and its guides, then reload the guide concerned.
+Reuse a loaded guide. Load it again only after an upgrade you saw, a switch to another installation, or when it is no longer in your context. When a command contradicts a guide, run `agent-discogs skills list`, which prints the installed version and its guides, then reload the guide concerned.
 
 Load one reference only when the task needs it:
 
@@ -28,7 +28,7 @@ agent-discogs skills get core --ref many-refs   # a long list of refs, or an int
 | `--ref` | Content |
 |---|---|
 | [commands](references/commands.md) | Global flags, client-side scans, request costs, `search`, the database nouns of `get`, `auth`, `status`, `cache`, `skills`, aliases |
-| [discogs-domain](references/discogs-domain.md) | Genres, country, artists, titles, labels, release dates |
+| [discogs-domain](references/discogs-domain.md) | How to check a source; genres, country, artists, titles, labels, dates |
 | [errors](references/errors.md) | Every error and how to recover |
 | [json-output](references/json-output.md) | `--json`, `--full` and `--jsonl` documents |
 | [many-refs](references/many-refs.md) | The complete recipe for a batch: run, resume, retry |
@@ -79,7 +79,6 @@ Views print refs inline: `get release` for its artists and labels, `get artist` 
 | Bootlegs | Unofficial releases in `agent-discogs skills get pressings`: `--release-type unofficial` lists counterfeits and pirates too |
 | Who produced or played on this? | `get credits @r...` |
 | What did this engineer work on? | `search release --credit "<name>" --artist "<artist>"`, not `get releases @a... --role` |
-| When was it added to Discogs? | `Added:` in `get release @r...` |
 | Year the master lists | `get release @r... --master-year` (+1 request); the original: A3 |
 
 ## Output Conventions
@@ -178,8 +177,10 @@ State what you searched and what it leaves open: the filters that matter (`searc
 
 Name how sure a match is, and why:
 
-- **Confirmed**: evidence only this entry fits, such as a runout read off the disc that no other candidate carries.
+- **Confirmed**: the evidence fits this entry and contradicts every other candidate. An entry that lacks the data is not ruled out.
 - **Probable**: the evidence favors this entry, but another could fit. Name it, and what would decide.
-- **Unresolved**: the evidence fits several entries alike, or a lookup that would decide is missing or failed. Say which.
+- **Unresolved**: several entries fit alike, or the deciding data or lookup is missing. Say which.
+
+A guide, profile, list or post is a source to check first: `--ref discogs-domain`, Checking a Source.
 
 `search release --track "Hurt" --artist "Nine Inch Nails"` shows 5 releases, none marked live, and a `Next page:`. Say "None of the first 5 official matches is marked live; I have not read the other pages, so whether a live version exists is unresolved", not "There is no live version".

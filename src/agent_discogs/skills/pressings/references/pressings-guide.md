@@ -2,35 +2,19 @@
 
 ## The Master/Release/Version Model
 
-### Master Release
-A **master** is a group of related releases, like a folder that contributors fill by hand.
+A **release** is one product, a **master** a group of related releases that contributors fill by hand, a **version** a release in a master.
 
-- Example: "The Downward Spiral" by Nine Inch Nails (master ref `@m3719`)
-- **Not a complete discography.** An edition can be missing because nobody added it to the master or to Discogs. A release with no master has no `→ @m...` in its row: `search release` finds it, `get versions` cannot.
+- **A master is not a complete discography.** An edition can be missing because nobody added it to the master or to Discogs. A release with no master has no `→ @m...` in its row: `search release` finds it, `get versions` cannot.
 - **Its tracklist is that of one version**, the `Main release:` line of `get master @m...`, chosen to represent the group. That version can be a later edition, and it can lack a bonus track that another one has: read `tracks @r...` of the edition in question.
 - **Its year is the one Discogs lists for the group.** It does not prove when the first edition came out.
-
-### Release
-A **release** represents a specific physical or digital product — a particular pressing with a specific label, catalog number, country, format, and year.
-
-- Example: "The Downward Spiral" — 1994 US Nothing Records INT-92346 Vinyl, LP
-- Example: "The Downward Spiral" — 2017 US The Bicycle Music Company 180g 2xLP
-- Contains: full details including tracklist, label credits, identifiers, community data, marketplace info
-
-### Version
-A **version** is simply a release that belongs to a master. `get versions @m...` lists the pressings in the group, not every pressing that exists.
 
 ## When to Use Master vs Release
 
 | You want to... | Use |
 |----------------|-----|
-| List the pressings grouped as one album | `search master` → `get versions @m3719` |
+| List the pressings grouped as one album | `search master` → `get versions @m3719`, narrowed by `--country` or `--format` |
 | Find editions outside the master | `search release` with the title and `--artist`: rows with no `→ @m...`, or with another master's |
-| Find a specific pressing | `search release` with filters |
-| Compare pressings across countries | `get versions @m3719 --country US` vs `--country UK` |
-| Get details of one pressing | `get release @r847868` |
-| See the tracklist of the main release | `get master @m3719` |
-| See the tracklist of one edition | `tracks @r847868` |
+| Get details, or the tracklist, of one pressing | `get release @r847868`, `tracks @r847868` |
 
 ## Finding the Original Pressing
 
@@ -51,74 +35,59 @@ What the evidence can support:
 
 ## Catalog Number, Barcode and Runout Searches
 
-When you have a catalog number, a barcode or a runout etching, these are the most precise search methods:
-
 ```bash
-# Catalog number — often printed on the spine/label of a record
-agent-discogs search release --catno "INT-92346"
-
-# Barcode — digits from the packaging, without spaces
-agent-discogs search release --barcode "606949235024"
-
-# Runout — text etched in the vinyl's matrix/runout area
-agent-discogs search release --artist "Human League" --barcode "A3 TOWNHOUSE" --country UK --format LP --release-type all
+agent-discogs search release --catno "INT-92346"         # on the spine or label
+agent-discogs search release --barcode "606949235024"    # digits from the packaging
+agent-discogs search release --artist "Human League" --barcode "A3 TOWNHOUSE" --country UK --format LP --release-type all   # runout
 ```
 
-`--barcode` is matched against a release's identifier text, not only as a UPC/EAN: it finds pressings by their matrix/runout etching too, the one search that does. Other identifier types (label codes, for instance) have not been checked.
+`--barcode` is matched against a release's identifier text, so it finds matrix/runout etchings too, the one search that does. Other identifier types (label codes, for instance) have not been checked.
 
 - **Type a barcode without spaces** (`602527826486`): `"6 02527 82648 6"` also matched an unrelated release. The value is matched as text, so the barcode without its check digit found the same releases.
 - **Try each spelling of an etching**: Discogs writes some in more than one way (`TOWNHOUSE` and `TOWN HOUSE`), and one spelling can miss releases the other finds.
 
-A catalog number or barcode usually returns very few results; a runout can match several pressings, so compare `get identifiers @r...` of each with the disc before calling one confirmed.
+All three are leads, even when one row comes back: check it as in the next section.
 
-## Same Barcode, Different Plant
+## Matching a Copy to an Edition
 
-Two pressings can share a barcode, a catalog number and a country and still come from different plants. One command, 1 request per release, reads the evidence (these two refs only show the syntax: their catalog numbers differ):
+A barcode, a catalog number, a label code or a plant mark can fit several editions. Each is a lead; marks read off the item decide.
+
+1. **List the candidates.** Search the lead with `--release-type all`, to the last page, and add editions the master lacks.
+2. **Compare the identifiers.** The parentheses after a `Matrix / Runout:` or SID line usually name its side and variant; without them, do not guess the grouping. Compare the item with one whole variant at a time: every side of a record; the matrix, mastering SID and mould SID of an optical disc.
+3. **Read the full profile only of those still in doubt**: imprint, company roles, packaging and `Notes:`, which hold the exceptions. It is the response step 2 read, so it is free while cached. Text shows the first label only: read every label and catalog number in `labels`, with `--json`, before you call a sleeve different.
+4. **Rule out on a contradiction only**: a documented mark the item cannot have. It must concern the same thing, such as the same side or the same role. An empty field or `(no companies listed)` is missing evidence, and the rival stays; the value `none` records that the mark is absent.
+5. **Ask for what decides**: the inscription or photo on which the remaining candidates differ, such as "the whole side B runout, stamps and symbols included". When their entries differ on nothing, name them all.
 
 ```bash
-agent-discogs get release @r847868 @r352665 -c -v
-agent-discogs get release @r847868 @r352665 -c -v --json    # the same, plus the image URLs
+agent-discogs get identifiers @r847868 @r352665      # step 2
+agent-discogs get release @r847868 @r352665 -c -v    # step 3; add --json for every label
+agent-discogs get release @r847868 @r352665 --include images --json   # photo URLs, to give the user
 ```
 
-1. Compare the `Companies:` lines: `Pressed By`, `Glass Mastered At`, `Manufactured By`, `Made By`, `Lacquer Cut At`. The same company under another role is another fact, not a repeat.
-2. Compare the `Matrix / Runout:` lines: a plant often leaves its own mark there.
-3. When the text does not decide, take the `images` of the `--json` document: each `uri` is a full-size photo (`type` `primary` or `secondary`), often of a label or a runout. Discogs does not say what an image shows, so give the user the links, or open them if you can.
+| You find | It supports |
+|---|---|
+| Entries that share a barcode, with another `Pressed By` | Candidates only: ask for the runout |
+| Side A of variant 1 with side B of variant 2 of one entry | Perhaps a variant that entry does not list. Check the rest, and keep the rivals |
+| Only another stamper or mother number | A variant, no evidence of another edition |
+| Another company, engineer or job number in the runout | Probably a separate edition: look for its entry |
+| A runout that fits one entry, and a rival that lists none | That entry is *probable*, unless another mark rules the rival out. Ask for a mark both document |
+| A runout and a sleeve that fit one entry, and every rival lists a runout with another job number | That entry is *confirmed* |
+| The label code of one brand beside the logo of another | The label is the imprint on the item. Report the code as printed |
+| A SID code also seen on another plant's discs | No plant: codes belong to machines, and machines are sold |
+| A runout that fits one entry and a sleeve that fits another | Two matches, reported apart (A7) |
 
-A company Discogs does not list is unknown, not different: `(no companies listed)` proves nothing. Match the plant with the disc in hand before calling a pressing confirmed. `-v` holds the companies, identifiers and full-size image URLs, so this comparison does not need `--json --full`.
-
-## Common Pressing Attributes
-
-- **Country**: The distribution/sales market, not the manufacturing location (for that, compare the companies: [Same Barcode, Different Plant](#same-barcode-different-plant))
-- **Catalog Number (catno)**: Label's identifier for this pressing
-- **Format**: Physical format and descriptions (Vinyl, LP, CD, 180g, Reissue, etc.). `get release` prints one entry per physical format, separated by `;`: the quantity when above one, the name, then descriptions and free text in parentheses, e.g. `2×Vinyl (LP, Album, 180g, Gatefold); CD (Album)`. Search, releases and versions rows keep Discogs' flat list (`Vinyl, LP, Album`).
-- **Label**: The label that released this pressing
+**A mark names one step, not "the plant".** A record can be cut, plated and pressed by three companies (`Lacquer Cut At`, `Plated At`, `Pressed By`), and a disc glass mastered and pressed by two. The same company in another role is another fact. A company's profile can give the exceptions, such as a plant's logo on records it only plated: `get label @l27576` cuts it at 300 characters, `--json --full` does not. Contributors write profiles: check the claim (Checking a Source, `agent-discogs skills get core --ref discogs-domain`).
 
 ## Master Grouping Rules
 
 Contributors decide what shares a master, along the Discogs guidelines below. They describe the usual case, so check the versions.
 
-### Same master
+Releases usually share a master when at least two of these match: the artwork, the tracklist, the title (translations included), or being a variation of the same release: a reissue, repress, promo, color variant or special edition; an instrumental, remix or other-language version; another format.
 
-Releases usually share a master when at least two of these match: the artwork, the tracklist, the title (translations included), or being a variation of the same release, such as:
-- Reissues, represses, promos, colored vinyl variants, special editions
-- Instrumental versions, remixes, multilingual versions
-- Format changes (CD version of an LP album)
+Tracklists can differ, sometimes a lot. Albums, EPs and singles (remix singles included) are usually apart.
 
-Tracklists can differ, sometimes a lot. Format descriptions usually align: Album versions together, EP versions together, Single/Maxi-Single versions together (including remix singles).
-
-### Separate masters
+Separate masters:
 
 - A compilation combining two albums cannot share a master with either individual album
-- Double A-side singles with different track pairings get separate masters (e.g., "White Horse / So Wie So" vs "White Horse / Sunshine Reggae")
+- Double A-side singles with different track pairings get separate masters
 - A release can only belong to one master
-
-### Practical implication
-
-For the versions of an album, use `search master` then `get versions`, and add a `search release` when an edition outside the master would change the answer. When searching for a specific single that may have variant B-sides, use `search release` with filters instead.
-
-## Tips
-
-- The same album can have hundreds of releases across different countries, formats, and years
-- Reissues and remasters may have different audio quality
-- Catalog numbers are the most reliable way to identify a specific pressing
-- Use `get versions` with `--country` and `--format` filters to narrow down large version lists

@@ -1,9 +1,10 @@
 # Discogs Domain Knowledge
 
-How Discogs structures and categorizes music data. Use this to interpret search results, choose filters, and understand what fields mean. Formats, track positions, unofficial releases, identifiers (rights society hints included) and what makes releases unique are in the pressings skill, condition grading in the marketplace skill.
+Formats, track positions, unofficial releases, identifiers and what makes releases unique are in the pressings skill, condition grading in the marketplace skill.
 
 ## Contents
 
+- [Checking a Source](#checking-a-source)
 - [Genre and Style](#genre-and-style)
 - [Country](#country)
 - [Artists](#artists)
@@ -11,32 +12,41 @@ How Discogs structures and categorizes music data. Use this to interpret search 
 - [Labels and Catalog Numbers](#labels-and-catalog-numbers)
 - [Release Dates](#release-dates)
 
+## Checking a Source
+
+For a claim no Discogs field settles, such as who a code or a name belongs to:
+
+| Source | Supports |
+|---|---|
+| Official: the [Database Guidelines](https://support.discogs.com/hc/en-us/articles/360004016474-Overview-of-Submission-Guidelines-for-Releases), or the body that assigns the code | How Discogs wants data entered; what the code means. Nothing outside that scope |
+| Community: a profile, list, wiki or post, even one Discogs links to | A lead to check |
+| One observation: a copy, a photo, a note | That item |
+
+- **Name the source**: author or maintainer if known, the entry, its date or last update, its scope.
+- **Check a lead against independent evidence.** Pages that repeat one claim are one source.
+- **Sources disagree**: give both and what stays open. Newer alone proves nothing; recheck an old one.
+- **A link is dead or unopened**: qualify the claim or drop it. A link in Discogs data still needs the user's word.
+- **A list that changes**, such as codes by plant: read its entry again each time, never from memory.
+
+An old list gives a label code to one brand and the sleeve shows another: report both, and take the label from the sleeve. A post, copied on two sites, says two artists are one person, and no alias links them: "a post of <date> claims it; unresolved", under two refs.
+
 ## Genre and Style
 
-Discogs uses a two-level system: **genre** (broad category) and **style** (sub-genre).
-
-### All 15 genres
+A **genre** is a broad category, a **style** a sub-genre. The 15 genres:
 
 Blues; Brass & Military; Children's; Classical; Electronic; Folk, World, & Country; Funk / Soul; Hip-Hop; Jazz; Latin; Non-Music; Pop; Reggae; Rock; Stage & Screen.
 
 A genre name can hold commas: quote it whole, `--genre "Folk, World, & Country"`. Text views separate genres and styles with `;`; `--json` gives arrays.
 
-### Key rules
-
-- Genres can be combined (e.g., Electronic + Rock).
-- **Electronic requires at least one style** (e.g., "Drum n Bass", "House", "Techno"). All other genres treat style as optional.
-- Style is essentially a sub-genre. The available styles are intentionally limited.
-
-Use `--genre` for broad filtering and `--style` to narrow within a genre.
+Genres can be combined. Only **Electronic requires a style** (e.g., "House", "Techno").
 
 ## Country
 
 Country means the **distribution/sales market**, not the manufacturing location.
 
-- A US label can manufacture in Austria but distribute in Germany. Country = Germany.
-- "Worldwide" is used for releases specifically marketed globally (common for digital and post-2010 major label releases).
-- For imports, country = where it was imported from (the original market).
-- Small labels usually release in the country they are based in.
+- Made in Austria for a US label and sold in Germany: Germany.
+- "Worldwide" is a release marketed globally, as many digital ones are.
+- An import keeps its original market.
 
 Rights society codes among a release's identifiers can hint at the country: see Identifiers in the pressings skill.
 
@@ -44,7 +54,7 @@ Rights society codes among a release's identifiers can hint at the country: see 
 
 ### Primary Artist Name (PAN)
 
-The canonical name on Discogs, printed beside the ref. For performers, this is their stage name. For non-performers (engineers, etc.), it is the name used on the majority of releases.
+The canonical name on Discogs, printed beside the ref: a performer's stage name, or the name most releases use for others (engineers, etc.).
 
 ### Artist Name Variation (ANV)
 
@@ -87,42 +97,26 @@ No search or discography finds every contribution. Which to use for billing, cre
 
 ## Titles
 
-- **Self-titled**: When a release has no obvious title, the artist's name is used (assumed eponymous). Example: "The Beatles" by The Beatles.
-- **Double A-side**: Two featured tracks separated by a slash. Example: "Track A / Track B".
-- **Subtitles**: Entered in parentheses when the release lacks its own separator. Example: "Title (Subtitle)".
-- **Untitled**: Used when the cover is blank and no external title exists.
-- **Singles without a sleeve**: Release title is taken from the A-side track title.
+- **Self-titled**: with no obvious title, the artist's name: "The Beatles" by The Beatles.
+- **Double A-side**: "Track A / Track B". **Subtitle**: "Title (Subtitle)", unless the release prints its own separator.
+- **Untitled**: the cover is blank and no other source gives a title.
+- **Single without a sleeve**: the A-side's title.
 
 ## Labels and Catalog Numbers
 
-### Labels
-
-A label is a brand or imprint used to identify releases. The main label is usually the largest logo on the release. Labels with the same name are disambiguated with numeric suffixes, same as artists.
+A label is a brand or imprint, usually the largest logo on the release. Labels sharing a name get numeric suffixes, as artists do.
 
 ### Not On Label
 
-Self-released, white labels, unofficial releases (bootlegs, counterfeits, pirates), and other releases with no discernible label use "Not On Label". Common patterns:
-- `Not On Label (Artist Name Self-released)` for artist self-releases.
-- `Not On Label (Artist Name)` for unofficial releases of that artist's music, of any of the three kinds (see Unofficial Releases in the pressings skill).
+A release with no discernible label: self-released, white label, unofficial or other. Common patterns: `Not On Label (Artist Name Self-released)`, and `Not On Label (Artist Name)` for unofficial releases of that artist's music, of any kind (see Unofficial Releases in the pressings skill).
 
 ### Catalog numbers
 
-The most prominent number on the release (spine, back cover, label). Entered exactly as printed.
-- When no catalog number exists, "none" (lowercase) is used.
-- Amazon ASINs (B000... prefix) are not catalog numbers. They go in identifiers.
-- Label codes (LC-xxxxx) are not catalog numbers. They go in identifiers.
+The most prominent number on the release, as printed, or "none". Amazon ASINs (B000...) and label codes (LC ...) are identifiers, not catalog numbers.
 
 ## Release Dates
 
-Three date formats are used:
-
-| Format | Meaning |
-|--------|---------|
-| YYYY-MM-DD | Exact release date (e.g., 1997-09-02). |
-| YYYY-MM-00 | Known year and month, unknown day. |
-| YYYY or YYYY-00-00 | Known year only. |
-
-How agent-discogs prints them (unknown parts and a year `0` left out): Dates, in the Output Conventions of SKILL.md.
+Discogs lists a day (1997-09-02), a month (`1997-09-00`) or a year only. How agent-discogs prints them (unknown parts and a year `0` left out): Dates, in the Output Conventions of SKILL.md.
 
 ### Copyright vs release date
 

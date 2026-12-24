@@ -1172,6 +1172,73 @@ def test_a3_versions_then_credits_and_runouts(discogs: World) -> None:
         assert run.stdout.count(line) == 2
 
 
+def test_matching_a_copy_reads_each_entry_once_and_whole(
+    discogs: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The commands of the pressings guide's checklist: what they cost, and
+    that each kind of evidence it weighs reaches the output as recorded."""
+    text = (_SKILLS_DIR / "pressings/references/pressings-guide.md").read_text("utf-8")
+    section = text.split("\n## Matching a Copy to an Edition\n", 1)[1]
+    section = section.split("\n## ", 1)[0]
+    identifiers, profiles, images = (
+        shlex.split(line, comments=True)[1:]
+        for line in section.splitlines()
+        if line.startswith("agent-discogs ")
+    )
+    recorded = [
+        ("Barcode", "0 06949", "Printed"),
+        ("Barcode", "006949", "Sticker"),
+        ("Matrix / Runout", "92346-2 SRC**01 M1S1", "Variant 1"),
+        ("Mastering SID Code", "IFPI L901", "Variant 1"),
+        ("Mould SID Code", "IFPI 2U4L", "Variant 1"),
+        ("Matrix / Runout", "92346-2 SRC**01 M2S3", "Variant 2"),
+        ("Label Code", "LC 0392", None),
+    ]
+    entry = {
+        **_release(847868),
+        "labels": [NOTHING, {"id": 27031, "name": "TVT Records", "catno": "TVT 9"}],
+        "identifiers": [
+            {"type": kind, "value": value, "description": description}
+            for kind, value, description in recorded
+        ],
+    }
+    # Another CD with the same barcode, no runout and no company.
+    rival = {
+        **_release(847868),
+        "id": 352665,
+        "identifiers": [{"type": "Barcode", "value": "0 06949"}],
+        "companies": [],
+    }
+    monkeypatch.setitem(TRACK_RELEASES, 847868, entry)
+    monkeypatch.setitem(TRACK_RELEASES, 352665, rival)
+
+    run = discogs.run(identifiers)
+    assert len(run.sent) == 2  # 1 per candidate
+    first, second = run.stdout.split("@r352665")
+    for kind, value, description in recorded:
+        assert (
+            f"{kind}: {value}" + (f" ({description})" if description else "") in first
+        )
+    assert "Matrix / Runout" not in second  # silent, not different
+
+    run = discogs.run(profiles)
+    assert run.sent == []
+    assert "Mastered At: Future Disc [@l265644]" in run.stdout
+    assert "(no companies listed)" in run.stdout
+    assert "TVT 9" not in run.stdout  # the text names the first label only
+    run = discogs.run([*profiles, "--json"])
+    assert run.sent == []
+    full, _ = run.json()
+    assert [label["catno"] for label in full["labels"]] == ["INT-92346", "TVT 9"]
+    assert [
+        (each["type"], each["value"], each.get("description"))
+        for each in full["identifiers"]
+    ] == recorded
+    run = discogs.run(images)
+    assert run.sent == []
+    assert run.json()[0]["images"][0]["uri"] == "https://img/847868.jpg"
+
+
 @recipe("A5", "works")
 def test_a5_catalog_number_on_a_label(discogs: World) -> None:
     (search,) = commands("A5")
