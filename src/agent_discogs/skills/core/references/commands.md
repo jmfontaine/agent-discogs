@@ -239,10 +239,10 @@ agent-discogs --wait get stats @r847868 @r352665 @r847868 --jsonl --progress --r
 4. **Failed inputs.** Leave `run.jsonl` as it is. This makes a new, private copy without the failures a retry may fix, and prints its name:
 
    ```bash
-   copy=$(mktemp retry.XXXXXX) && jq -rR 'select((fromjson? // {}).error // {} | (.status // 0) >= 500 or (.code | IN("rate_limited", "bad_response", "connection_error")) and (.hint | test("will not help|No credentials") | not) | not)' run.jsonl > "$copy" && echo "$copy"
+   copy=$(mktemp retry.XXXXXX) && jq -rR 'select((fromjson? // {}).error // {} | if has("retryable") then .retryable else (.status | tostring | startswith("5")) or (.code | IN("rate_limited", "bad_response", "connection_error")) and (.hint | test("will not help|No credentials") | not) end | not)' run.jsonl > "$copy" && echo "$copy"
    ```
 
-   Wait the longest `retry_after` (~60s if a `rate_limited` has none), then do step 2 with `--resume <copy>`: only those positions run. Once: never copy the copy. For the failures it keeps, a retry is no help: correct the ref or the cause, and run that ref on its own.
+   Wait the longest `retry_after` (~60s if a `rate_limited` has none), then do step 2 with `--resume <copy>`: only those positions run. Once: never copy the copy. For the failures it keeps, correct the ref or the cause, then run that ref on its own.
 
 Plain `--json` prints only once every ref is done, so an interruption loses it all. Several refs give a list in input order (`{"ref","error"}` for a failure, the stop last); one ref gives its document alone, and its failure looks like the command's.
 

@@ -66,7 +66,13 @@ from agent_discogs.commands.get_releases import (
 )
 from agent_discogs.commands.get_wantlist import get_wantlist, wantlist_error
 from agent_discogs.config import RELEASE_TYPES
-from agent_discogs.errors import classify, error_document, fail, format_error
+from agent_discogs.errors import (
+    JSON_ERROR_HELP,
+    classify,
+    error_document,
+    fail,
+    format_error,
+)
 from agent_discogs.formatting import (
     format_artist,
     format_budget_stop,
@@ -1503,7 +1509,8 @@ _JSON_OPTIONS = [
         is_flag=True,
         default=False,
         callback=style.off_for_json,
-        help="Output JSON (a compact projection of what the text view shows)",
+        help="Output JSON (a compact projection of what the text view shows); "
+        + JSON_ERROR_HELP,
     ),
     click.option(
         "--jsonl",

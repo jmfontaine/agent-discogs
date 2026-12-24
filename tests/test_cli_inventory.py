@@ -957,6 +957,7 @@ class TestUnknownSeller:
             "code": "not_found",
             "message": "Inventory nobody not found.",
             "hint": _SELLER_HINT,
+            "retryable": False,
             "status": 404,
         }
 

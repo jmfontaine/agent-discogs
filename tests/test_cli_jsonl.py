@@ -91,6 +91,45 @@ class TestRecords:
             "/releases/3",
         ]
 
+    @pytest.mark.parametrize(
+        ("failure", "retryable"),
+        [
+            (httpx2.ConnectError("Connection refused"), True),
+            (httpx2.ProxyError("407 Proxy Authentication Required"), False),
+            (httpx2.Response(200, text="<html>"), True),
+            (httpx2.Response(503, text="down"), True),
+            (httpx2.Response(400, json={"message": "no"}), False),
+            (httpx2.Response(429, json={}, headers={"Retry-After": "0"}), True),
+        ],
+        ids=lambda value: type(value).__name__,
+    )
+    def test_every_output_gives_the_same_retry_advice(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        failure: httpx2.Response | httpx2.TransportError,
+        retryable: bool,
+    ) -> None:
+        """The error of the command, of an input and of a record: one request
+        each, never sent again."""
+
+        def respond(path: str, params: dict[str, str]) -> object:
+            if path != "/releases/1":
+                return _catalogue(path, params)
+            if isinstance(failure, httpx2.Response):
+                return failure
+            raise failure
+
+        monkeypatch.setenv("DISCOGS_TOKEN", "test-token")
+        api = _FakeAPI(monkeypatch, respond)
+        alone = json_error(_run("tracks", "@r1", "--json"))
+        several = _run("tracks", "@r1", "@r2", "--json")
+        lines = _run("tracks", "@r1", "@r2", "--jsonl")
+        assert (several.exit_code, lines.exit_code) == (1, 1)
+        assert alone["retryable"] is retryable
+        assert json.loads(several.stdout)[0]["error"] == alone
+        assert _records(lines)[0]["error"] == alone
+        assert [path for path, _ in api.sends].count("/releases/1") == 3
+
     def test_each_record_is_flushed_before_the_next_lookup(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

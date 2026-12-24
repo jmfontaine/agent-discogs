@@ -29,12 +29,16 @@ from discogs_sdk import (
     Release,
 )
 
+from agent_discogs.account import UnknownFormatError, UserRequiredError
+from agent_discogs.collection import CollectionChangedError
 from agent_discogs.errors import (
     classify,
+    error_document,
     fail,
     format_error,
     format_error_json,
 )
+from agent_discogs.keychain import KeychainError
 
 _BUDGET = (
     "No credentials are set, and Discogs rejects every request without them: "
@@ -169,6 +173,7 @@ class TestFormatError:
                 "code": "connection_error",
                 "message": f"Connection error: {detail}",
                 "hint": hint,
+                "retryable": hint == _RETRY,
             }
         }
 
@@ -245,6 +250,7 @@ class TestFormatError:
             "message": "Rate limited: 0/60 requests left this minute.",
             "hint": "Retry in 30s. No credentials are set, and Discogs rejects "
             "every request without them: export DISCOGS_TOKEN=<token>.",
+            "retryable": False,
             "retry_after": 30,
             "status": 429,
             "limit": 60,
@@ -450,6 +456,82 @@ class TestBadResponse:
         assert "\x1b" not in message
 
 
+class TestRetryable:
+    """`error.retryable`: whether the failed request may succeed unchanged,
+    absent when unknown."""
+
+    @pytest.mark.parametrize("header", ["0", "30", None])
+    @pytest.mark.parametrize("token", ["test-token", None])
+    def test_a_429_needs_credentials(
+        self, header: str | None, token: str | None, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The delay stays apart: `0` is a wait of none, not a missing one."""
+        if token:
+            monkeypatch.setenv("DISCOGS_TOKEN", token)
+        error = error_document(_rate_limited(header))
+        assert error["retryable"] is bool(token)
+        assert error.get("retry_after") == (None if header is None else int(header))
+
+    @pytest.mark.parametrize(
+        ("status", "retryable"),
+        [
+            (500, True),
+            (503, True),
+            (400, False),
+            (422, False),
+            (408, None),
+            (425, None),
+            (302, None),
+            (600, None),
+        ],
+    )
+    def test_an_api_error_follows_its_status(
+        self, status: int, retryable: bool | None
+    ) -> None:
+        exc = DiscogsAPIError("x", status_code=status, response_body={})
+        assert error_document(exc).get("retryable") is retryable
+
+    @pytest.mark.parametrize(
+        "exc",
+        [
+            DiscogsError('GET /x: "results" is an object'),
+            DiscogsError('GET /x: "not sorted by date_added" is a number'),
+            json.JSONDecodeError("Expecting value", "<html>", 0),
+        ],
+    )
+    def test_an_unreadable_response_is_worth_a_retry(self, exc: Exception) -> None:
+        assert error_document(exc)["retryable"] is True
+
+    @pytest.mark.parametrize(
+        "exc",
+        [
+            NotFoundError("x", status_code=404, response_body={}),
+            NotFoundError(
+                "x", status_code=404, response_body={"message": "seller settings"}
+            ),
+            ForbiddenError("x", status_code=403, response_body={}),
+            UnknownFormatError("median", "holds no amount"),
+        ],
+    )
+    def test_a_permanent_failure_is_not(self, exc: Exception) -> None:
+        assert error_document(exc)["retryable"] is False
+
+    @pytest.mark.parametrize(
+        "exc",
+        [
+            CacheMissError("GET", "https://api.discogs.com/x"),
+            CacheError("x"),
+            KeychainError("read the stored token", "locked"),
+            CollectionChangedError(250, 1, 99, 100),
+            UserRequiredError("--owned", "none"),
+            ValueError("x"),
+            RuntimeError("x"),
+        ],
+    )
+    def test_an_unclassified_failure_says_nothing(self, exc: Exception) -> None:
+        assert "retryable" not in error_document(exc)
+
+
 class TestFormatErrorJson:
     def test_envelope_omits_empty_fields(self) -> None:
         assert json.loads(format_error_json(ValueError("bad input"))) == {
@@ -470,6 +552,7 @@ class TestFormatErrorJson:
                 "message": "Rate limit exceeded.",
                 "hint": "Retry in 5s. No credentials are set, and Discogs rejects "
                 "every request without them: export DISCOGS_TOKEN=<token>.",
+                "retryable": False,
                 "retry_after": 5,
                 "status": 429,
             }
