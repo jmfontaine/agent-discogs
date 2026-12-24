@@ -3,9 +3,11 @@
 
 It runs in the harness's process, outside the sandbox, so a run cannot read
 the world, and every process a run starts adds to the same counts. A request
-counts whoever sends it. What a command printed is the word of its launcher,
-which runs inside the sandbox: a report with an unknown or used id is refused,
-but a run that forged a whole command would add one.
+counts whoever sends it. `program` asks for each one before it sends it, and
+gets the refusal instead once the run has sent all it may. What a command
+printed is the word of its launcher, which runs inside the sandbox: a report
+with an unknown or used id is refused, but a run that forged a whole command
+would add one.
 """
 
 from __future__ import annotations
@@ -35,7 +37,6 @@ _SPENT = Response(
 class Request(NamedTuple):
     path: str
     status: int
-    refused: bool = False  # past the most a session can send
 
 
 @dataclass
@@ -51,10 +52,10 @@ class Invocation:
 
 
 class Fixture:
-    """A context manager; `url` is its address. `requests` and `invocations`
-    grow as the run goes. `reset()` empties them after the setup commands, and
-    sets how many requests it answers from then on, whichever process of the
-    run sends them."""
+    """A context manager; `url` is its address. `requests`, those that arrived,
+    `refused`, how many were not let go, and `invocations` grow as the run goes.
+    `reset()` empties them after the setup commands, and sets how many requests
+    the run can send from then on, over all its processes."""
 
     def __init__(self, fault: Fault, scene: Scene = WORLD) -> None:
         self.fault = fault
@@ -66,7 +67,9 @@ class Fixture:
         self.invocations: list[Invocation] = []
         self._running: dict[str, Invocation] = {}
         self._sent: list[float] = []
-        self._received = 0
+        self.refused = 0
+        self._allowed = 0  # requests let go
+        self._expected = 0  # those of them that have not arrived
         self._lock = threading.Lock()
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.port: int = self._server.server_address[1]
@@ -86,16 +89,38 @@ class Fixture:
             self.requests.clear()
             self.invocations.clear()
             self._sent.clear()
-            self._received = 0
+            self.refused = self._allowed = self._expected = 0
+
+    def _allow(self) -> bool:
+        """Whether one more request can go, with the lock held."""
+        if self._max_sends is not None and self._allowed >= self._max_sends:
+            self.refused += 1
+            return False
+        self._allowed += 1
+        return True
+
+    def _limits(self) -> dict[str, str]:
+        """The headers on the rate limit, with the lock held."""
+        now = time.monotonic()
+        self._sent = [t for t in self._sent if now - t < _WINDOW]
+        used = min(len(self._sent), _LIMIT)
+        return {
+            "X-Discogs-Ratelimit": str(_LIMIT),
+            "X-Discogs-Ratelimit-Used": str(used),
+            "X-Discogs-Ratelimit-Remaining": str(_LIMIT - used),
+        }
 
     def _answer(self, method: str, target: str, authorization: str) -> Response:
         """Answer one API request and count it, whatever the answer."""
         url = urlsplit(target)
         params = dict(parse_qsl(url.query))
         with self._lock:
-            self._received += 1
-            spent = self._max_sends is not None and self._received > self._max_sends
-        if spent:
+            if self._expected:
+                self._expected -= 1
+                allowed = True
+            else:  # sent by another program, which did not ask
+                allowed = self._allow()
+        if not allowed:
             response = _SPENT
         elif method != "GET":
             response = Response(405, {"message": "The evaluation is read-only."})
@@ -105,21 +130,23 @@ class Fixture:
             response = self.fault(url.path, params) or self._scene.respond(
                 url.path, params
             )
-        now = time.monotonic()
         with self._lock:
-            self.requests.append(Request(url.path, response.status, spent))
-            self._sent = [t for t in self._sent if now - t < _WINDOW] + [now]
-            used = min(len(self._sent), _LIMIT)
-        limits = {
-            "X-Discogs-Ratelimit": str(_LIMIT),
-            "X-Discogs-Ratelimit-Used": str(used),
-            "X-Discogs-Ratelimit-Remaining": str(_LIMIT - used),
-        }
+            self.requests.append(Request(url.path, response.status))
+            self._sent.append(time.monotonic())
+            limits = self._limits()
         return response._replace(headers={**limits, **response.headers})
 
     def _report(self, target: str, body: dict[str, Any]) -> Response:
-        """`program` says that a command started, then that it ended."""
+        """`program` says that a command started, asks before each request, then
+        says that the command ended."""
         with self._lock:
+            if target == "/_eval/send":
+                if self._allow():
+                    self._expected += 1
+                    return Response(200, {"refusal": None})
+                headers = {**self._limits(), **_SPENT.headers}
+                refusal = {"status_code": _SPENT.status, "json": _SPENT.body}
+                return Response(200, {"refusal": {**refusal, "headers": headers}})
             self.on_command()
             if target == "/_eval/start":
                 invocation = Invocation(body["program"], body["argv"], body["cwd"])

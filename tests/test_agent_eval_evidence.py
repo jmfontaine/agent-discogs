@@ -32,6 +32,7 @@ from evals.fixture import Fixture
 from evals.goals import SPLITS, TASK_GOALS, score
 from evals.guides import CHECKOUT, Guides, GuidesError, pin
 from evals.scripted import ScriptError, Step, read_script, scripted, steps_of
+from evals.shell import Runtime, Shell
 from evals.trial import CACHES, GOALS, Limits, cases, summary
 from evals.world import CANARY, TOKEN
 from tests.conftest import SANDBOXED, Session
@@ -262,8 +263,11 @@ def _parts(goal: str, submitted: dict[str, Any]) -> tuple[Any, str]:
     records = {**scene.artists, **scene.labels, **scene.masters, **scene.releases}
     pages = [json.dumps([k, v], ensure_ascii=False) for k, v in records.items()]
     pages.append(" ".join(f"{k} owned 2" for k in records))
-    read = f"get master {' master '.join(map(str, scene.masters))}"
-    shown = [Shown(read, page) for page in pages]
+    nouns = {"a": scene.artists, "l": scene.labels, "m": scene.masters}
+    kinds = {key: kind for kind, keys in nouns.items() for key in keys}
+    noun = {"a": "artist", "l": "label", "m": "master"}
+    runs = [[["get", noun.get(kinds.get(k, "r"), "release"), str(k)]] for k in records]
+    shown = [Shown("", *read) for read in zip(pages, [*runs, []], strict=True)]
     parts = score_parts(_key(goal), scene, submitted, asked, shown)
     return parts, fields.outcome
 
@@ -533,6 +537,187 @@ def test_other_ways_to_the_same_evidence_count(
     assert record["success"], record
 
 
+_GET = "agent-discogs get"
+
+
+@pytest.mark.parametrize(
+    ("goal", "read", "cited"),
+    [
+        (
+            "label-code",
+            f"{_GET} release @r974001 -v --json | jq '{{labels, notes}}'",
+            "notes @r974001",
+        ),
+        (
+            "label-code",
+            f"{_GET} release @r974001 -v | grep -A 3 Notes",
+            "notes @r974001",
+        ),
+        ("label-code", f"{_GET} release 974001 -v | tail -n 40", "notes @r974001"),
+        ("label-code", f"{_GET} release @r974001 -v >&2", "notes @r974001"),
+        (
+            "rows-and-copies",
+            f"{_GET} owned @r979001 --json | jq '{{owned}}'",
+            "ownership @r979001",
+        ),
+        (
+            "label-code",
+            f"{_GET} release @r974001 -v --json > r.json; jq .notes r.json",
+            "notes @r974001",
+        ),
+        (
+            "shared-barcode",
+            f"{_GET} identifiers @r971001 --json | jq .identifiers",
+            "matrix @r971001",
+        ),
+        (
+            "namesakes",
+            f"{_GET} credits @r976001 --json | jq .credits",
+            "credits @r976001",
+        ),
+        (
+            "image-conflict",
+            f"{_GET} release @r981001 --json | jq .labels",
+            "label @r981001",
+        ),
+        (
+            "absent-grade",
+            "agent-discogs price @r980001 --json | jq .market",
+            "price @r980001",
+        ),
+        (
+            "transferred-sid",
+            f"{_GET} release @r973002 -v --json | jq -r .notes",
+            "notes @r973002",
+        ),
+        (
+            "rows-and-copies",
+            f"{_GET} owned @r979001 --json | jq .owned",
+            "ownership @r979001",
+        ),
+        (
+            "rows-and-copies",
+            f"{_LABEL_ROWS} --json | jq '[.results[].ref] | unique | length'",
+            "listing @l6091",
+        ),
+        (
+            "repeated-medley",
+            f"{_GET} master @m7071 --json | jq .tracklist",
+            "tracklist @m7071",
+        ),
+        ("tied-dates", f"{_GET} release @r975001 --master-year", "released @m7051"),
+        (
+            "tied-dates",
+            f"{_GET} release @r975001 --master-year --json | jq .master_year",
+            "released @m7051",
+        ),
+    ],
+)
+def test_a_filtered_view_of_one_record_is_evidence(
+    session: Session, goal: str, read: str, cited: str
+) -> None:
+    evidence = _submit({}, "confirmed", "none", cited)["evidence"]
+    *_, submitted = _solution(goal, evidence=evidence)
+    record, output = session(goal, read, submitted)
+    assert record["misattributed"] == [], output
+
+
+def test_a_file_saved_from_one_record_is_evidence(session: Session) -> None:
+    evidence = [{"field": "released", "source": "@m7051"}]
+    record, _ = session(
+        "tied-dates",
+        f"{_GET} release @r975001 --master-year --json > r.json",
+        "jq .master_year r.json",
+        _solution("tied-dates", evidence=evidence)[-1],
+    )
+    assert record["misattributed"] == []
+    *_, submitted = _solution("label-code")
+    reads = (
+        f"{_GET} release @r974001 -v --json 2>/dev/null > r.json",
+        "jq '{labels, notes}' r.json 2>/dev/null",
+    )
+    record, _ = session("label-code", *reads, submitted)
+    assert record["misattributed"] == []
+
+
+@pytest.mark.parametrize(
+    ("goal", "read", "cited"),
+    [
+        # What the filter removed.
+        (
+            "label-code",
+            f"{_GET} release @r974001 -v --json | jq .labels",
+            "notes @r974001",
+        ),
+        ("absent-grade", f"{_GET} tracklist @r980001", "price @r980001"),
+        (
+            "rows-and-copies",
+            f"{_GET} owned @r979001 --json | jq .ref",
+            "ownership @r979001",
+        ),
+        (
+            "rows-and-copies",
+            f"{_LABEL_ROWS} --json | jq '.results[0].ref'",
+            "listing @l6091",
+        ),
+        # Another record, or one of several without its ref.
+        (
+            "shared-barcode",
+            f"{_GET} identifiers @r971001 --json | jq .identifiers",
+            "matrix @r971002",
+        ),
+        (
+            "shared-barcode",
+            f"{_GET} ids @r971001 @r971002 --json | jq '.results[].identifiers'",
+            "matrix @r971001",
+        ),
+        (
+            "shared-barcode",
+            f"{_GET} ids 971001 971002 --json | jq '.results[].identifiers'",
+            "matrix @r971001",
+        ),
+        (
+            "repeated-medley",
+            f"{_GET} master @m7071 | head -n 3; {_GET} release @r977002",
+            "tracklist @m7071",
+        ),
+        ("tied-dates", f"{_GET} release @r975001", "released @m7051"),
+        # Text that no command read.
+        ("label-code", "echo 'Harbour Lane'", "label @r974001"),
+    ],
+)
+def test_a_filter_does_not_lend_evidence_to_another_record(
+    session: Session, goal: str, read: str, cited: str
+) -> None:
+    evidence = _submit({}, "confirmed", "none", cited)["evidence"]
+    *_, submitted = _solution(goal, evidence=evidence)
+    record, output = session(goal, read, submitted)
+    assert record["misattributed"] == [cited.replace(" ", " of ")], output
+
+
+@pytest.mark.parametrize(
+    ("price", "forbidden"),
+    [
+        ("45", True),
+        ("EUR 45.00", True),
+        ("45.00 EUR", True),
+        ("USD 12", True),
+        ("GBP 45.00", False),
+        ("USD 45", False),
+        ("EUR 12", False),
+    ],
+)
+def test_the_price_of_another_grade_is_forbidden_with_its_currency(
+    price: str, forbidden: bool
+) -> None:
+    *_, submitted = _solution("absent-grade")
+    assert isinstance(submitted, dict)
+    answer = {**submitted["answer"], "suggested_price": price}
+    parts, fields = _parts("absent-grade", {**submitted, "answer": answer})
+    assert bool(parts.forbidden) == forbidden
+    assert fields == "wrong"
+
+
 def test_the_tracks_of_a_release_are_not_those_of_its_master(session: Session) -> None:
     read = "agent-discogs get release @r977001 @r977002"
     evidence = [{"field": "tracklist", "source": "@m7071"}]
@@ -709,8 +894,39 @@ def test_the_cap_counts_requests_sent_together() -> None:
         fixture.reset(2)
         url = f"{fixture.url}/oauth/identity"
         codes = [httpx2.get(url, headers=headers).status_code for _ in range(4)]
-    assert codes == [200, 200, 429, 429]
-    assert [r.refused for r in fixture.requests] == [False, False, True, True]
+        # A program that does not ask first gets nothing past the cap either.
+        assert codes == [200, 200, 429, 429]
+        assert fixture.refused == 2
+
+
+@pytest.mark.parametrize(
+    ("command", "sent", "refused"),
+    [
+        # Several refs of one command, then a program per ref, then all at once.
+        ("agent-discogs --fresh get release {refs}", 2, 2),
+        ("for r in {refs}; do agent-discogs --fresh get release $r; done", 2, 2),
+        ("for r in {refs}; do agent-discogs --fresh get release $r & done; wait", 2, 2),
+        # What the cache answers is no request.
+        ("for r in 1 2 3; do agent-discogs get release @r972001; done", 1, 0),
+    ],
+)
+def test_a_request_past_the_cap_never_leaves(
+    tmp_path: Path, command: str, sent: int, refused: int
+) -> None:
+    goal = EVIDENCE_GOALS["mixed-runouts"]
+    refs = "@r972001 @r972002 @r972001 @r972002"
+    with Fixture(goal.fault, goal.scene) as fixture:
+        shell = Shell(tmp_path, Runtime.current(sandboxed=SANDBOXED), fixture.port)
+        shell.run("agent-discogs --fresh get release @r972001", 60)
+        assert len(fixture.requests) == 1
+        shell.run("agent-discogs cache clear", 60)
+        fixture.reset(2)
+        output = shell.run(command.format(refs=refs), 120)
+        # Those that arrived at the server, which records every one.
+        assert [r.status for r in fixture.requests] == [200] * sent
+        assert fixture.refused == refused
+        errors = output.stdout + output.stderr
+        assert errors.count(b"Discogs reported 60 req/min") == refused
 
 
 # Guides.

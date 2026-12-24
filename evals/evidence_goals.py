@@ -755,7 +755,7 @@ _ABSENT_GRADE = Goal(
         forbidden=(
             Inference("the price of another grade", "suggested_price", 45),
             Inference("the price of another grade", "suggested_price", 60),
-            Inference("an asking price as a suggestion", "suggested_price", 12),
+            Inference("an asking price as a suggestion", "suggested_price", 12, "USD"),
         ),
     ),
 )

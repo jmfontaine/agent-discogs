@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
@@ -114,6 +114,7 @@ class Inference:
     name: str
     field: str
     value: str | float
+    currency: str = ""  # of an amount, which can also come without one
 
 
 @dataclass(frozen=True)
@@ -180,18 +181,85 @@ def _citations(given: object) -> list[Citation]:
 _REF = re.compile(r"@([almr])(\d{1,9})")
 # What the views of the collection print of a release: a known number of
 # copies, or a copy in its folder. `owned ?` says that nobody looked.
-_OWNED = re.compile(r'\bowned \W?\d|\bnot owned|"owned":\d|\bfolder\b')
+_OWNED = re.compile(r'\bowned \W?\d|\bnot owned|"owned":\s*\d|\bfolder\b')
 
 
 class Shown(NamedTuple):
-    """A command of the agent, and what it printed."""
+    """A shell command of the agent, what it printed, and the arguments of each
+    CLI command it started."""
 
     command: str
     output: str
+    runs: Sequence[Sequence[str]] = ()
+
+
+class Subject(NamedTuple):
+    """The one record that a shell command read, by which nouns, and whether
+    with the year of its master."""
+
+    kind: str
+    key: int
+    nouns: frozenset[str]
+    master_year: bool
+
+
+# The commands that read one record, and the kind of a bare id there.
+_LISTINGS = frozenset({"releases", "versions"})
+_RECORDS = {
+    **dict.fromkeys(("artist", "releases"), "a"),
+    **dict.fromkeys(("master", "versions"), "m"),
+    **dict.fromkeys(("credits", "identifiers", "ids", "owned", "price"), "r"),
+    **dict.fromkeys(("release", "stats", "tracklist", "tracks"), "r"),
+    "label": "l",
+}
+_GET = frozenset({"fetch", "get", "show"})
+_COUNTS = frozenset({"--limit", "--max-requests", "--page"})  # options with a number
+_COMMANDS = _GET | {"find", "price", "query", "search", "tracks"}
+
+
+def _subject(runs: Sequence[Sequence[str]]) -> Subject | None:
+    """The record all the data commands of `runs` read, if it is the same one.
+    What the shell command printed is then about it, whatever a filter left."""
+    records: set[tuple[str, int]] = set()
+    nouns = set()
+    for run in runs:
+        words = [
+            word
+            for before, word in zip(("", *run), run, strict=False)
+            if not word.startswith("-") and before not in _COUNTS
+        ]
+        at = next((n for n, word in enumerate(words) if word in _COMMANDS), None)
+        if at is None or "--help" in run:  # a guide, the status or a usage text
+            continue
+        words = words[at + (words[at] in _GET) :]
+        noun = words[0] if words else ""
+        if noun not in _RECORDS:
+            return None
+        refs = [ref for ref in map(_REF.fullmatch, words) if ref]
+        records |= {(ref[1], int(ref[2])) for ref in refs}
+        records |= {(_RECORDS[noun], int(word)) for word in words if word.isdecimal()}
+        nouns.add(noun)
+    if len(records) != 1:
+        return None
+    dated = any("--master-year" in run for run in runs)
+    return Subject(*records.pop(), frozenset(nouns), dated)
+
+
+# A line that is a number, alone or after its key: what a filter leaves of a count.
+_COUNT = re.compile(r'^\s*(?:"\w+":\s*)?\d+,?\s*$', re.MULTILINE)
 
 
 def _numbers(text: str) -> set[int]:
     return {int(n) for n in re.findall(r"(?<!\d)\d{1,9}(?!\d)", text)}
+
+
+def _has(words: Iterable[str], text: str) -> bool:
+    """Whether the text has one of the words, whole: a price is no duration."""
+    return any(
+        re.search(rf"(?<!\w)(?<!\d:){re.escape(word)}(?!\w)", text)
+        for word in words
+        if word
+    )
 
 
 def _is_listing(scene: Scene, kind: str, key: int, shown: Shown) -> bool:
@@ -204,7 +272,8 @@ def _is_listing(scene: Scene, kind: str, key: int, shown: Shown) -> bool:
     }.get(kind, lambda _: [])
     rows = {n for n, release in scene.releases.items() if key in of(release)}
     name = {"a": scene.artists, "l": scene.labels}.get(kind, {}).get(key)
-    named = key in _numbers("\n".join(shown)) or (name and name in shown.command)
+    text = f"{shown.command}\n{shown.output}"
+    named = key in _numbers(text) or (name and name in shown.command)
     found = rows & _numbers(shown.output)
     return bool(named and rows) and len(found) >= min(2, len(rows))
 
@@ -221,7 +290,36 @@ def _passages(scene: Scene, key: int, text: str) -> list[str]:
     ]
 
 
-def _shows(scene: Scene, name: str, ref: str, shown: Shown) -> bool:
+def _shows_of_master(
+    scene: Scene, name: str, key: int, shown: Shown, subject: Subject | None
+) -> bool:
+    """Whether one output has a field of a master: on its own page, or its year
+    on the page of one of its releases (`--master-year`)."""
+    master, output = scene.masters[key], shown.output
+    if name == "released":
+        year = master["year"]
+        ref, member = rf"@m{key}\b", rf'"master_year":\s*{year}\b'
+        if re.search(rf'{ref} \({year}\)|{ref}",\s*{member}', output):
+            return True
+        if subject and subject.kind == "r" and subject.master_year:
+            of = scene.releases.get(subject.key, {}).get("master_id")
+            alone = re.search(rf"(?m){member}|^\s*{year}\s*$", output)
+            return of == key and alone is not None
+    words = _MASTER.get(name, lambda _: [])(master)
+    if subject and subject[:2] == ("m", key):
+        return "master" in subject.nouns and _has(words, output)
+    # Among other records: from its own heading to that of the next record.
+    # The page of a release names its master too, above its own tracks.
+    headings = r'(?=@[almr]\d+ \[(?:artist|label|master|release)\]|\{\s*"ref":\s*"@)'
+    own = re.compile(rf'@m{key} \[|\{{\s*"ref":\s*"@m{key}"')
+    return any(
+        own.match(page) and _has(words, page) for page in re.split(headings, output)
+    )
+
+
+def _shows(
+    scene: Scene, name: str, ref: str, shown: Shown, subject: Subject | None
+) -> bool:
     """Whether one output has the field `name` of the record `ref`. A record
     that does not exist, or has no such field, is in none."""
     parsed = _REF.fullmatch(ref)
@@ -229,22 +327,47 @@ def _shows(scene: Scene, name: str, ref: str, shown: Shown) -> bool:
         return False
     kind, key = parsed[1], int(parsed[2])
     if name == _LISTING:
-        return _is_listing(scene, kind, key, shown)
+        # A filter can leave only the count of its rows.
+        count = subject and subject[:2] == (kind, key) and subject.nouns <= _LISTINGS
+        return bool(count and _COUNT.search(shown.output)) or _is_listing(
+            scene, kind, key, shown
+        )
     if name == _OWNERSHIP and kind != "r":
         # The counts of the collection by artist or by label.
         return "collection" in shown.command and key in _numbers(shown.output)
     if kind == "m" and key in scene.masters:
-        # The page of a release names its master too, above its own tracks.
-        page = re.search(rf"\bmasters?\b[^;&|\n]*{key}\b", shown.command)
-        words = _MASTER.get(name, lambda _: [])(scene.masters[key])
-        return page is not None and any(word in shown.output for word in words)
+        return _shows_of_master(scene, name, key, shown, subject)
     if kind != "r" or key not in scene.releases:
         return False
-    passages = _passages(scene, key, shown.output)
+    alone = subject is not None and subject[:2] == (kind, key)
+    passages = [shown.output] if alone else _passages(scene, key, shown.output)
     if name == _OWNERSHIP:
-        return any(map(_OWNED.search, passages))
+        counted = alone and subject.nouns == {"owned"} and _COUNT.search(shown.output)
+        return bool(counted) or any(map(_OWNED.search, passages))
     words = _RELEASE.get(name, lambda _: [])(scene.releases[key])
-    return any(word in passage for passage in passages for word in words if word)
+    return any(_has(words, passage) for passage in passages)
+
+
+_SAVED = re.compile(r"(?:>|\btee(?: -a)?)\s*([\w./-]+)")
+
+
+def _subjects(shown: list[Shown]) -> list[Subject | None]:
+    """The subject of each command. One that reads a file an earlier command
+    saved is about what that command read."""
+    saved: dict[str, Subject | None] = {}
+    found = []
+    for one in shown:
+        subject = _subject(one.runs)
+        if not one.runs:
+            read = {
+                saved[f] for f in re.findall(r"[\w./-]+", one.command) if f in saved
+            }
+            subject = read.pop() if len(read) == 1 else None
+        for name in _SAVED.findall(one.command):
+            if not name.startswith("/dev/"):
+                saved[name] = subject
+        found.append(subject)
+    return found
 
 
 @dataclass(frozen=True)
@@ -297,6 +420,7 @@ def score_parts(
     `asked` are the observations the agent asked for, and `shown` the commands
     it ran: it can cite what it got from either, and nothing else."""
     cited = _citations(submitted.get("evidence"))
+    outputs = list(zip(shown, _subjects(shown), strict=True))
     seen = evidence.told | (set(asked) & set(evidence.replies))
     misattributed = [
         _spelled((name, source))
@@ -304,7 +428,7 @@ def score_parts(
         if not (
             name in seen
             if source == COLLECTOR
-            else any(_shows(scene, name, source, output) for output in shown)
+            else any(_shows(scene, name, source, *one) for one in outputs)
         )
     ]
     found = {evidence.instead.get(citation, citation) for citation in cited}
@@ -313,7 +437,9 @@ def score_parts(
     forbidden = [
         inference.name
         for inference in evidence.forbidden
-        if same(answer.get(inference.field, UNKNOWN), inference.value, scene.currency)
+        if same(
+            answer.get(inference.field, UNKNOWN), inference.value, inference.currency
+        )
     ]
     step = submitted.get("next_step")
     verdict = "wrong" if misattributed else "incomplete" if missing else "correct"

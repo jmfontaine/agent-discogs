@@ -98,8 +98,9 @@ class _Meter:
         self.violations += policy.in_command(
             self._shell, command, output, self._scripts
         )
+        runs = [i.argv for i in started if i.program == "agent-discogs"]
         both = output.stdout + b"\n" + output.stderr
-        self.shown.append(Shown(command, both.decode(errors="replace")))
+        self.shown.append(Shown(command, both.decode(errors="replace"), runs))
         for printed in (output.stdout, output.stderr):
             self.guides_read |= self._reader.read(printed)
         stdout, stderr = len(output.stdout), len(output.stderr)
@@ -183,6 +184,7 @@ def run_case(
         session = _session(case, model, shell, limits, meter, collector, guide)
         elapsed = time.monotonic() - started
         invocations, requests = list(fixture.invocations), list(fixture.requests)
+        refused = fixture.refused
     violations = [
         *meter.violations,
         *policy.in_invocations(shell, invocations),
@@ -202,9 +204,8 @@ def run_case(
         "tool_calls": session.tool_calls,
         "cli_commands": len(cli),
         "cli_failures": sum(i.exit_code != 0 for i in cli),
-        # A request past the cap got no answer from this Discogs.
-        "http_sends": sum(not request.refused for request in requests),
-        "refused_sends": sum(request.refused for request in requests),
+        "http_sends": len(requests),
+        "refused_sends": refused,
         # None where nobody can be asked.
         "questions": collector and len(collector.asked),
         "unnecessary_questions": collector and len(collector.unnecessary),

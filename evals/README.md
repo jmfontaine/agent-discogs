@@ -157,7 +157,7 @@ The sandbox also refuses `/dev/stdout`, `/dev/stderr` and `/dev/fd/N`, which are
 The measures of a run:
 
 - **Failed CLI commands** are those that ended with an error. They include a command whose output the agent stopped reading, as `| head` can do, because the CLI then fails on a broken pipe although the agent got what it wanted. The text of that error adds to the stderr bytes.
-- **HTTP sends** are counted by the synthetic Discogs, over every process the run started. A cache hit sends nothing. `--max-sends` caps them per run, 100 by default. A request past the cap gets no data: it is refused as rate limited, and counted apart, in `refused_sends`.
+- **HTTP sends** are counted by the synthetic Discogs, over every process the run started. A cache hit sends nothing. `--max-sends` caps them per run, 100 by default, over all its processes. A request past the cap is never sent. The command gets a rate-limit refusal in its place, counted apart, in `refused_sends`.
 - **Unnecessary questions** are those to the collector that could not help with the goal, and repeated ones.
 - **Guides read** are the guides and references whose text reached the model, by whatever command. The output of a command counts, on stdout or stderr. Line numbers before the text make no difference. A guide cut short by the output limit counts, and a reference that begins after the cut does not.
 - **Bytes read** are what reached the model, sorted into `preloaded_guide`, `guide` (guides the agent loaded, from the CLI or a file), `help`, other `stdout`, and `stderr`. A stream is cut after 64,000 bytes, for the model and in the count. When one shell call prints a guide or help and something else, the split between them is an estimate.

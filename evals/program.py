@@ -33,9 +33,11 @@ _DISCOGS = "api.discogs.com"
 
 
 class _ToFixture(httpx2.BaseTransport):
-    """Sends the requests meant for Discogs to the fixture, and no other."""
+    """Sends the requests meant for Discogs to the fixture, and no other, as
+    long as the run can send any."""
 
     def __init__(self, url: str) -> None:
+        self._base = url
         self._url = httpx2.URL(url)
         self._transport = httpx2.HTTPTransport()
 
@@ -43,6 +45,11 @@ class _ToFixture(httpx2.BaseTransport):
         if request.url.host != _DISCOGS:
             message = f"{request.url.host} is not reachable in this evaluation"
             raise httpx2.ConnectError(message, request=request)
+        # Asked first, over the harness's own channel, so that a request past the
+        # most a run can send never leaves, whichever process it is from.
+        refusal = _post(f"{self._base}/_eval/send", {})["refusal"]
+        if refusal is not None:
+            return httpx2.Response(**refusal, request=request)
         request.url = request.url.copy_with(
             scheme="http", host=self._url.host, port=self._url.port
         )
