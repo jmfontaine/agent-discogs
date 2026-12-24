@@ -23,7 +23,7 @@ STUB = REPO_ROOT / "skills" / "agent-discogs" / "SKILL.md"
 # Bytes each level may print. `skills get core` is loaded in every session, so
 # a later addition must not quietly regrow it: put detail in references/ or in
 # the skill the task needs.
-_BRIEF_LIMIT = {"core": 24_000, "tracks": 14_000}
+_BRIEF_LIMIT = {"core": 15_000, "tracks": 14_000}
 _BRIEF_LIMIT_DEFAULT = 20_000
 # The collection and marketplace skills hold the most Tasks entries, which
 # --full prints too.
@@ -147,14 +147,59 @@ class TestSkillsCommand:
             argv = ["skills", "path", name]
             assert CliRunner().invoke(cli, argv).stdout.strip() == f"{root}/{name}"
 
-    def test_cores_example_reference_resolves_under_the_printed_directory(self) -> None:
-        core = _get("core")
-        assert "agent-discogs skills path core" in core
-        example = re.search(r"`<directory>/(references/[\w-]+\.md)`", core)
-        assert example
-        printed = CliRunner().invoke(cli, ["skills", "path", "core"]).stdout.strip()
-        reference = (Path(printed) / example[1]).read_text(encoding="utf-8")
-        assert reference in _get("core", "--full")
+    @pytest.mark.parametrize("name", SKILLS)
+    def test_ref_prints_one_reference_alone(self, name: str) -> None:
+        # Named by the directory `skills path` prints, so both routes agree.
+        directory = CliRunner().invoke(cli, ["skills", "path", name]).stdout.strip()
+        files = sorted((Path(directory) / "references").iterdir())
+        assert files
+        for file in files:
+            reference = _get(name, "--ref", file.stem)
+            assert reference == file.read_text(encoding="utf-8")
+            assert reference in _get(name, "--full")
+
+    @pytest.mark.parametrize(
+        "ref",
+        [
+            "nope",
+            "",
+            "many-refs.md",
+            "references/many-refs",
+            "pressings-guide",  # another skill's
+            "../SKILL",
+            "../../pressings/references/pressings-guide",
+            str(_SKILLS_DIR / "core" / "references" / "errors"),
+        ],
+    )
+    def test_ref_takes_only_a_name_of_the_skills_own_references(self, ref: str) -> None:
+        result = CliRunner().invoke(cli, ["skills", "get", "core", "--ref", ref])
+        assert text_error(result) == (
+            f"✗ Unknown reference '{ref}' in skill 'core'. Available: commands, "
+            "discogs-domain, errors, json-output, many-refs, search-patterns, tasks\n"
+        )
+
+    @pytest.mark.parametrize("ref", ["many-refs", "nope"])
+    def test_ref_and_full_are_rejected_together(self, ref: str) -> None:
+        argv = ["skills", "get", "core", "--full", "--ref", ref]
+        result = CliRunner().invoke(cli, argv)
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert "--full already prints every reference" in result.stderr
+
+    @pytest.mark.parametrize("name", SKILLS)
+    def test_every_reference_a_guide_names_exists(self, name: str) -> None:
+        guides = [STUB.read_text(encoding="utf-8")]
+        guides += [_get(skill, "--full") for skill in SKILLS]
+        pattern = rf"skills get {name} --ref ([\w-]+)"
+        for ref in {ref for text in guides for ref in re.findall(pattern, text)}:
+            _get(name, "--ref", ref)
+
+    def test_stub_says_what_to_do_when_the_installed_cli_has_no_ref(self) -> None:
+        # The stub is installed apart from the CLI, so it can meet an older one.
+        text = STUB.read_text(encoding="utf-8")
+        (line,) = (li for li in text.splitlines() if "rejects `--ref`" in li)
+        assert "agent-discogs skills path core" in line
+        assert "agent-discogs skills get core --full" in line
 
     def test_unknown_skill(self) -> None:
         available = ", ".join(SKILLS)

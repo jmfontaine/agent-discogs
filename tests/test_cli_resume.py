@@ -85,7 +85,7 @@ class World:
         return CliRunner().invoke(cli, args)
 
     def follow(self, args: list[str], *, runs: int = 10) -> list[Result]:
-        """Reading many refs, step 2, as a caller does it: the same command
+        """Reading Many Refs, step 2, as a caller does it: the same command
         until stderr says that nothing is left to run."""
         results: list[Result] = []
         while not results or "nothing left to run" not in results[-1].stderr:
@@ -543,8 +543,8 @@ class TestFlag:
 
 # The two guides to a saved run: the section that holds the recipe.
 _BUNDLED = (
-    "src/agent_discogs/skills/core/references/commands.md",
-    "\n### Reading many refs\n",
+    "src/agent_discogs/skills/core/references/many-refs.md",
+    "# Reading Many Refs\n",
 )
 _PUBLIC = ("docs/json-output.md", "\n## Resuming a run (--resume)\n")
 
@@ -558,8 +558,8 @@ def _recipe(guide: tuple[str, str], start: str) -> list[str]:
 
 
 class TestReadingManyRefs:
-    """The recipe of `Reading many refs` in core's `references/commands.md`,
-    followed as written: no result lost, no input passed over."""
+    """The recipe of core's `references/many-refs.md`, followed as written:
+    no result lost, no input passed over."""
 
     def _args(self, world: World, *refs: str, cap: int = 60) -> list[str]:
         """The recipe's command, its refs, its file and its cap replaced."""

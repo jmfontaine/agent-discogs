@@ -1,6 +1,6 @@
 # What the Discogs API cannot answer
 
-Some questions have no endpoint or field in the Discogs API, so no agent-discogs command can answer them; the last row is different: the API can write, but agent-discogs only reads. This page lists them, with what to do instead. The bundled `core` skill (`agent-discogs skills get core`) carries the same table.
+Some questions have no endpoint or field in the Discogs API, so no agent-discogs command can answer them; the last row is different: the API can write, but agent-discogs only reads. This page lists them, with what to do instead. The bundled `core` skill (`agent-discogs skills get core`) carries a shorter form of the table.
 
 `price` reads, for each ref, the release, its price suggestions and its Marketplace stats ([What commands cost](caching-and-budget.md#what-commands-cost)), in text and `--json`. Discogs serves price suggestions only to an account with seller settings filled out. Without them, `price` fails with `seller_settings_required`. [`get stats @r...`](commands.md#stats) then gives the count for sale and the lowest price only, with its currency (the release and its stats, no seller settings needed), and no per-condition value exists.
 

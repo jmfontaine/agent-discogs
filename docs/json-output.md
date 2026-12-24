@@ -339,7 +339,7 @@ Run the same command again until it says `nothing left to run` on stderr: every 
 | `max_requests` | The cap. Run the same command again: what it read is cached, so the next one reads further at the same cap, even when it stops at the same input. Under `--fresh`, or once the cache has expired, it starts that input from nothing: when a command finishes no input, raise the cap. |
 | `rate_limited` | Run the same command again once `retry_after`, or 60 seconds without one, is over. |
 | `cache_miss` | A `get versions --market` row missing from the cache under `--cached`. Have another command cache it first. |
-| `listing_changed` | Run `agent-discogs cache clear`, or wait until the cached pages expire (adding `--fresh`, as its hint says, makes another run). |
+| `listing_changed` | Run `agent-discogs cache clear`, or wait until the cached pages expire (adding `--fresh`, as its hint says, makes another run). For a run under `--cached`, then run its command once without `--cached` and `--resume`, which caches the list again. |
 
 Never judge progress by the number of lines printed: the last one can be an unfinished input. When the change an input needs is not possible, such as a higher cap under `--fresh`, stop there and report the inputs with no `result` or `error` as unfinished: the same command would stop at the same place.
 

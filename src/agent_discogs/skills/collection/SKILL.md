@@ -21,7 +21,7 @@ This skill assumes you have read `agent-discogs skills get core` (setup, refs, b
 - **What is my collection worth?** `get collection --value`: Discogs' estimate of the whole collection (min, median, max) in your profile's currency. It takes no other flag.
 - **What is on my lists?** `get lists` gives each list's id; `get list <id>` its items, with refs to pass to `get`. `get list` needs no user for a public list: any credentials do, a consumer key/secret included.
 
-The output of each, line by line and in JSON, is in [references/commands.md](references/commands.md), under the directory `agent-discogs skills path collection` prints.
+The output of each, line by line and in JSON, is in [commands](references/commands.md): `agent-discogs skills get collection --ref commands`.
 
 **An ownership check that failed is not a "no".** `· owned ?`, `auth_required`, `rate_limited` and a `cache_miss` leave ownership *unresolved* (Reporting Results in `agent-discogs skills get core`). After a read cut short (`--max-requests`, a 429), a copy found is owned, though the count may be short; only the `owned ?` rows are open. When `get owned @r847868` ends in `rate_limited`, say "I could not check: Discogs refused the request, so I don't know yet whether you own it", not "You don't own it". Only `not owned` from a read that finished says so, as of when Discogs was last asked.
 

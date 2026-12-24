@@ -113,6 +113,9 @@ class TestCompletion:
             ("agent-discogs skills get ", list(SKILLS)),
             ("agent-discogs skills path ", list(SKILLS)),
             ("agent-discogs skills get m", ["marketplace"]),
+            ("agent-discogs skills get core --ref m", ["many-refs"]),
+            ("agent-discogs skills get core --ref=m", ["many-refs"]),
+            ("agent-discogs skills get nope --ref m", []),
             ("agent-discogs completion ", ["bash", "zsh", "fish"]),
             (
                 "agent-discogs get wantlist --currency ",

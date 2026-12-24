@@ -9,7 +9,7 @@ Global flags precede the command (`agent-discogs --cached price @r847868`). Afte
 | Flag | Description |
 |------|-------------|
 | `--cached` | Serve only from the response cache. A request the cache cannot serve fails with `cache_miss` (exit 1; per ref with several); nothing is sent (`auth login` refuses it). A cache that cannot be opened fails with `cache_error` instead. A client-side scan reads cached pages until its page is full and fails with `cache_miss` at the first uncached one (cache hits never count against `--max-requests`). The collection and marketplace skills say which of their requests (username, folder list, pages) fail so. |
-| `--fresh` | Bypass the cache for this command. Every request goes to the API and is not stored: a later run without it may still see the older cached entry (6h TTL). A read under it never opens the cache, so it works when others fail with `cache_error` (not `cache clear`). Mutually exclusive with `--cached` (exit 2). When to use it: Anti-Patterns in SKILL.md. |
+| `--fresh` | Bypass the cache for this command. Every request goes to the API and is not stored: a later run without it may still see the older cached entry (6h TTL). A read under it never opens the cache, so it works when others fail with `cache_error` (not `cache clear`). Mutually exclusive with `--cached` (exit 2). When to use it: Budget in SKILL.md. |
 | `--wait` | For a read longer than a minute's allowance: after a response that leaves no request, or a 429, the next request waits (the `Retry-After`, 60s at most, else 60s) instead of being sent at once. Cache hits, `--cached` misses and requests `--max-requests` refuses never wait. No failed request is sent again: a 429 still fails its ref or command, or stops its scan, but the refs after it can succeed. Per command: the first request never waits, so heed the last command's `⚠`. Expect about a minute per 60 requests. `auth login` never waits. |
 | `--debug` | Trace panel on stderr after the budget line: one row per response (path, status, timing or `cache`; a `--cached` miss or a failed connection has no row), scan statistics, cache size (or `unknown`), output size with a token estimate, plus the SDK's log lines, live. `AGENT_DISCOGS_DEBUG=1` does the same. stdout and the exit code are unchanged. |
 | `--budget-json` | Last stderr line `api-budget: {...}`: `requests` (failed sends included), `cache_hits`, `cache_misses`, `rate_limited` (429s), `remaining`/`limit` (last reported), `retry_after` (last 429's, s); `null`: unknown. None without a request. |
@@ -17,7 +17,7 @@ Global flags precede the command (`agent-discogs --cached price @r847868`). Afte
 | `--help` | Show help |
 | `--version` | Show version |
 
-The `Next page:` / `Continue scan:` command printed under a list repeats `--cached`, `--fresh` and `--wait` when the list was read under them, and every listing flag given (`--limit`, filters, `--sort`, `--desc`, `--max-requests`, `--owned`). An inventory username starting with `-` is put after `--`.
+The `Next page:` / `Continue scan:` command printed under a list repeats `--cached`, `--fresh` and `--wait` when the list was read under them, and every listing flag given (`--limit`, filters, `--sort`, `--desc`, `--max-requests`, `--owned`). An inventory username starting with `-` is put after `--`. When a value you passed holds a control, bidi or invisible character (a tab, a line break), a note takes the command's place and names the `--page N` or `--after CURSOR` to add to the command you ran, before any `--`.
 
 ### Client-side scans
 
@@ -114,7 +114,7 @@ Get entity details or paginated lists.
 agent-discogs get <noun> <ref-or-id>... [--flags]
 ```
 
-Any number of refs, run in sequence. Text blocks are blank-line separated; a failing ref reports inline and the others still run and send (exit 1 if any failed), so after a 429 most of a long list fails too without `--wait`: [Reading many refs](#reading-many-refs).
+Any number of refs, run in sequence. Text blocks are blank-line separated; a failing ref reports inline and the others still run and send (exit 1 if any failed), so after a 429 most of a long list fails too without `--wait`: [Reading Many Refs](many-refs.md).
 
 `collection`, `lists` and `wantlist` take no ref (one is `invalid_argument`) and print one document, your own. `list` takes list ids, plain numbers only: lists have no ref prefix.
 
@@ -216,39 +216,6 @@ agent-discogs get releases @a3857 --role Remix --after 2:112   # cursor copied f
 agent-discogs get releases @l647 --year 1999           # label catalogue; client-side scan
 ```
 
-### Reading many refs
-
-For a list too long for one minute or one tool call. Plan by [requests](#request-costs): refs × the noun's cost, a cached response free. `run.jsonl` is a new file:
-
-```bash
-agent-discogs --wait get stats @r847868 @r352665 @r847868 --jsonl --progress --resume run.jsonl --max-requests 60
-```
-
-`--max-requests`: about 60 per minute of a tool-call time limit; without a limit, leave it out. `--wait` is optional and paces one command only: at a `⚠` footer, pause before the next command even with it. `--progress` reports each ref on stderr as it ends. Keep one account. A file takes one command at a time: if it is `in use`, wait or pass another file.
-
-1. **Check the shape** before giving any output to an input:
-
-   | Output | Meaning |
-   |---|---|
-   | Exit 2, no stdout, `Error: No such option ...` on stderr | A usage error: nothing ran. Fix the command line. |
-   | One `{"error":{...}}` with no `kind` | The command failed, not its first ref: an option the noun does not take, say. Fix it before going on; keep any records before it. |
-   | `"kind":"result"` or `"error"` | The final record of input `position`. An `error` did not stop the inputs after it. |
-   | `"kind":"incomplete"` | Input `position` is unfinished: the cap (`max_requests`: no later input was read), Ctrl-C (`interrupted`, exit 130) or [another stop](json-output.md). |
-
-2. **Repeat the same command** until stderr says `nothing left to run`. Never judge progress by the number of lines. After `max_requests`, the same cap reads further, even at the same input, while what was read is cached (6h). Under `--fresh`, or past that, a command that finished no input needs a higher cap; if you cannot raise it, stop and report the rest unfinished.
-3. **Read `run.jsonl`** by `position`, never by `ref`, which can repeat: its `result` and `error` lines are the answer, in any order, its `incomplete` ones are not.
-4. **Failed inputs.** Leave `run.jsonl` as it is. This makes a new, private copy without the failures a retry may fix, and prints its name:
-
-   ```bash
-   copy=$(mktemp retry.XXXXXX) && jq -rR 'select((fromjson? // {}).error // {} | if has("retryable") then .retryable else (.status | tostring | startswith("5")) or (.code | IN("rate_limited", "bad_response", "connection_error")) and (.hint | test("will not help|No credentials") | not) end | not)' run.jsonl > "$copy" && echo "$copy"
-   ```
-
-   Wait the longest `retry_after` (~60s if a `rate_limited` has none), then do step 2 with `--resume <copy>`: only those positions run. Once: never copy the copy. For the failures it keeps, correct the ref or the cause, then run that ref on its own.
-
-Plain `--json` prints only once every ref is done, so an interruption loses it all. Several refs give a list in input order (`{"ref","error"}` for a failure, the stop last); one ref gives its document alone, and its failure looks like the command's.
-
-`--resume` finishes a list of refs; the `--after` cursor of a `Continue scan:` reads on in one listing.
-
 ## auth
 
 **`auth whoami`** (read-only, any system: run it yourself) names the account behind the credentials in use: `User: vinyl_fan`, then `Auth: token (from the environment)`, or `oauth`, or `(from the macOS Keychain)`. `--json`: `{"username":"vinyl_fan","auth_mode":"token","source":"environment"}`, or `source` `keychain`. The answer is cached 6h per credentials: after a token was revoked or the user renamed, `agent-discogs --fresh auth whoami` asks Discogs again. Rejected credentials fail with `auth_required`; no other account is tried.
@@ -282,12 +249,13 @@ Print the agent guide bundled with the installed package, so it always matches t
 agent-discogs skills                     # list bundled skills, tagged with the installed version (same as `skills list`)
 agent-discogs skills list --json         # [{"name":...,"description":...,"version":...}], one object per skill, never colored
 agent-discogs skills get marketplace     # one skill's SKILL.md; --full appends its references/*.md
+agent-discogs skills get core --ref errors   # only references/errors.md of that skill; not with --full (exit 2)
 agent-discogs skills get tracks          # the track research guide; `tracks @r...` prints a tracklist
 agent-discogs skills path                # directory holding the bundled skills
 agent-discogs skills path core           # directory of one skill
 ```
 
-An unknown skill name prints `✗ Unknown skill '<name>'. Available: collection, core, marketplace, pressings, tracks` on stderr and exits 1.
+An unknown skill name prints `✗ Unknown skill '<name>'. Available: collection, core, marketplace, pressings, tracks` on stderr and exits 1. An unknown `--ref` does the same with that skill's references: it takes a name, not a path.
 
 ## Aliases
 

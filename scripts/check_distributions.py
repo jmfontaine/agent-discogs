@@ -24,8 +24,8 @@ WHEEL_REQUIRED = (
     "agent_discogs/__init__.py",
     "agent_discogs/__main__.py",
     "agent_discogs/py.typed",
-    # `agent-discogs skills get <name> [--full]` serves these from the
-    # installed package.
+    # `agent-discogs skills get <name> [--full | --ref <reference>]` serves these
+    # from the installed package.
     "agent_discogs/skills/collection/SKILL.md",
     "agent_discogs/skills/collection/references/commands.md",
     "agent_discogs/skills/core/SKILL.md",
@@ -33,7 +33,9 @@ WHEEL_REQUIRED = (
     "agent_discogs/skills/core/references/discogs-domain.md",
     "agent_discogs/skills/core/references/errors.md",
     "agent_discogs/skills/core/references/json-output.md",
+    "agent_discogs/skills/core/references/many-refs.md",
     "agent_discogs/skills/core/references/search-patterns.md",
+    "agent_discogs/skills/core/references/tasks.md",
     "agent_discogs/skills/marketplace/SKILL.md",
     "agent_discogs/skills/marketplace/references/commands.md",
     "agent_discogs/skills/marketplace/references/discogs-domain.md",

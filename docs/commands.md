@@ -40,7 +40,7 @@ To continue, paste the `Next page:` command printed under the results: the defau
 
 `--release-type unofficial` is filtered by Discogs itself (`format=Unofficial Release`), so it shows an exact total and pages with `--page`; combined with `--format` it falls back to the client-side scan, because Discogs cannot reliably combine two format filters. `--page` (from 1) works with those server-side pages, `--release-type all`, and artist/label searches.
 
-Discogs' "Unofficial Release" covers bootlegs, counterfeits and pirate copies alike, and no field tells them apart, so `--release-type unofficial` returns all three. It is the list of all unofficial releases, not of bootlegs. Which rows are bootlegs takes a check of each one's master and recordings: the bundled pressings skill (`references/discogs-domain.md` under the directory `agent-discogs skills path pressings` prints, section "Unofficial Releases: Bootlegs, Counterfeits, Pirates") describes how.
+Discogs' "Unofficial Release" covers bootlegs, counterfeits and pirate copies alike, and no field tells them apart, so `--release-type unofficial` returns all three. It is the list of all unofficial releases, not of bootlegs. Which rows are bootlegs takes a check of each one's master and recordings: the bundled pressings skill (`agent-discogs skills get pressings --ref discogs-domain`, section "Unofficial Releases: Bootlegs, Counterfeits, Pirates") describes how.
 
 A search needs a query or at least one non-blank filter; an out-of-range `--limit`/`--page` or an empty search fails with `invalid_argument` before any request.
 
@@ -802,7 +802,8 @@ Print the bundled agent guide. The content ships in the package, so it always ma
 agent-discogs skills                     # list bundled skills with the installed version (same as skills list)
 agent-discogs skills list --json         # [{"name":...,"description":...,"version":...}], one object per skill
 agent-discogs skills get core            # setup, refs, search and navigation, output, budget, troubleshooting
-agent-discogs skills get core --full     # plus references: command reference, errors, JSON output, search patterns, Discogs data model, tasks
+agent-discogs skills get core --ref many-refs   # one reference alone: here, the recipe for a batch of refs
+agent-discogs skills get core --full     # the guide and all its references: commands, Discogs data model, errors, JSON output, many refs, search patterns, tasks
 agent-discogs skills get collection      # your collection, lists and ownership marks (--owned, get owned, get collection, get lists, get list)
 agent-discogs skills get marketplace     # price, get wantlist and --for-sale, get inventory
 agent-discogs skills get pressings       # telling pressings apart: versions, identifiers, unofficial releases
@@ -814,9 +815,11 @@ The `tracks` skill is a guide to research across releases; the [`tracks` command
 
 An agent loads `core` once, before its first command that reads Discogs, and each other skill when a task first needs it. A loaded guide stays valid until the installation changes, or until its text is no longer in the agent's context.
 
-To read one reference, open its file under the directory `skills path` prints: `agent-discogs skills path core`, then `<directory>/references/errors.md`. `--full` is for an agent that cannot read files: it appends all of that skill's own references, and no other skill's. An unknown name exits 1 and lists the available ones.
+To read one reference, pass its name to `--ref`: `agent-discogs skills get core --ref errors` prints only the skill's `references/errors.md`. It needs no file access. The name is that of the file without `.md`, never a path, and only the named skill's own references count: any other value exits 1, prints nothing on stdout and lists the available names, as an unknown skill does. `--full` appends all of that skill's references, and no other skill's; `--ref` with `--full` is a usage error (exit 2).
 
-Each skill also carries Tasks: recipes for recurring requests ("do I own any pressing of this album?", "is anything on my wantlist under €25?"), each under a stable ID with its status (`works`, `works, costly` or `not possible`), the commands, their request cost and, when it is costly or not possible, what would change that. `skills get core` lists every task ID under the skill that holds it; the core tasks themselves are in its `references/tasks.md`.
+A version that rejects `--ref` predates it. That version's guide names the references it has: open the file under the directory `skills path` prints (`agent-discogs skills path core`, then `<directory>/references/errors.md`), or run `skills get core --full`.
+
+Each skill also carries Tasks: recipes for recurring requests ("do I own any pressing of this album?", "is anything on my wantlist under €25?"), each under a stable ID with its status (`works`, `works, costly` or `not possible`), the commands, their request cost and, when it is costly or not possible, what would change that. `skills get core` lists every task ID under the skill that holds it; `skills get core --ref tasks` prints the core tasks themselves.
 
 ## Shell completion
 
@@ -836,7 +839,7 @@ Tab completes every closed set of values:
 - option names (`--<Tab>`);
 - `get` nouns, `ids` included, the `--currency` codes of `get wantlist`, `get inventory` and `get stats`, and the grades of `--condition` and `--sleeve` (`M NM VG+ VG G+ G F P`);
 - the `search` type word (`release`, `master`, `artist`, `label`), only as the first positional after `search` (options or `--` may come before it); the query after it gets no suggestions;
-- `search --release-type`, `search --sort`, the global `--color`, `cache clear`, the `skills` subcommands and skill names, and the `completion` shells;
+- `search --release-type`, `search --sort`, the global `--color`, `cache clear`, the `skills` subcommands, the skill names and the reference names of `skills get --ref`, and the `completion` shells;
 - the `get collection` views `--count-by`, `--distinct` and `--duplicates`, and `get --release-type`;
 - `get --sort`: the keys of the noun typed before it (`get versions --sort <Tab>` offers `released title format label catno country`, `get collection --sort <Tab>` offers `label artist title catno format rating added year`, `get inventory --sort <Tab>` offers `listed price item artist label catno`), or every key of `releases`, `versions`, `collection` and `inventory` before a noun, and none after a noun that takes no `--sort`. A key the noun does not take is still rejected when the command runs.
 
