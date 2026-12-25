@@ -68,7 +68,7 @@ An answer sent in one reply with other calls is refused, because the agent has n
 **Before attributing a result to a guide**, compare the private transcript with the answer key. Two things can change the verdict:
 
 - **Where the words came from.** The scorer matches a field value against the output of a shell call. If a filter drops the ref, a read of one record can still count. With several records, the scorer can lose track of which one supplied the value. It can also give credit for `CD` in a guide printed beside a title-only read, or for a ref and value the agent printed itself.
-- **What the key accepts.** In both shared-barcode goals the collector gives a barcode and a catalog number, but only the barcode counts as evidence from the prompt. In `partial-promo` the key accepts finishing the listing as the next step. Seeking an independent source for the promo's authorization can earn `incomplete` even when the rest of the answer is correct.
+- **What the key accepts.** Both shared-barcode prompts give a barcode and a catalog number. The scorer accepts `barcode` from `collector` but rejects `catalog_number` from that source, making the answer `wrong`. The agent can cite the catalog number from a release whose details showed it. In `partial-promo` the key accepts finishing the listing as the next step. Seeking an independent source for the promo's authorization can earn `incomplete` even when the rest of the answer is correct.
 
 ## Running a Trial
 
