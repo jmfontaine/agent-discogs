@@ -125,6 +125,7 @@ Refs are stateless: `@r847868` is just the Discogs ID with a type prefix, so not
 - Every goal keeps a `tuning` and a `held-out` wording. Do not adjust a guide to a `held-out` wording or its results.
 - The data in `evals/world.py` stays invented: a real release would let a model answer from memory. A new goal needs its answer key, its cache setup commands and a solution, which runs it through the real CLI: in `tests/test_agent_eval.py`, or in `tests/test_agent_eval_evidence.py` for an evidence goal (`evals/evidence_goals.py`), whose key also holds the evidence to cite, the certainty, the next step and the inferences to refuse.
 - An evidence goal that withholds an observation keeps it out of the prompt and of every record: only the collector's reply holds it. An observation name used by one goal is offered on all of them (`evidence.OBSERVATIONS`).
+- `evals/evidence.py` checks citations against the text of each shell call and the goal's collector observations. It cannot tell which command printed each word. Before attributing a result to a guide, check the private transcript against the answer key (`evals/README.md`, Evidence Goals).
 - Changing a goal, the world or the harness makes earlier results incomparable. `trial.json` records one hash for the harness, including the goals and world, and separate hashes for the CLI and each version of the guides.
 - Never commit a transcript or a trial's `runs/` directory.
 
