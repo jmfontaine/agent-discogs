@@ -1059,10 +1059,7 @@ class TestGetCommand:
     ) -> None:
         built: list[str] = []
         self._monkeypatch.setattr(
-            "agent_discogs.client.get_client", lambda: built.append("client")
-        )
-        self._monkeypatch.setattr(
-            "agent_discogs.commands.get.get_client", lambda: built.append("command")
+            "agent_discogs.client._build", lambda _invocation: built.append("client")
         )
         args = [*mode, *argv, *(["--json"] if json_output else [])]
         result = CliRunner().invoke(cli, args)
@@ -1260,7 +1257,7 @@ class TestGetOptions:
         calls: list[Any] = []
 
         def dispatch(*args: Any, **_kwargs: Any) -> None:
-            calls.append(args[2])
+            calls.append(args[3])
 
         monkeypatch.setattr("agent_discogs.commands.get._dispatch", dispatch)
         result = CliRunner().invoke(cli, list(argv))

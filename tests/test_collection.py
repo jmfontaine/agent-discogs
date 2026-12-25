@@ -11,12 +11,12 @@ import weakref
 from types import SimpleNamespace
 from typing import Any
 
-import click
 import pytest
 from discogs_sdk.models.artist import ArtistRelease
 from discogs_sdk.models.master import MasterVersion
 
 from agent_discogs import account, collection
+from agent_discogs.client import Invocation
 from agent_discogs.collection import matcher, user_stat
 from agent_discogs.inventory import read_wantlist
 from agent_discogs.pagination import PageResult
@@ -197,12 +197,10 @@ def test_the_owned_read_holds_no_earlier_page(
 ) -> None:
     """`--owned` keeps the copies per release, not the records."""
     listing = _WatchedListing(500, copies=2)
-    monkeypatch.setattr(account, "user", lambda _client: fake())
+    monkeypatch.setattr(account, "user", lambda _invocation: fake())
     monkeypatch.setattr(collection, "records", lambda _user: listing)
     page = PageResult(items=[fake()], page=1, total_items=1, total_pages=1)
-    client: Any = fake()
-    with click.Context(click.Command("search")):
-        ownership = collection.ownership_of(client, page, max_requests=None)
+    ownership = collection.ownership_of(Invocation(), page, max_requests=None)
     assert listing.alive == [0, 0, 0, 0, 0]
     assert ownership is not None
     assert ownership.complete
@@ -217,9 +215,8 @@ def test_the_wantlist_read_holds_no_earlier_page(
     wants."""
     listing = _WatchedListing(500, copies=1)
     user = fake(wantlist=fake(list=listing))
-    monkeypatch.setattr(account, "user", lambda _client: user)
-    client: Any = fake()
-    wants = read_wantlist(client, max_requests=None)
+    monkeypatch.setattr(account, "user", lambda _invocation: user)
+    wants = read_wantlist(Invocation(), max_requests=None)
     assert listing.alive == [0, 0, 0, 0, 0]
     assert wants.stop is None
     assert wants.read == 500

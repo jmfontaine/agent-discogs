@@ -27,7 +27,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-import click
 from discogs_sdk import RateLimitError, RequestBudgetExhaustedError
 
 from agent_discogs import account, rows, trace
@@ -49,16 +48,10 @@ from agent_discogs.refs import make_ref
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from discogs_sdk import Discogs
+    from agent_discogs.client import Invocation
 
 # The folder every collection has, holding every record of the others.
 ALL_FOLDER = 0
-
-# ctx.meta keys: one collection read and one folder list per invocation, even
-# for several refs under --fresh.
-_OWNERSHIP = "agent_discogs.ownership"
-_FOLDER_NAMES = "agent_discogs.folder_names"
-_CUSTOM_FIELDS = "agent_discogs.custom_fields"
 
 # The collection value's amounts, in the order every view gives them.
 _AMOUNTS = ("minimum", "median", "maximum")
@@ -84,11 +77,11 @@ class Valuation:
         }
 
 
-def valuation(client: Discogs) -> Valuation:
+def valuation(invocation: Invocation) -> Valuation:
     """The user's collection value and currency: the username, the profile
     (`GET /users/{username}`, for its currency code), then the value (`GET
     .../collection/value`, sent when the record is first read)."""
-    user = account.user(client)
+    user = account.user(invocation)
     return Valuation(account.currency(user), user.collection.value.get())
 
 
@@ -339,8 +332,8 @@ class CollectionRead:
 
     The views of the whole collection (`--count-by`, `--distinct`,
     `--duplicates`, a filtered `--random`) use it alone and never write the
-    ownership entry of `ctx.meta`: only `_read_ownership()` turns a read into
-    an `Ownership`."""
+    invocation's `ownership`: only `_read_ownership()` turns a read into an
+    `Ownership`."""
 
     records: tuple[Any, ...]
     total_records: int | None
@@ -454,20 +447,20 @@ def stat_wanted(row: Any) -> bool | None:
 
 
 def ownership_of(
-    client: Discogs, listing: PageResult, *, max_requests: int | None
+    invocation: Invocation, listing: PageResult, *, max_requests: int | None
 ) -> Ownership | None:
     """The ownership to mark the `listing` page with, read once per
     invocation, or None, without a request, when the page has no release
-    row: there is nothing to mark. It keeps no record: `get owned @m...`,
-    the one reader of the records, is another command."""
+    row: there is nothing to mark. It keeps no record: `master_copies()`
+    (`get owned @m...`), the one reader of the records, is another
+    operation."""
     if not any(rows.is_release_row(item) for item in listing.items):
         return None
-    meta = click.get_current_context().meta
-    if _OWNERSHIP not in meta:
-        meta[_OWNERSHIP] = _read_ownership(
-            client, listing.stop, max_requests=max_requests, keep_records=False
+    if invocation.ownership is None:
+        invocation.ownership = _read_ownership(
+            invocation, listing.stop, max_requests=max_requests, keep_records=False
         )
-    return meta[_OWNERSHIP]
+    return invocation.ownership
 
 
 def unread(stop: ScanStop) -> CollectionRead:
@@ -475,22 +468,21 @@ def unread(stop: ScanStop) -> CollectionRead:
     return CollectionRead((), None, stop)
 
 
-def _collection_read(client: Discogs) -> Ownership:
+def _collection_read(invocation: Invocation) -> Ownership:
     """The collection `get owned @m...` answers from: the same read as
     `--owned`, once per invocation. Under `--max-requests`, `get`'s own
     request budget caps it, so no cap is passed on: a refused page is a stop,
     as is a 429 (the part read answers); any other error, `CacheMissError`
     included, propagates, and the next master ref tries the read again."""
-    meta = click.get_current_context().meta
-    if _OWNERSHIP not in meta:
-        meta[_OWNERSHIP] = _read_ownership(
-            client, None, max_requests=None, keep_records=True
+    if invocation.ownership is None:
+        invocation.ownership = _read_ownership(
+            invocation, None, max_requests=None, keep_records=True
         )
-    return meta[_OWNERSHIP]
+    return invocation.ownership
 
 
 def _read_ownership(
-    client: Discogs,
+    invocation: Invocation,
     listing_stop: ScanStop | None,
     *,
     max_requests: int | None,
@@ -511,7 +503,7 @@ def _read_ownership(
         read = unread(ScanStop("max_requests", max_requests=max_requests))
     else:
         try:
-            listing = records(account.user(client))
+            listing = records(account.user(invocation))
             if keep_records:
                 read = read_whole(listing, max_requests=max_requests)
             else:
@@ -616,13 +608,12 @@ class Copies:
     folders: list[str]
 
 
-def folder_names(user: Any) -> dict[int, str]:
+def folder_names(invocation: Invocation, user: Any) -> dict[int, str]:
     """The user's folder names by id: one request (`GET .../collection/
     folders`), at most once per invocation."""
-    meta = click.get_current_context().meta
-    if _FOLDER_NAMES not in meta:
-        meta[_FOLDER_NAMES] = {f.id: f.name for f in user.collection.folders.list()}
-    return meta[_FOLDER_NAMES]
+    if invocation.folder_names is None:
+        invocation.folder_names = {f.id: f.name for f in user.collection.folders.list()}
+    return invocation.folder_names
 
 
 def folder_name(names: dict[int, str], folder_id: int | None) -> str | None:
@@ -653,14 +644,13 @@ class CustomField:
     dropdown: bool
 
 
-def custom_fields(user: Any) -> dict[int, CustomField]:
+def custom_fields(invocation: Invocation, user: Any) -> dict[int, CustomField]:
     """The user's notes and custom fields by id, in the order Discogs shows
     them (`position`, then id; a field with no position last): one request
     (`GET .../collection/fields`), at most once per invocation. A name
     another field also prints under becomes `Name (field N)`, so every key
     of a row is unique."""
-    meta = click.get_current_context().meta
-    if _CUSTOM_FIELDS not in meta:
+    if invocation.custom_fields is None:
         listed = sorted(
             user.collection.fields.list(),
             key=lambda f: (f.position is None, f.position or 0, f.id),
@@ -677,10 +667,10 @@ def custom_fields(user: Any) -> dict[int, CustomField]:
                 break
             for f in clashing:
                 keys[f.id] = f"{f.name} (field {f.id})"
-        meta[_CUSTOM_FIELDS] = {
+        invocation.custom_fields = {
             f.id: CustomField(keys[f.id], f.type == "dropdown") for f in listed
         }
-    return meta[_CUSTOM_FIELDS]
+    return invocation.custom_fields
 
 
 def field_values(record: Any, fields: dict[int, CustomField]) -> dict[str, str]:
@@ -709,12 +699,12 @@ def field_values(record: Any, fields: dict[int, CustomField]) -> dict[str, str]:
     return values
 
 
-def copies(client: Discogs, release_id: int, *, folders: bool) -> Copies:
+def copies(invocation: Invocation, release_id: int, *, folders: bool) -> Copies:
     """One request for the release's instances, plus, with `folders` and at
     least one copy, the folder list (once per invocation) to name them. When
     `--max-requests` refuses the folder list, the copies are kept with their
     folders named by id (`folder 5`), and `get` reports the stop."""
-    user = account.user(client)
+    user = account.user(invocation)
     page = fetch_page(
         user.collection.releases.get(release_id).list, page=1, per_page=MAX_LIMIT
     )
@@ -722,7 +712,7 @@ def copies(client: Discogs, release_id: int, *, folders: bool) -> Copies:
     if folders and page.items:
         known: dict[int, str] = {}
         with contextlib.suppress(RequestBudgetExhaustedError):
-            known = folder_names(user)
+            known = folder_names(invocation, user)
         names = folders_of(known, page.items)
     # fetch_page always reports a total; it counts copies past the first 100.
     return Copies(page.total_items or len(page.items), page.items, names)
@@ -753,7 +743,9 @@ def _master_id(record: Any) -> int | None:
     return getattr(release, "master_id", None)
 
 
-def master_copies(client: Discogs, master_id: int, *, folders: bool) -> MasterCopies:
+def master_copies(
+    invocation: Invocation, master_id: int, *, folders: bool
+) -> MasterCopies:
     """The user's copies of any release of master `master_id`, from the
     collection read once per invocation (a record with no master, `None` or
     0, matches none), plus, with `folders` and at least one copy, the folder
@@ -763,7 +755,7 @@ def master_copies(client: Discogs, master_id: int, *, folders: bool) -> MasterCo
     again in this invocation (every later ref names folders by id too). A
     folder list `--max-requests` refuses keeps the answer the same way, and
     `get` reports the stop."""
-    ownership = _collection_read(client)
+    ownership = _collection_read(invocation)
     found = [r for r in ownership.records if master_id and _master_id(r) == master_id]
     by_release: dict[int, list[Any]] = {}
     for record in found:
@@ -771,12 +763,12 @@ def master_copies(client: Discogs, master_id: int, *, folders: bool) -> MasterCo
     names: dict[int, str] = {}
     if folders and found:
         try:
-            names = folder_names(account.user(client))
+            names = folder_names(invocation, account.user(invocation))
         except RequestBudgetExhaustedError:
             pass
         except RateLimitError as exc:
             trace.note_rate_limit(exc)
-            click.get_current_context().meta[_FOLDER_NAMES] = names
+            invocation.folder_names = names
     releases = [
         (release_id, len(items), folders_of(names, items) if folders else [])
         for release_id, items in by_release.items()

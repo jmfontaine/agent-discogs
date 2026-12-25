@@ -11,7 +11,7 @@ from discogs_sdk import SearchResult
 from discogs_sdk.helpers import releases_added_since
 
 from agent_discogs.account import require_user
-from agent_discogs.client import get_client
+from agent_discogs.client import Invocation
 from agent_discogs.collection import (
     is_unofficial,
     mark_rows,
@@ -201,6 +201,7 @@ def _added_since_error(
 
 
 def _search_added_since(
+    invocation: Invocation,
     request: dict[str, Any],
     *,
     since: date,
@@ -223,7 +224,7 @@ def _search_added_since(
     try:
         # Discogs' largest pages: the fewest search requests per window.
         found = releases_added_since(
-            get_client(),
+            invocation.client(),
             since,
             max_requests=max_requests,
             per_page=MAX_LIMIT,
@@ -232,7 +233,7 @@ def _search_added_since(
     # classify() maps every exception to a coded, recovery-oriented error, so
     # catching broadly is the point.
     except Exception as e:  # noqa: BLE001
-        fail(e, "Search", json_output=json_output)
+        fail(invocation, e, "Search", json_output=json_output)
     releases = found.releases
     if keep is not None:
         unofficial = keep == "unofficial"
@@ -251,7 +252,7 @@ def _search_added_since(
                 full_dump(r) if full else project_added_release(r) for r in shown
             ]
         except Exception as e:  # noqa: BLE001
-            fail(e, "Search", json_output=True)
+            fail(invocation, e, "Search", json_output=True)
         dump(document)
         return
     try:
@@ -266,7 +267,7 @@ def _search_added_since(
             max_requests=max_requests,
         )
     except Exception as e:  # noqa: BLE001
-        fail(e, "Search", json_output=False)
+        fail(invocation, e, "Search", json_output=False)
     print(output)
 
 
@@ -371,7 +372,9 @@ def _search_added_since(
     "(needs DISCOGS_TOKEN or OAuth)",
 )
 @click.option("--year", help="Filter by year")
+@click.pass_obj
 def search(
+    invocation: Invocation,
     args: tuple[str, ...],
     added_since: datetime | None,
     json_output: bool,
@@ -424,25 +427,31 @@ def search(
     )
     if not params.keys() - {"type"}:
         fail(
+            invocation,
             ValueError("No search query or filters provided."),
             json_output=json_output,
         )
     typed_error = _typed_filter_error(type_filter, params)
     if typed_error:
-        fail(ValueError(typed_error), json_output=json_output)
+        fail(invocation, ValueError(typed_error), json_output=json_output)
     bad_paging = paging_error(limit, page)
     if bad_paging:
-        fail(ValueError(bad_paging), json_output=json_output)
+        fail(invocation, ValueError(bad_paging), json_output=json_output)
     if added_since is not None:
         clash = _added_since_error(
             type_filter, sort=sort, desc=desc, page=page, after=after
         )
         if clash:
-            fail(ValueError(clash), json_output=json_output)
+            fail(invocation, ValueError(clash), json_output=json_output)
     if desc and not sort:
-        fail(ValueError("--desc needs --sort date_added."), json_output=json_output)
+        fail(
+            invocation,
+            ValueError("--desc needs --sort date_added."),
+            json_output=json_output,
+        )
     if sort and type_filter != "release":
         fail(
+            invocation,
             ValueError(
                 "--sort works only on release searches: agent-discogs search "
                 "release ... --sort date_added. Discogs documents no sort for "
@@ -474,7 +483,7 @@ def search(
     )
 
     if full and not json_output:
-        fail(ValueError("--full requires --json."), json_output=False)
+        fail(invocation, ValueError("--full requires --json."), json_output=False)
     if needs_release_filter and page is not None:
         # Unofficial without --format pages server-side, so dropping it keeps
         # the filter; for official only `all` pages server-side.
@@ -484,6 +493,7 @@ def search(
             else ("", "pass --release-type all")
         )
         fail(
+            invocation,
             ValueError(
                 "--page is not available while results are filtered client-side "
                 f"(--release-type {release_type}{because}). Use the Next page "
@@ -494,6 +504,7 @@ def search(
         )
     if not needs_release_filter and after is not None:
         fail(
+            invocation,
             ValueError(
                 "--after only continues a client-side filtered search; this search "
                 "pages server-side. Use --page instead."
@@ -502,6 +513,7 @@ def search(
         )
     if owned and added_since is not None:
         fail(
+            invocation,
             ValueError(
                 "--owned cannot be combined with --added-since. Mark a page of "
                 "the same search without --added-since, or check a few refs "
@@ -512,6 +524,7 @@ def search(
     if owned and type_filter in ("artist", "label", "master"):
         article = "an" if type_filter == "artist" else "a"
         fail(
+            invocation,
             ValueError(
                 f"--owned marks release rows, and {article} {type_filter} search "
                 "has none: a collection holds releases. Search releases, or list "
@@ -521,6 +534,7 @@ def search(
         )
     if wanted and added_since is not None:
         fail(
+            invocation,
             ValueError(
                 "--wanted cannot be combined with --added-since. Mark a page of "
                 "the same search without --added-since."
@@ -530,6 +544,7 @@ def search(
     if wanted and type_filter in ("artist", "label", "master"):
         article = "an" if type_filter == "artist" else "a"
         fail(
+            invocation,
             ValueError(
                 f"--wanted marks release rows, and {article} {type_filter} search "
                 "has none: a wantlist holds releases. Search releases, or list "
@@ -540,6 +555,7 @@ def search(
     marks = owned or wanted
     if not (needs_release_filter or added_since or marks) and max_requests is not None:
         fail(
+            invocation,
             ValueError(
                 "--max-requests caps a client-side filtered scan, --added-since "
                 "or the --owned and --wanted reads; this search pages "
@@ -549,20 +565,20 @@ def search(
         )
     bad_cap = max_requests_error(max_requests)
     if bad_cap:
-        fail(ValueError(bad_cap), json_output=json_output)
+        fail(invocation, ValueError(bad_cap), json_output=json_output)
     if after is not None:
         try:
             parse_cursor(after)
         except ValueError as exc:
-            fail(exc, json_output=json_output)
+            fail(invocation, exc, json_output=json_output)
     for flag, on in (("--owned", owned), ("--wanted", wanted)):
         if on:
             try:
-                require_user(flag)
+                require_user(invocation, flag)
             # May read the Keychain, which can fail (keychain_error);
             # classify() codes UserRequiredError as auth_required.
             except Exception as exc:  # noqa: BLE001
-                fail(exc, json_output=json_output)
+                fail(invocation, exc, json_output=json_output)
 
     filters = {k: str(v) for k, v in params.items() if k not in ("q", "type")}
     if added_since is not None:
@@ -574,6 +590,7 @@ def search(
             ParameterSource.DEFAULT_MAP,
         )
         _search_added_since(
+            invocation,
             request,
             since=added_since.date(),
             # Discogs already filtered the unofficial ones by `format`.
@@ -588,8 +605,7 @@ def search(
         return
 
     try:
-        client = get_client()
-        listing = functools.partial(client.search, **request)
+        listing = functools.partial(invocation.client().search, **request)
         if needs_release_filter:
             keep = _is_unofficial if release_type == "unofficial" else _is_official
             result = fetch_filtered_page(
@@ -602,11 +618,13 @@ def search(
         else:
             result = fetch_page(listing, page=page or 1, per_page=limit)
         ownership = (
-            ownership_of(client, result, max_requests=max_requests) if owned else None
+            ownership_of(invocation, result, max_requests=max_requests)
+            if owned
+            else None
         )
         wants = (
             wants_of(
-                client,
+                invocation,
                 result,
                 earlier=(result.stop, ownership.stop if ownership else None),
                 max_requests=max_requests,
@@ -617,7 +635,7 @@ def search(
     # classify() maps every exception to a coded, recovery-oriented error, so
     # catching broadly is the point.
     except Exception as e:  # noqa: BLE001
-        fail(e, "Search", json_output=json_output)
+        fail(invocation, e, "Search", json_output=json_output)
 
     # Rendering is inside the boundary too, so a row the renderers cannot
     # handle is a coded error (an envelope under --json), not a traceback.
@@ -632,7 +650,7 @@ def search(
                 )
                 document["wantlist"] = wants.document()
         except Exception as e:  # noqa: BLE001
-            fail(e, "Search", json_output=True)
+            fail(invocation, e, "Search", json_output=True)
         dump(document)
         return
 
@@ -671,5 +689,5 @@ def search(
             wants=wants,
         )
     except Exception as e:  # noqa: BLE001
-        fail(e, "Search", json_output=False)
+        fail(invocation, e, "Search", json_output=False)
     print(output)

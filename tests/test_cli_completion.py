@@ -203,7 +203,7 @@ class TestCompletionCommand:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         built: list[object] = []
-        monkeypatch.setattr(client, "_build", lambda: built.append(None))
+        monkeypatch.setattr(client, "_build", lambda _invocation: built.append(None))
         result = CliRunner().invoke(cli, ["completion", "zsh"])
         assert result.exit_code == 0
         assert result.stderr == ""

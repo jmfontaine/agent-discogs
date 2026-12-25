@@ -16,9 +16,9 @@ Two harnesses run the real SDK client over an `httpx2.MockTransport`.
 `_FakeAPI` injects one with an in-memory cache by patching `client._build`
 (request counts, cache flags, continuation, the query parameters each flag
 sends); each invocation closes it, which leaves its injected transport and
-cache usable. `real_sdk` lets `get_client()` build the client itself, so
-request events, retries, models and the on-disk cache can be asserted; a
-test calling `get_client()` outside `cli` does so inside `invocation()`. The
+cache usable. `real_sdk` lets an `Invocation` build the client itself, so
+request events, retries, models and the on-disk cache can be asserted, by a
+command or by a test that opens its own `with Invocation()`. The
 `_Collection`/`_Harness` pair (used by the four `test_cli_collection*.py`
 modules) and the `_Account`/`_AccountHarness` pair (`test_cli_owned.py` and
 `test_cli_get_owned.py`) are the shared data and runners built on `_FakeAPI`.
@@ -44,19 +44,17 @@ disposable keychain, and runs only on request.
 
 from __future__ import annotations
 
-import contextlib
 import functools
 import importlib.metadata
 import json
 import re
 import shlex
 import sys
-from collections.abc import Callable, Generator, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import click
 import httpx2
 import pytest
 from click.testing import CliRunner, Result
@@ -64,6 +62,7 @@ from discogs_sdk import Discogs
 
 import agent_discogs.client as client_module
 from agent_discogs import cli, keychain, trace
+from agent_discogs.client import Invocation
 from agent_discogs.pagination import PageResult
 from evals.agent import Usage
 from evals.guides import CHECKOUT, Guides
@@ -255,14 +254,10 @@ ServePage = Callable[[PageResult], None]
 
 @pytest.fixture
 def use_client(monkeypatch: pytest.MonkeyPatch) -> UseClient:
-    """Make `get_client()` return the given client in the `get` and `search`
-    commands, the two that build one."""
+    """Make every invocation use the given client."""
 
     def _use(client: object) -> None:
-        for module in ("get", "search"):
-            monkeypatch.setattr(
-                f"agent_discogs.commands.{module}.get_client", lambda: client
-            )
+        monkeypatch.setattr(client_module, "_build", lambda _invocation: client)
 
     return _use
 
@@ -369,7 +364,7 @@ USER_AGENT = (
 class RealSdk:
     """What `real_sdk` sets up: the paths it sent (`sends`), the User-Agent of
     each send (`user_agents`), the sleeps the client asked for (`sleeps`), the
-    clients `get_client()` built (`clients`), and `respond`, the function that
+    clients the invocations built (`clients`), and `respond`, the function that
     answers each request, which a test sets before it sends anything."""
 
     def __init__(self, cache_home: Path) -> None:
@@ -387,10 +382,9 @@ def _unanswered(request: httpx2.Request) -> httpx2.Response:
 
 @pytest.fixture
 def real_sdk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[RealSdk]:
-    """`get_client()` builds the real `Discogs` client, with a token, its
+    """An invocation builds the real `Discogs` client, with a token, its
     SQLite cache under `tmp_path` and `time.sleep` recorded; only the HTTP
-    transport is faked. Each invocation closes the client it built; one built
-    outside a `cli` invocation needs `invocation()`."""
+    transport is faked. Each invocation closes the client it built."""
     sdk = RealSdk(tmp_path)
 
     def _transport(request: httpx2.Request) -> httpx2.Response:
@@ -400,8 +394,8 @@ def real_sdk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[RealSd
 
     build = client_module._build
 
-    def _recorded() -> Discogs:
-        sdk.clients.append(build())
+    def _recorded(invocation: Invocation) -> Discogs:
+        sdk.clients.append(build(invocation))
         return sdk.clients[-1]
 
     http = httpx2.Client(transport=httpx2.MockTransport(_transport))
@@ -414,17 +408,6 @@ def real_sdk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[RealSd
     monkeypatch.setattr(client_module, "_build", _recorded)
     yield sdk
     http.close()
-
-
-@contextlib.contextmanager
-def invocation() -> Generator[click.Context]:
-    """A click context standing in for one `cli` invocation, for calling
-    `get_client()` outside a command: it registers the closer the group
-    callback registers, so leaving it closes the client built inside."""
-    ctx = click.Context(cli)
-    ctx.call_on_close(functools.partial(client_module.close_client, ctx))
-    with ctx:
-        yield ctx
 
 
 class _FakeAPI:
@@ -451,7 +434,7 @@ class _FakeAPI:
             on_request=trace.record,
             max_retries=0,
         )
-        monkeypatch.setattr(client_module, "_build", lambda: client)
+        monkeypatch.setattr(client_module, "_build", lambda _invocation: client)
 
     def _handle(self, request: httpx2.Request) -> httpx2.Response:
         params = dict(request.url.params)

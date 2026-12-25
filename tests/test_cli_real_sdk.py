@@ -1,4 +1,4 @@
-"""Tests for the CLI against the real SDK client built by `get_client()`."""
+"""Tests for the CLI against the real SDK client an invocation builds."""
 
 from __future__ import annotations
 
@@ -16,12 +16,11 @@ import httpx2
 import pytest
 from click.testing import CliRunner
 
-import agent_discogs.client as client_module
 from agent_discogs import cli
+from agent_discogs.client import Invocation
 from tests.conftest import (
     FakeKeychain,
     RealSdk,
-    invocation,
 )
 
 _ONE_PAGE = {"page": 1, "pages": 1, "items": 1}
@@ -56,7 +55,7 @@ _SEE_STATUS = "agent-discogs status shows the credentials in use."
 
 
 class TestRealSdk:
-    """The CLI against a real `Discogs` client built by `get_client()`, with only
+    """The CLI against a real `Discogs` client an invocation builds, with only
     its HTTP faked. The `SimpleNamespace` fakes elsewhere cannot notice an SDK
     upgrade that changes the events it emits or the models it returns."""
 
@@ -168,7 +167,7 @@ class TestRealSdk:
 
     def _use_credentials(self, mode: str, monkeypatch: pytest.MonkeyPatch) -> None:
         """Leave only `mode`'s credentials in the environment. No client exists
-        yet, so the one `get_client()` builds selects that mode."""
+        yet, so the one the command builds selects that mode."""
         monkeypatch.delenv("DISCOGS_TOKEN")
         for name, value in _CREDENTIALS[mode].items():
             monkeypatch.setenv(name, value)
@@ -690,8 +689,8 @@ class TestRealSdk:
         self.sdk.respond = lambda _request: httpx2.Response(
             200, json={"id": "one", "title": "T"}
         )
-        with invocation():
-            client = client_module.get_client()
+        with Invocation() as invocation:
+            client = invocation.client()
             client._send("GET", client._build_url("/releases/1"), parse=lambda d: d)
         self.sdk.respond = lambda _request: httpx2.Response(
             200, json=_RELEASE_WITH_HEADINGS

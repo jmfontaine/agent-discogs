@@ -21,14 +21,13 @@ from click.core import ParameterSource
 from discogs_sdk import (
     CacheMissError,
     CurrencyCode,
-    Discogs,
     NotFoundError,
     RequestBudgetExhaustedError,
 )
 
 from agent_discogs import account, sanitize, style, trace
 from agent_discogs.account import require_user
-from agent_discogs.client import get_client
+from agent_discogs.client import Invocation
 from agent_discogs.collection import (
     COPY_KINDS,
     COUNT_KEYS,
@@ -259,15 +258,15 @@ def _resolve_ref(ref_string: str, noun: str) -> tuple[str, int]:
     return entity_type, entity_id
 
 
-def _get_artist(client: Discogs, entity_id: int, mode: Mode) -> Any:
-    artist = client.artists.get(entity_id)
+def _get_artist(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
+    artist = invocation.client().artists.get(entity_id)
     if mode.json:
         return mode.entity(artist, project_artist)
     return format_artist(artist)
 
 
-def _get_credits(client: Discogs, entity_id: int, mode: Mode) -> Any:
-    release = client.releases.get(entity_id)
+def _get_credits(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
+    release = invocation.client().releases.get(entity_id)
     if mode.full:
         return {
             "credits": [full_dump(c) for c in release.extra_artists or []],
@@ -288,8 +287,8 @@ def _get_credits(client: Discogs, entity_id: int, mode: Mode) -> Any:
     return format_credits(release)
 
 
-def _get_identifiers(client: Discogs, entity_id: int, mode: Mode) -> Any:
-    release = client.releases.get(entity_id)
+def _get_identifiers(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
+    release = invocation.client().releases.get(entity_id)
     if mode.full:
         return {"identifiers": [full_dump(i) for i in release.identifiers or []]}
     if mode.json:
@@ -302,27 +301,29 @@ def _get_identifiers(client: Discogs, entity_id: int, mode: Mode) -> Any:
     return format_identifiers(release)
 
 
-def _get_label(client: Discogs, entity_id: int, mode: Mode) -> Any:
-    label = client.labels.get(entity_id)
+def _get_label(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
+    label = invocation.client().labels.get(entity_id)
     if mode.json:
         return mode.entity(label, project_label)
     return format_label(label)
 
 
-def _get_master(client: Discogs, entity_id: int, mode: Mode) -> Any:
-    master = client.masters.get(entity_id)
+def _get_master(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
+    master = invocation.client().masters.get(entity_id)
     if mode.json:
         return mode.entity(master, project_master)
     return format_master(master)
 
 
-def _get_owned(client: Discogs, entity_type: str, entity_id: int, mode: Mode) -> Any:
+def _get_owned(
+    invocation: Invocation, entity_type: str, entity_id: int, mode: Mode
+) -> Any:
     """The user's copies of one release, with their folder names, or of any
     release of a master. `--full` gives the collection instances, which name
     their folders by id, so it never asks for the folder list."""
     if entity_type == "master":
-        return _get_owned_master(client, entity_id, mode)
-    found = copies(client, entity_id, folders=not mode.full)
+        return _get_owned_master(invocation, entity_id, mode)
+    found = copies(invocation, entity_id, folders=not mode.full)
     if mode.full:
         return {"instances": [full_dump(i) for i in found.instances]}
     if mode.json:
@@ -336,11 +337,11 @@ def _get_owned(client: Discogs, entity_type: str, entity_id: int, mode: Mode) ->
     return format_owned(entity_id, found)
 
 
-def _get_owned_master(client: Discogs, master_id: int, mode: Mode) -> Any:
+def _get_owned_master(invocation: Invocation, master_id: int, mode: Mode) -> Any:
     """The user's copies of any release of a master, from one read of the
     whole collection; every document carries the read's `collection` object,
     and `owned` stays `null` when the part read holds no copy."""
-    found = master_copies(client, master_id, folders=not mode.full)
+    found = master_copies(invocation, master_id, folders=not mode.full)
     collection = found.ownership.document()
     if mode.full:
         return {
@@ -368,32 +369,34 @@ def _get_owned_master(client: Discogs, master_id: int, mode: Mode) -> Any:
     return format_owned_master(master_id, found)
 
 
-def _get_list(client: Discogs, entity_id: int, mode: Mode) -> Any:
+def _get_list(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
     """One list, every item in one response."""
-    found = client.lists.get(entity_id)
+    found = invocation.client().lists.get(entity_id)
     if mode.json:
         return mode.entity(found, project_list)
     return format_list(found)
 
 
-def _get_lists(client: Discogs, *, page: int | None, limit: int, mode: Mode) -> Any:
+def _get_lists(
+    invocation: Invocation, *, page: int | None, limit: int, mode: Mode
+) -> Any:
     """The user's own lists, private ones included, server-side pages."""
     # The username, before the listing, as for the wantlist.
-    user = account.user(client)
+    user = account.user(invocation)
     result = fetch_page(user.lists.list, page=page or 1, per_page=limit)
     if mode.json:
         return mode.page(result, project_list_summary)
     return format_lists(
         result.items,
-        account.username(client),
+        account.username(invocation),
         result.page,
         result.total_items,
         next_page_cmd(["get", "lists"], result, limit=limit),
     )
 
 
-def _get_price(client: Discogs, entity_id: int, mode: Mode) -> Any:
-    release = client.releases.get(entity_id)
+def _get_price(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
+    release = invocation.client().releases.get(entity_id)
     price_suggestions = release.price_suggestions.get()
     marketplace_stats = release.marketplace_stats.get()
     if mode.full:
@@ -407,7 +410,7 @@ def _get_price(client: Discogs, entity_id: int, mode: Mode) -> Any:
 
 
 def _get_release(
-    client: Discogs,
+    invocation: Invocation,
     entity_id: int,
     *,
     verbose: bool,
@@ -416,7 +419,7 @@ def _get_release(
     master_year: bool,
     mode: Mode,
 ) -> Any:
-    release = client.releases.get(entity_id)
+    release = invocation.client().releases.get(entity_id)
     # The release is read first: one that fails sends no master request.
     master_id = release.master_id if master_year else None
     year: int | str | None = None
@@ -426,11 +429,11 @@ def _get_release(
             # A lazy proxy: reading a field sends the one request, the one
             # `get master` sends. A miss or a deleted master leaves the release
             # whole; any other failure fails the ref.
-            year = known_year(client.masters.get(master_id).year)
+            year = known_year(invocation.client().masters.get(master_id).year)
         except (CacheMissError, NotFoundError) as exc:
             miss = exc
     context = f"Master {make_ref('master', master_id)}" if master_id else None
-    error = error_document(miss, context) if miss else None
+    error = error_document(invocation, miss, context) if miss else None
     if mode.full:
         extra = {"master_year": year, "master_year_error": error}
         return {**full_dump(release), **drop_empty(extra)}
@@ -450,19 +453,19 @@ def _get_release(
         verbose=verbose,
         compact=compact,
         master_year=year,
-        master_error=classify(miss, context).message if miss else None,
+        master_error=classify(invocation, miss, context).message if miss else None,
     )
 
 
 def _get_stats(
-    client: Discogs, entity_id: int, *, currency: CurrencyCode | None, mode: Mode
+    invocation: Invocation, entity_id: int, *, currency: CurrencyCode | None, mode: Mode
 ) -> Any:
     """A release's community numbers, from its record, and its Marketplace
     numbers, from its stats, which name the currency Discogs priced them in
     (`currency`, sent as `curr_abbr`, else the account's). Two requests,
     the release first: one that does not exist sends no stats request, and
     a failure of either fails the ref rather than print half the numbers."""
-    release = client.releases.get(entity_id)
+    release = invocation.client().releases.get(entity_id)
     # Reading a field of a lazy proxy sends its request: the release first.
     _ = release.title
     stats = release.marketplace_stats.get(curr_abbr=currency)
@@ -474,8 +477,8 @@ def _get_stats(
     return format_stats(release, market)
 
 
-def _get_tracklist(client: Discogs, entity_id: int, mode: Mode) -> Any:
-    release = client.releases.get(entity_id)
+def _get_tracklist(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
+    release = invocation.client().releases.get(entity_id)
     if mode.full:
         return {"tracklist": [full_dump(t) for t in release.tracklist or []]}
     if mode.json:
@@ -1022,6 +1025,7 @@ def _flag_error(
 
 
 def _mode(
+    invocation: Invocation,
     noun: str,
     json_output: bool,
     full: bool,
@@ -1043,21 +1047,29 @@ def _mode(
             "--jsonl and --progress need a command that accepts several refs, "
             f"and 'get {noun}' takes {takes}: use --json."
         )
-        fail(ValueError(message), json_output=json_output or jsonl)
+        fail(invocation, ValueError(message), json_output=json_output or jsonl)
     if json_output and jsonl:
         message = "--json and --jsonl are two output formats: pass one."
-        fail(ValueError(message), json_output=True)
+        fail(invocation, ValueError(message), json_output=True)
     if full and not (json_output or jsonl):
-        fail(ValueError("--full requires --json."), json_output=False)
+        fail(invocation, ValueError("--full requires --json."), json_output=False)
     if progress and not jsonl:
-        fail(ValueError("--progress requires --jsonl."), json_output=json_output)
+        fail(
+            invocation,
+            ValueError("--progress requires --jsonl."),
+            json_output=json_output,
+        )
     if resume and not jsonl:
-        fail(ValueError("--resume requires --jsonl."), json_output=json_output)
+        fail(
+            invocation,
+            ValueError("--resume requires --jsonl."),
+            json_output=json_output,
+        )
     return Mode(json=json_output or jsonl, full=full, lines=jsonl)
 
 
 def _run_one(
-    client: Discogs, noun: str, ref: str, options: GetOptions, mode: Mode
+    invocation: Invocation, noun: str, ref: str, options: GetOptions, mode: Mode
 ) -> tuple[Any, bool]:
     """One noun for one ref: text, or the JSON document, and whether it
     reports a failure of its own (a `get versions --market` row not cached)."""
@@ -1065,7 +1077,7 @@ def _run_one(
 
     if noun == "versions":
         return get_versions(
-            client,
+            invocation,
             entity_type,
             entity_id,
             ref,
@@ -1087,24 +1099,24 @@ def _run_one(
             mode=mode,
         )
     if noun == "artist":
-        return _get_artist(client, entity_id, mode), False
+        return _get_artist(invocation, entity_id, mode), False
     if noun == "credits":
-        return _get_credits(client, entity_id, mode), False
+        return _get_credits(invocation, entity_id, mode), False
     if noun == "identifiers":
-        return _get_identifiers(client, entity_id, mode), False
+        return _get_identifiers(invocation, entity_id, mode), False
     if noun == "master":
-        return _get_master(client, entity_id, mode), False
+        return _get_master(invocation, entity_id, mode), False
     if noun == "label":
-        return _get_label(client, entity_id, mode), False
+        return _get_label(invocation, entity_id, mode), False
     if noun == "list":
-        return _get_list(client, entity_id, mode), False
+        return _get_list(invocation, entity_id, mode), False
     if noun == "owned":
-        return _get_owned(client, entity_type, entity_id, mode), False
+        return _get_owned(invocation, entity_type, entity_id, mode), False
     if noun == "price":
-        return _get_price(client, entity_id, mode), False
+        return _get_price(invocation, entity_id, mode), False
     if noun == "release":
         output = _get_release(
-            client,
+            invocation,
             entity_id,
             verbose=options.verbose,
             include=options.include,
@@ -1115,7 +1127,7 @@ def _run_one(
         return output, False
     if noun == "releases":
         output = get_releases(
-            client,
+            invocation,
             entity_type,
             entity_id,
             page=options.page,
@@ -1133,14 +1145,14 @@ def _run_one(
         return output, False
     if noun == "stats":
         output = _get_stats(
-            client, entity_id, currency=options.currency_code, mode=mode
+            invocation, entity_id, currency=options.currency_code, mode=mode
         )
         return output, False
-    return _get_tracklist(client, entity_id, mode), False
+    return _get_tracklist(invocation, entity_id, mode), False
 
 
 def _budget(
-    client: Discogs, max_requests: int | None
+    invocation: Invocation, max_requests: int | None
 ) -> contextlib.AbstractContextManager[object]:
     """The `--max-requests` budget shared by every ref of the command: the
     SDK counts each send against it and refuses the one past it
@@ -1148,7 +1160,7 @@ def _budget(
     lookup included, can exceed it. Cache hits cost nothing."""
     if max_requests is None:
         return contextlib.nullcontext()
-    return client.request_budget(max_requests)
+    return invocation.client().request_budget(max_requests)
 
 
 def _budget_stop(position: int, ref: str) -> dict[str, Any]:
@@ -1179,7 +1191,7 @@ def _stop_reason(noun: str, document: Any) -> str | None:
 
 
 def _record(
-    client: Discogs,
+    invocation: Invocation,
     noun: str,
     ref: str,
     position: int,
@@ -1194,12 +1206,14 @@ def _record(
     there was one; `error` with the error object of a `--json` list."""
     record: dict[str, Any] = {"kind": "result", "position": position, "ref": ref}
     try:
-        document, missed = _run_one(client, noun, ref, options, mode)
+        document, missed = _run_one(invocation, noun, ref, options, mode)
     except RequestBudgetExhaustedError:
         record.update(_budget_stop(position, ref), kind="incomplete")
         return record, False
     except Exception as e:  # noqa: BLE001
-        record.update(kind="error", error=error_document(e, f"{noun.title()} {ref}"))
+        record.update(
+            kind="error", error=error_document(invocation, e, f"{noun.title()} {ref}")
+        )
         return record, True
     stop = _stop_reason(noun, document) or ("cache_miss" if missed else None)
     if stop is not None:
@@ -1304,6 +1318,7 @@ def _resumed(run: Run, pending: list[tuple[int, str]], total: int) -> None:
 
 
 def _stream(
+    invocation: Invocation,
     noun: str,
     refs: tuple[str, ...],
     options: GetOptions,
@@ -1321,7 +1336,7 @@ def _stream(
     pending = list(enumerate(refs, 1))
     if resume is None:
         failed = _stream_refs(
-            noun, pending, len(refs), options, mode, progress=progress
+            invocation, noun, pending, len(refs), options, mode, progress=progress
         )
     else:
         try:
@@ -1330,16 +1345,24 @@ def _stream(
                 _resumed(run, pending, len(refs))
                 failed = any(run.done.values())
                 if pending and _stream_refs(
-                    noun, pending, len(refs), options, mode, progress=progress, run=run
+                    invocation,
+                    noun,
+                    pending,
+                    len(refs),
+                    options,
+                    mode,
+                    progress=progress,
+                    run=run,
                 ):
                     failed = True
         except RunFileError as e:
-            fail(e, json_output=True)
+            fail(invocation, e, json_output=True)
     if failed:
         sys.exit(1)
 
 
 def _stream_refs(
+    invocation: Invocation,
     noun: str,
     pending: list[tuple[int, str]],
     total: int,
@@ -1360,21 +1383,23 @@ def _stream_refs(
     each record before stdout has it, but for the interrupted ones. `total`
     counts the inputs of the whole command."""
     try:
-        client = _connect(noun, options)
+        _connect(invocation, noun, options)
     except KeyboardInterrupt:
         _write_interrupted(pending)
         raise
     except Exception as e:  # noqa: BLE001
-        fail(e, json_output=True)
+        fail(invocation, e, json_output=True)
     failed = False
     done = 0
     try:
         if run is not None:
             with _interrupt_deferred():
                 run.begin()
-        with _budget(client, options.max_requests):
+        with _budget(invocation, options.max_requests):
             for position, ref in pending:
-                record, ref_failed = _record(client, noun, ref, position, options, mode)
+                record, ref_failed = _record(
+                    invocation, noun, ref, position, options, mode
+                )
                 with _interrupt_deferred():
                     dump_line(record, None if run is None else run.write)
                     # Nothing follows a budget stop, an interruption included.
@@ -1391,9 +1416,9 @@ def _stream_refs(
     return failed
 
 
-def _connect(noun: str, options: GetOptions) -> Discogs:
-    """The client, once the credentials name a user when the noun or a flag
-    reads the user's own data. Either check raises; the caller reports it
+def _connect(invocation: Invocation, noun: str, options: GetOptions) -> None:
+    """Build the client, once the credentials name a user when the noun or a
+    flag reads the user's own data. Either raises; the caller reports it
     (`fail()`), inside its error boundary: the user check may read the
     Keychain, which can fail (`keychain_error`), and `UserRequiredError` is
     `auth_required`."""
@@ -1410,11 +1435,12 @@ def _connect(noun: str, options: GetOptions) -> Discogs:
     elif feature is None and options.wanted:
         feature = "--wanted"
     if feature:
-        require_user(feature)
-    return get_client()
+        require_user(invocation, feature)
+    invocation.client()
 
 
 def _dispatch(
+    invocation: Invocation,
     noun: str,
     refs: tuple[str, ...],
     options: GetOptions,
@@ -1445,25 +1471,25 @@ def _dispatch(
     """
     flag_error = _flag_error(noun, refs, options, mode)
     if flag_error:
-        fail(ValueError(flag_error), json_output=mode.json)
+        fail(invocation, ValueError(flag_error), json_output=mode.json)
     if mode.lines:
-        _stream(noun, refs, options, mode, progress=progress, resume=resume)
+        _stream(invocation, noun, refs, options, mode, progress=progress, resume=resume)
         return
     try:
-        client = _connect(noun, options)
+        _connect(invocation, noun, options)
     # classify() maps every exception to a coded, recovery-oriented error, so
     # catching broadly is the point.
     except Exception as e:  # noqa: BLE001
-        fail(e, json_output=mode.json)
+        fail(invocation, e, json_output=mode.json)
 
     if noun in REFLESS_NOUNS:
         filters = options.collection_filters
         try:
             if noun == "collection" and options.value:
-                output, failed = get_collection_value(client, mode), False
+                output, failed = get_collection_value(invocation, mode), False
             elif noun == "collection" and options.count_by:
                 output = get_collection_counts(
-                    client,
+                    invocation,
                     key=options.count_by,
                     top=options.top,
                     filters=filters,
@@ -1476,7 +1502,7 @@ def _dispatch(
                 kind := options.distinct or options.duplicates
             ):
                 output = get_collection_groups(
-                    client,
+                    invocation,
                     view="distinct" if options.distinct else "duplicates",
                     kind=kind,
                     filters=filters,
@@ -1488,7 +1514,7 @@ def _dispatch(
                 failed = False
             elif noun == "collection" and options.random_ is not None:
                 output = get_collection_random(
-                    client,
+                    invocation,
                     count=options.random_,
                     filters=filters,
                     folder=options.folder,
@@ -1500,7 +1526,7 @@ def _dispatch(
             elif noun == "collection":
                 output, failed = (
                     get_collection(
-                        client,
+                        invocation,
                         page=options.page,
                         limit=options.limit,
                         after=options.after,
@@ -1516,12 +1542,12 @@ def _dispatch(
                 )
             elif noun == "lists":
                 output = _get_lists(
-                    client, page=options.page, limit=options.limit, mode=mode
+                    invocation, page=options.page, limit=options.limit, mode=mode
                 )
                 failed = False
             else:
                 output, failed = get_wantlist(
-                    client,
+                    invocation,
                     page=options.page,
                     limit=options.limit,
                     after=options.after,
@@ -1532,7 +1558,7 @@ def _dispatch(
                     mode=mode,
                 )
         except Exception as e:  # noqa: BLE001
-            fail(e, noun.title(), json_output=mode.json)
+            fail(invocation, e, noun.title(), json_output=mode.json)
         if mode.json:
             dump(output)
         else:
@@ -1544,7 +1570,7 @@ def _dispatch(
     if noun == "inventory":
         try:
             output = get_inventory(
-                client,
+                invocation,
                 refs[0],
                 page=options.page,
                 limit=options.limit,
@@ -1562,18 +1588,18 @@ def _dispatch(
                 mode=mode,
             )
         except Exception as e:  # noqa: BLE001
-            fail(e, f"Inventory {refs[0]}", json_output=mode.json)
+            fail(invocation, e, f"Inventory {refs[0]}", json_output=mode.json)
         if mode.json:
             dump(output)
         else:
             print(output)
         return
 
-    _print_refs(client, noun, refs, options, mode)
+    _print_refs(invocation, noun, refs, options, mode)
 
 
 def _print_refs(
-    client: Discogs,
+    invocation: Invocation,
     noun: str,
     refs: tuple[str, ...],
     options: GetOptions,
@@ -1584,24 +1610,26 @@ def _print_refs(
     single = len(refs) == 1
     blocks: list[Any] = []  # one per ref, in order: text/document or error
     failed = False
-    with _budget(client, options.max_requests):
+    with _budget(invocation, options.max_requests):
         for position, ref in enumerate(refs, 1):
             context = f"{noun.title()} {ref}"
             output: Any = None
             try:
-                output, missed = _run_one(client, noun, ref, options, mode)
+                output, missed = _run_one(invocation, noun, ref, options, mode)
                 failed = failed or missed
             except RequestBudgetExhaustedError:
                 pass  # reported below, as the stop of a partial listing is
             except Exception as e:  # noqa: BLE001
                 if single:
-                    fail(e, context, json_output=mode.json)
+                    fail(invocation, e, context, json_output=mode.json)
                 failed = True
                 output = (
-                    {"ref": ref, "error": error_document(e, context)}
+                    {"ref": ref, "error": error_document(invocation, e, context)}
                     if mode.json
                     # The block goes to stdout with the others.
-                    else format_error(e, context, color=style.enabled(sys.stdout))
+                    else format_error(
+                        invocation, e, context, color=style.enabled(sys.stdout)
+                    )
                 )
             stopped = trace.budget_spent()
             if stopped and mode.json:
@@ -2119,7 +2147,9 @@ class _GetCommand(click.Command):
         "collection": "keep records with this release year (a pattern, as --artist)",
     },
 )
+@click.pass_obj
 def get(
+    invocation: Invocation,
     noun: str,
     refs: tuple[str, ...],
     json_output: bool,
@@ -2162,8 +2192,9 @@ def get(
         param = next(p for p in ctx.command.params if p.name == "refs")
         raise click.MissingParameter(ctx=ctx, param=param)
     noun = NOUN_ALIASES.get(noun, noun)
-    mode = _mode(noun, json_output, full, jsonl, progress, resume)
+    mode = _mode(invocation, noun, json_output, full, jsonl, progress, resume)
     _dispatch(
+        invocation,
         noun,
         refs,
         GetOptions(**options, explicit=_explicit_options()),
@@ -2174,6 +2205,7 @@ def get(
 
 
 def _shortcut(
+    invocation: Invocation,
     noun: str,
     refs: tuple[str, ...],
     json_output: bool,
@@ -2183,16 +2215,18 @@ def _shortcut(
     resume: Path | None,
     max_requests: int | None,
 ) -> None:
-    mode = _mode(noun, json_output, full, jsonl, progress, resume)
+    mode = _mode(invocation, noun, json_output, full, jsonl, progress, resume)
     options = GetOptions(max_requests=max_requests, explicit=_explicit_options())
-    _dispatch(noun, refs, options, mode, progress=progress, resume=resume)
+    _dispatch(invocation, noun, refs, options, mode, progress=progress, resume=resume)
 
 
 @click.command()
 @click.argument("refs", nargs=-1, required=True, metavar="REF...")
 @_json_options
 @_max_requests_option({})
+@click.pass_obj
 def tracks(
+    invocation: Invocation,
     refs: tuple[str, ...],
     json_output: bool,
     jsonl: bool,
@@ -2211,7 +2245,15 @@ def tracks(
     with --resume FILE, the same command run again finishes the run, each
     record at its original position. FILE takes one command at a time."""
     _shortcut(
-        "tracklist", refs, json_output, jsonl, full, progress, resume, max_requests
+        invocation,
+        "tracklist",
+        refs,
+        json_output,
+        jsonl,
+        full,
+        progress,
+        resume,
+        max_requests,
     )
 
 
@@ -2219,7 +2261,9 @@ def tracks(
 @click.argument("refs", nargs=-1, required=True, metavar="REF...")
 @_json_options
 @_max_requests_option({})
+@click.pass_obj
 def price(
+    invocation: Invocation,
     refs: tuple[str, ...],
     json_output: bool,
     jsonl: bool,
@@ -2238,4 +2282,14 @@ def price(
     as it ends; with --resume FILE, the same command run again finishes the
     run, each record at its original position. FILE takes one command at a
     time."""
-    _shortcut("price", refs, json_output, jsonl, full, progress, resume, max_requests)
+    _shortcut(
+        invocation,
+        "price",
+        refs,
+        json_output,
+        jsonl,
+        full,
+        progress,
+        resume,
+        max_requests,
+    )

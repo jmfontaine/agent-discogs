@@ -9,7 +9,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from pathlib import Path
-from typing import TypeVar
+from typing import Any, NoReturn, TypeVar
 
 import httpx2
 import pydantic
@@ -29,15 +29,10 @@ from discogs_sdk import (
     Release,
 )
 
+from agent_discogs import errors
 from agent_discogs.account import UnknownFormatError, UserRequiredError
+from agent_discogs.client import Invocation
 from agent_discogs.collection import CollectionChangedError
-from agent_discogs.errors import (
-    classify,
-    error_document,
-    fail,
-    format_error,
-    format_error_json,
-)
 from agent_discogs.keychain import KeychainError
 
 _BUDGET = (
@@ -47,6 +42,30 @@ _BUDGET = (
 
 
 _E = TypeVar("_E", bound=Exception)
+
+
+# Each error is reported by an invocation of its own, as by a command of its
+# own, so its advice follows the credentials the test has set by then.
+
+
+def classify(exc: Exception) -> errors.ErrorInfo:
+    return errors.classify(Invocation(), exc)
+
+
+def error_document(exc: Exception) -> dict[str, Any]:
+    return errors.error_document(Invocation(), exc)
+
+
+def format_error(exc: Exception, context: str | None = None) -> str:
+    return errors.format_error(Invocation(), exc, context)
+
+
+def format_error_json(exc: Exception, context: str | None = None) -> str:
+    return errors.format_error_json(Invocation(), exc, context)
+
+
+def fail(exc: Exception, *, json_output: bool) -> NoReturn:
+    errors.fail(Invocation(), exc, json_output=json_output)
 
 
 def _raised_by_sdk(

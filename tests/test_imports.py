@@ -61,6 +61,20 @@ def test_projections_does_not_import_formatting() -> None:
     assert f"{PACKAGE}.formatting" not in _import_graph()[f"{PACKAGE}.projections"]
 
 
+def test_shared_modules_do_not_import_click() -> None:
+    """What an `Invocation` is passed to runs for any caller, so it never
+    looks for a click context."""
+    for name in ("account", "client", "collection", "inventory", "wantlist"):
+        tree = ast.parse((ROOT / f"{name}.py").read_text(encoding="utf-8"))
+        imported = {
+            (alias.name if isinstance(node, ast.Import) else node.module or "")
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Import | ast.ImportFrom)
+            for alias in node.names
+        }
+        assert "click" not in {found.partition(".")[0] for found in imported}, name
+
+
 def test_package_has_no_import_cycle() -> None:
     # Raises graphlib.CycleError naming the cycle.
     TopologicalSorter(_import_graph()).prepare()

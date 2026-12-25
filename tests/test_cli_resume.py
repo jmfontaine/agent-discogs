@@ -180,7 +180,7 @@ class TestRun:
         world.run("tracks @r1 @r2")
         saved = world.file.read_bytes()
 
-        def unbuilt() -> None:
+        def unbuilt(_invocation: object) -> None:
             raise AssertionError("no client is needed")
 
         monkeypatch.setattr(client_module, "_build", unbuilt)

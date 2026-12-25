@@ -622,10 +622,10 @@ class TestExceptionHandling:
         callers get an envelope; this last resort only sees the rest.
         """
 
-        def _raise() -> str:
+        def _raise(_invocation: object) -> str:
             raise RuntimeError("kaboom")
 
-        monkeypatch.setattr("agent_discogs.commands.status.credentials", _raise)
+        monkeypatch.setattr("agent_discogs.client.Invocation.credentials", _raise)
         result = CliRunner().invoke(cli, ["status"])
         assert result.exit_code == 1
         first = result.stderr.splitlines()[0]
@@ -654,10 +654,10 @@ class TestExceptionHandling:
     def test_client_failure_is_inside_the_json_boundary(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        def _raise() -> None:
+        def _raise(_invocation: object) -> None:
             raise RuntimeError("client setup failed")
 
-        monkeypatch.setattr("agent_discogs.commands.get.get_client", _raise)
+        monkeypatch.setattr("agent_discogs.client._build", _raise)
         result = CliRunner().invoke(cli, ["get", "--json", "artist", "@a1"])
         error = json_error(result)
         assert error == {
@@ -665,7 +665,6 @@ class TestExceptionHandling:
             "message": "Unexpected error: RuntimeError: client setup failed",
         }
 
-        monkeypatch.setattr("agent_discogs.commands.search.get_client", _raise)
         result = CliRunner().invoke(cli, ["search", "--json", "x"])
         assert json_error(result) == error
 
@@ -685,10 +684,14 @@ class TestExceptionHandling:
         """The check that the credentials name a user can fail too (a Keychain
         it cannot read): that is the coded error, an envelope under --json."""
 
-        def _raise() -> str:
+        def _raise(_invocation: object) -> str:
             raise RuntimeError("boom")
 
-        monkeypatch.setattr("agent_discogs.account.auth_mode", _raise)
+        def _build(_invocation: object) -> None:
+            pytest.fail("built the client before the check")
+
+        monkeypatch.setattr("agent_discogs.client.Invocation.credentials", _raise)
+        monkeypatch.setattr("agent_discogs.client._build", _build)
         command, *rest = argv
         result = CliRunner().invoke(cli, [command, "--json", *rest])
         assert json_error(result) == {

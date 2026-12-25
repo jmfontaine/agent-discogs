@@ -24,7 +24,8 @@ import sys
 import click
 from discogs_sdk import AuthenticationError, resolve_auth_mode
 
-from agent_discogs import account, client, keychain, sanitize
+from agent_discogs import account, keychain, sanitize
+from agent_discogs.client import Invocation
 from agent_discogs.errors import JSON_ERROR_HELP, fail
 from agent_discogs.formatting import format_whoami
 from agent_discogs.json_output import dumps
@@ -83,9 +84,9 @@ def _read_token() -> str:
     return token
 
 
-def _username(token: str) -> str:
+def _username(invocation: Invocation, token: str) -> str:
     """The user Discogs says the token belongs to (one request, uncached)."""
-    with client.token_client(token) as discogs:
+    with invocation.token_client(token) as discogs:
         try:
             return discogs.user.identity().username
         except AuthenticationError:
@@ -119,7 +120,8 @@ def auth() -> None:
     callback=off_for_json,
     help=f"Output as JSON: username, auth_mode and source; {JSON_ERROR_HELP}.",
 )
-def whoami(json_output: bool) -> None:
+@click.pass_obj
+def whoami(invocation: Invocation, json_output: bool) -> None:
     """Show the Discogs user behind the credentials in use.
 
     Names the username, the auth mode, and whether the credentials come from
@@ -127,9 +129,9 @@ def whoami(json_output: bool) -> None:
     cache for up to six hours: put --fresh before the command to ask Discogs
     again."""
     try:
-        account.require_user("auth whoami")
-        username = account.username(client.get_client())
-        found = client.credentials()
+        account.require_user(invocation, "auth whoami")
+        username = account.username(invocation)
+        found = invocation.credentials()
         stored = found.stored_token is not None
         output = (
             dumps(
@@ -145,12 +147,13 @@ def whoami(json_output: bool) -> None:
     # classify() maps every exception to a coded error: credentials that name
     # no user are auth_required, a failed lookup its own code.
     except Exception as e:  # noqa: BLE001
-        fail(e, json_output=json_output)
+        fail(invocation, e, json_output=json_output)
     print(output)
 
 
 @auth.command()
-def login() -> None:
+@click.pass_obj
+def login(invocation: Invocation) -> None:
     """Ask for a Discogs token and store it in the macOS Keychain.
 
     For a person at a terminal. It checks the token with Discogs first, so
@@ -159,7 +162,7 @@ def login() -> None:
         _refuse_cached()
         _require_keychain("auth login")
         token = _read_token()
-        username = _username(token)
+        username = _username(invocation, token)
         keychain.write(token)
     except click.Abort:
         raise
@@ -167,7 +170,7 @@ def login() -> None:
     # invalid_argument, a failed request its own code, and a Keychain that
     # refuses the token keychain_error. Nothing is stored in any of them.
     except Exception as e:  # noqa: BLE001
-        fail(e, json_output=False)
+        fail(invocation, e, json_output=False)
     print(
         sanitize.line(f"Logged in as {username}: token stored in the {keychain.NAME}.")
     )
@@ -175,7 +178,8 @@ def login() -> None:
 
 
 @auth.command()
-def logout() -> None:
+@click.pass_obj
+def logout(invocation: Invocation) -> None:
     """Remove the stored Discogs token from the macOS Keychain.
 
     For a person at a terminal."""
@@ -183,7 +187,7 @@ def logout() -> None:
         _require_keychain("auth logout")
         removed = keychain.delete()
     except Exception as e:  # noqa: BLE001
-        fail(e, json_output=False)
+        fail(invocation, e, json_output=False)
     if removed:
         print(f"Token removed from the {keychain.NAME}.")
     else:

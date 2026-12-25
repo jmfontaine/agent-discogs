@@ -26,7 +26,9 @@ from agent_discogs.pagination import (
 from agent_discogs.rows import is_release_row
 
 if TYPE_CHECKING:
-    from discogs_sdk import CurrencyCode, Discogs
+    from discogs_sdk import CurrencyCode
+
+    from agent_discogs.client import Invocation
 
 # The Discogs grades, best first: the name Discogs sends, then its short code.
 # Ours, not the order of discogs-sdk's `Condition` literal, which is no
@@ -126,7 +128,7 @@ def _unread(stop: ScanStop) -> Wants:
     return Wants(frozenset(), None, stop, 0)
 
 
-def read_wantlist(client: Discogs, *, max_requests: int | None) -> Wants:
+def read_wantlist(invocation: Invocation, *, max_requests: int | None) -> Wants:
     """The user's whole wantlist: the username, then 100 wants per request.
 
     `max_requests` caps the sends of the whole command, as for every scan. A
@@ -138,7 +140,7 @@ def read_wantlist(client: Discogs, *, max_requests: int | None) -> Wants:
     """
     ids: set[int] = set()
     try:
-        user = account.user(client)
+        user = account.user(invocation)
         result = fetch_filtered_page(
             user.wantlist.list,
             limit=None,
@@ -154,7 +156,7 @@ def read_wantlist(client: Discogs, *, max_requests: int | None) -> Wants:
 
 
 def wants_of(
-    client: Discogs,
+    invocation: Invocation,
     listing: PageResult,
     *,
     earlier: tuple[ScanStop | None, ...],
@@ -176,7 +178,7 @@ def wants_of(
             return _unread(stop)
     if max_requests is not None and trace.sends() >= max_requests:
         return _unread(ScanStop("max_requests", max_requests=max_requests))
-    return read_wantlist(client, max_requests=max_requests)
+    return read_wantlist(invocation, max_requests=max_requests)
 
 
 class Filter:
