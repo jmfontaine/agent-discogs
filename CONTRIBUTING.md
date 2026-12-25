@@ -90,7 +90,9 @@ Tests use `click.testing.CliRunner` for in-process CLI testing. They patch with 
 
 The tests of the `--resume` guides run their shell commands as written, so they need `sh` and [jq](https://jqlang.org/) 1.6 or later.
 
-The Keychain code that `auth login` and `auth logout` use is tested against a fake `security` program by default. The tests marked `macos_keychain` run it against the real macOS `security` program instead. `just test` deselects them, and they are skipped on any system other than macOS. `just test-keychain` runs only those tests, and CI runs them in its `Keychain (macOS)` job. Each test creates a disposable keychain under pytest's temporary directory, unlocks it, and deletes it at the end, even when the test fails. The tests never read or change your login keychain, and every token they store is synthetic. While a test runs, macOS lists the disposable keychain in your keychain search list.
+The Keychain code that `auth login` and `auth logout` use is tested against a fake `security` program by default. The tests marked `macos_keychain` run it against the real macOS `security` program instead. `just test` deselects them, and they are skipped on any system other than macOS. `just test-keychain` runs only those tests. Each test creates a disposable keychain under pytest's temporary directory, unlocks it, and deletes it at the end, even when the test fails. The tests never read or change your login keychain, and every token they store is synthetic. While a test runs, macOS lists the disposable keychain in your keychain search list.
+
+The separate `Keychain` workflow runs these tests on pull requests to `main` and pushes to `main` that change authentication or Keychain code, their tests, shared fixtures or the workflow itself. Maintainers can also start it from **Actions → Keychain → Run workflow**. Check the result when working on those files. Merges and releases do not wait for it.
 
 100% test coverage of `src/agent_discogs` is required and enforced: `[tool.coverage]` in `pyproject.toml` measures only the package and sets `fail_under = 100`, so `just test` and CI fail below it. `just test` reports uncovered lines with `--cov-report=term-missing`. A partial run (a single file or `-k`) cannot reach 100%, so pass `--cov-fail-under=0` to keep the report without the threshold.
 
@@ -128,7 +130,7 @@ A maintainer will review your PR, usually within a few days. Change requests are
 Push additional commits to the same branch; no need to squash. Every commit on the branch must be signed and show as
 verified on GitHub: `main` requires signed commits, and an unsigned one blocks the merge until it is re-signed and
 force-pushed. Pull requests are squash-merged, so the pull request title becomes the commit subject on `main`, and
-git-cliff builds the changelog from it: write it as a Conventional Commit. The `CI passed` check summarizes every CI job
+git-cliff builds the changelog from it: write it as a Conventional Commit. The `CI passed` check summarizes the Linux jobs
 and must be green before a pull request merges. It also fails when GitHub cancels a job because it has no runner free; a
 maintainer then reruns the failed jobs.
 

@@ -17,7 +17,6 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_ci_jobs.py"
 
 _CHECKS = (
     "Build",
-    "Keychain (macOS)",
     "Lowest dependencies (Python 3.11)",
     "Quality",
     "Sdist install (Python 3.15)",
@@ -25,7 +24,6 @@ _CHECKS = (
     "Wheel install (Python 3.11)",
     "Wheel install (Python 3.15)",
 )
-_KEYCHAIN = "Keychain (macOS)"
 
 # Answers the nth call with the nth file, then keeps repeating the last one. An
 # answer that is a string is an error `gh` prints.
@@ -46,9 +44,9 @@ print(json.dumps(answer))
 def _jobs(**changes: str | None) -> dict[str, object]:
     """The API's answer for a run whose jobs all succeeded, except `changes`:
     a job's conclusion, a status for one that has not ended, None for a job
-    that is not listed. `keychain` stands for the Keychain job."""
+    that is not listed."""
     states: dict[str, str | None] = dict.fromkeys(_CHECKS, "success")
-    states |= {_KEYCHAIN if k == "keychain" else k: v for k, v in changes.items()}
+    states.update(changes)
     jobs = []
     for name, state in states.items():
         if state is None:
@@ -103,12 +101,12 @@ def test_passes_when_every_job_succeeded(tmp_path: Path) -> None:
     ("changes", "message"),
     [
         # What GitHub lists when no runner picked the job up.
-        ({"keychain": "cancelled"}, "Keychain (macOS): cancelled"),
+        ({"Build": "cancelled"}, "Build: cancelled"),
         ({"Test (Python 3.13)": "failure"}, "Test (Python 3.13): failure"),
         ({"Quality": "skipped"}, "Quality: skipped"),
         ({"Build": "timed_out"}, "Build: timed_out"),
-        ({"keychain": None}, "Keychain (macOS): missing from the run"),
-        ({"keychain": "queued"}, "Keychain (macOS): queued"),
+        ({"Build": None}, "Build: missing from the run"),
+        ({"Build": "queued"}, "Build: queued"),
         (
             {"Test (Python 3.16)": "success"},
             "Test (Python 3.16): not in EXPECTED_JOBS of scripts/check_ci_jobs.py",
@@ -125,11 +123,13 @@ def test_fails_unless_every_job_succeeded(
 
 
 def test_names_every_job_that_did_not_succeed(tmp_path: Path) -> None:
-    result = _run(tmp_path, _jobs(keychain="cancelled", Build=None, Quality="failure"))
+    changes = {"Quality": "cancelled", "Test (Python 3.13)": "failure", "Build": None}
+    jobs = _jobs(**changes)
+    result = _run(tmp_path, jobs)
     assert result.returncode == 1
     assert result.stderr.splitlines() == [
-        "check_ci_jobs: Keychain (macOS): cancelled",
-        "check_ci_jobs: Quality: failure",
+        "check_ci_jobs: Quality: cancelled",
+        "check_ci_jobs: Test (Python 3.13): failure",
         "check_ci_jobs: Build: missing from the run",
     ]
 
@@ -165,8 +165,8 @@ class TestWaiting:
     @pytest.mark.parametrize(
         "first",
         [
-            pytest.param(_jobs(keychain=None), id="not listed yet"),
-            pytest.param(_jobs(keychain="in_progress"), id="not completed yet"),
+            pytest.param(_jobs(Build=None), id="not listed yet"),
+            pytest.param(_jobs(Build="in_progress"), id="not completed yet"),
             pytest.param("HTTP 502", id="API error"),
         ],
     )
@@ -181,17 +181,15 @@ class TestWaiting:
     def test_gives_up_when_the_wait_is_over(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        _fake_gh(tmp_path, _jobs(keychain=None))
+        _fake_gh(tmp_path, _jobs(Build=None))
         with pytest.raises(SystemExit) as e:
             self.script.main()
         assert e.value.code == 1
         assert self.now == 60
-        assert capsys.readouterr().err == (
-            "check_ci_jobs: Keychain (macOS): missing from the run\n"
-        )
+        assert capsys.readouterr().err == "check_ci_jobs: Build: missing from the run\n"
 
     def test_a_failed_job_ends_the_wait(self, tmp_path: Path) -> None:
-        _fake_gh(tmp_path, _jobs(keychain="cancelled", Build=None))
+        _fake_gh(tmp_path, _jobs(Quality="cancelled", Build=None))
         with pytest.raises(SystemExit):
             self.script.main()
         assert len(_calls(tmp_path)) == 1
