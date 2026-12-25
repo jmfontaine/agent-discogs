@@ -1,0 +1,50 @@
+name: Keychain
+
+on:
+  push:
+    branches: [main]
+    paths: &keychain_paths
+      - .github/workflows/keychain.yml
+      - src/agent_discogs/account.py
+      - src/agent_discogs/client.py
+      - src/agent_discogs/commands/auth.py
+      - src/agent_discogs/keychain.py
+      - tests/conftest.py
+      - tests/test_account.py
+      - tests/test_cli_auth.py
+      - tests/test_client.py
+      - tests/test_keychain*.py
+  pull_request:
+    branches: [main]
+    paths: *keychain_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keychain-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  keychain:
+    # The Linux test jobs check `keychain` against a fake `security`; this
+    # one checks the fake's assumptions against the real program, in a
+    # keychain each test creates and deletes (never the login keychain).
+    name: Keychain (macOS)
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          cache-suffix: ${{ github.job }}
+      - name: Install dependencies
+        run: uv sync --locked --all-extras --all-groups
+      - name: Run the Keychain tests against the real security program
+        # -v lists each test, so the log shows they ran rather than skipped.
+        run: uv run --locked pytest -m macos_keychain --no-cov -v

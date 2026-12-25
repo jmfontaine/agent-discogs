@@ -40,7 +40,6 @@ PREFIX = "checks / "
 # Every job of checks.yml by its `name`, one entry for each matrix value.
 EXPECTED_JOBS = (
     "Build",
-    "Keychain (macOS)",
     "Lowest dependencies (Python 3.11)",
     "Quality",
     "Sdist install (Python 3.15)",
