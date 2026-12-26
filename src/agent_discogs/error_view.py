@@ -20,6 +20,7 @@ from agent_discogs.json_output import dumps
 if TYPE_CHECKING:
     from discogs_sdk import AuthMode
 
+    from agent_discogs.account import UserFeature
     from agent_discogs.client import Invocation
     from agent_discogs.errors import Entity, Failure
 
@@ -145,19 +146,33 @@ _REJECTED: dict[AuthMode, tuple[str, str]] = {
 }
 
 
+# The command or flag that reads the user's own data.
+_USER_FEATURES: dict[UserFeature, str] = {
+    "identity": "auth whoami",
+    "collection": "get collection",
+    "lists": "get lists",
+    "wantlist": "get wantlist",
+    "owned_copies": "get owned",
+    "ownership_marks": "--owned",
+    "wanted_marks": "--wanted",
+    "wantlist_filter": "--in-wantlist",
+}
+
+
 def _auth_required(failure: Failure) -> tuple[str, str]:
     """Credentials that cannot answer: rejected by Discogs (a 401), explained
     in terms of what was sent, as `status` reports it, or naming no user for a
     command that reads the user's own data."""
     mode = failure.auth_mode
-    if failure.reason == "no_user":
+    if failure.feature is not None:  # the `no_user` reason
+        reader = _USER_FEATURES[failure.feature]
         sent = (
             "no credentials are set"
             if mode == "none"
             else "a consumer key/secret identifies an app, not a user"
         )
         return (
-            f"{failure.feature} reads your own Discogs account, but {sent}.",
+            f"{reader} reads your own Discogs account, but {sent}.",
             (
                 f"{_token_advice('Set a token')}, or use OAuth (DISCOGS_CONSUMER_KEY, "
                 "DISCOGS_CONSUMER_SECRET, DISCOGS_ACCESS_TOKEN, "

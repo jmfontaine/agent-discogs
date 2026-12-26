@@ -10,7 +10,8 @@ from typing import Any
 import pytest
 from click.testing import CliRunner, Result
 
-from agent_discogs import cli
+from agent_discogs import cli, error_view
+from agent_discogs.errors import Failure, classify
 from tests.conftest import (
     _RECORDS,
     _USER,
@@ -805,3 +806,45 @@ class TestNeedsAUser:
         result, sent = h.run(*argv)
         assert "DISCOGS_TOKEN" in text_error(result)
         assert sent == []
+
+    @pytest.mark.parametrize(
+        ("argv", "feature", "named"),
+        [
+            ("auth whoami", "identity", "auth whoami"),
+            ("get collection", "collection", "get collection"),
+            ("get lists", "lists", "get lists"),
+            ("get wantlist", "wantlist", "get wantlist"),
+            ("get owned @r1", "owned_copies", "get owned"),
+            ("search release x --owned", "ownership_marks", "--owned"),
+            ("search release x --wanted", "wanted_marks", "--wanted"),
+            ("get versions @m1 --owned", "ownership_marks", "--owned"),
+            ("get versions @m1 --wanted", "wanted_marks", "--wanted"),
+            ("get inventory shop --in-wantlist", "wantlist_filter", "--in-wantlist"),
+            # Several need a user: the first of these is named.
+            ("search release x --wanted --owned", "ownership_marks", "--owned"),
+            ("get versions @m1 --wanted --owned", "ownership_marks", "--owned"),
+            (
+                "get inventory shop --owned --in-wantlist",
+                "wantlist_filter",
+                "--in-wantlist",
+            ),
+        ],
+    )
+    def test_the_failure_holds_no_cli_name_and_the_message_does(
+        self, monkeypatch: pytest.MonkeyPatch, argv: str, feature: str, named: str
+    ) -> None:
+        failures: list[Failure] = []
+
+        def _classify(*args: Any) -> Failure:
+            failures.append(classify(*args))
+            return failures[-1]
+
+        monkeypatch.setattr(error_view, "classify", _classify)
+        h = _AccountHarness(monkeypatch, _Account(), token=False)
+        message = f"{named} reads your own Discogs account, but no credentials are set."
+        as_json, _ = h.run(*argv.split(), "--json")
+        assert json_error(as_json)["message"] == message
+        as_text, _ = h.run(*argv.split())
+        assert text_error(as_text).startswith(f"✗ {message}\n")
+        assert [failure.feature for failure in failures] == [feature] * 2
+        assert h.api.sends == []

@@ -500,7 +500,7 @@ class TestRetryable:
             CacheError("x"),
             KeychainError("read the stored token", "locked"),
             CollectionChangedError(250, 1, 99, 100),
-            UserRequiredError("--owned", "none"),
+            UserRequiredError("ownership_marks", "none"),
             ValueError("x"),
             RuntimeError("x"),
         ],

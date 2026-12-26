@@ -10,7 +10,7 @@ from click.core import ParameterSource
 from discogs_sdk import SearchResult
 from discogs_sdk.helpers import releases_added_since
 
-from agent_discogs.account import require_user
+from agent_discogs.account import UserFeature, require_user
 from agent_discogs.client import Invocation
 from agent_discogs.collection import (
     is_unofficial,
@@ -575,10 +575,14 @@ def search(
             parse_cursor(after)
         except ValueError as exc:
             fail(invocation, exc, json_output=json_output)
-    for flag, on in (("--owned", owned), ("--wanted", wanted)):
+    mark_features: tuple[tuple[UserFeature, bool], ...] = (
+        ("ownership_marks", owned),
+        ("wanted_marks", wanted),
+    )
+    for feature, on in mark_features:
         if on:
             try:
-                require_user(invocation, flag)
+                require_user(invocation, feature)
             # May read the Keychain, which can fail (keychain_error);
             # classify() codes UserRequiredError as auth_required.
             except Exception as exc:  # noqa: BLE001
