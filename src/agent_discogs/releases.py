@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from discogs_sdk import CacheMissError, NotFoundError
 
+from agent_discogs import account
 from agent_discogs.errors import Entity, Failure, classify
 from agent_discogs.refs import make_ref
 from agent_discogs.rows import known_year
@@ -78,6 +79,7 @@ def read_stats(
     `curr_abbr`), else in the account's. Two requests, the release first: one
     that does not exist sends no stats request, and a failure of either is
     raised rather than leave half the numbers."""
+    account.check_currency(currency)
     release = read_release(invocation, release_id).release
     stats = release.marketplace_stats.get(curr_abbr=currency)
     # Reads the stats: `market_of()` reads a field of the lazy proxy.

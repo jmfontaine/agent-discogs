@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import math
 import re
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
-from discogs_sdk import RequestBudgetExhaustedError
+from discogs_sdk import CurrencyCode, RequestBudgetExhaustedError
 
 if TYPE_CHECKING:
     from discogs_sdk import AuthMode
@@ -64,6 +64,13 @@ _USER_LOOKUPS: dict[str, UserFeature] = {
     "owned": "owned_copies",
     "wantlist": "wantlist",
 }
+
+
+def row_marks(*, owned: bool, wanted: bool) -> UserFeature | None:
+    """The user's own data rows are marked with, for `connect()`."""
+    if owned:
+        return "ownership_marks"
+    return "wanted_marks" if wanted else None
 
 
 def connect(
@@ -117,6 +124,17 @@ def user(invocation: Invocation) -> Any:
     """The SDK's handle on the user behind the credentials, for their
     collection, lists and wantlist: the username lookup, nothing more."""
     return invocation.client().users.get(username(invocation))
+
+
+# The currencies Discogs prices the Marketplace in (`curr_abbr`).
+CURRENCIES: tuple[CurrencyCode, ...] = get_args(CurrencyCode)
+
+
+def check_currency(currency: str | None) -> None:
+    """Raise `ValueError`, before any request, for a currency Discogs gives no
+    prices in; None is the account's own."""
+    if currency is not None and currency not in CURRENCIES:
+        raise ValueError(f"unknown currency {currency!r}: use {', '.join(CURRENCIES)}")
 
 
 _CURRENCY_CODE = re.compile(r"[A-Z]{3}")

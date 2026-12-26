@@ -22,7 +22,7 @@ from click.core import ParameterSource
 from discogs_sdk import CurrencyCode
 
 from agent_discogs import account, sanitize, style
-from agent_discogs.account import UserFeature
+from agent_discogs.account import CURRENCIES, UserFeature
 from agent_discogs.batch import Answer, Outcome, StopReason, run_batch
 from agent_discogs.client import Invocation
 from agent_discogs.collection import (
@@ -43,7 +43,6 @@ from agent_discogs.commands.get_collection import (
     get_collection_value,
 )
 from agent_discogs.commands.get_common import (
-    CURRENCIES,
     fresh,
     option_flag,
     parse_currency,
@@ -68,7 +67,6 @@ from agent_discogs.commands.get_releases import (
     get_versions,
     releases_error,
     versions_error,
-    versions_scan,
 )
 from agent_discogs.commands.get_wantlist import (
     WANTLIST_HELP,
@@ -76,6 +74,7 @@ from agent_discogs.commands.get_wantlist import (
     wantlist_error,
 )
 from agent_discogs.config import RELEASE_TYPES
+from agent_discogs.discography import RELEASE_SORTS, VERSION_SORTS, versions_scan
 from agent_discogs.entities import (
     read_artist,
     read_label,
@@ -371,8 +370,8 @@ def _get_tracklist(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
 
 
 SORT_KEYS: dict[str, tuple[str, ...]] = {
-    "releases": ("year", "title", "format"),
-    "versions": ("released", "title", "format", "label", "catno", "country"),
+    "releases": RELEASE_SORTS,
+    "versions": VERSION_SORTS,
     "collection": (
         "label",
         "artist",
@@ -957,15 +956,11 @@ def _answer(
 ) -> Answer[Any]:
     """One noun for one ref, the `read` of its batch: the text, or the JSON
     document with why the read behind it stopped short. It is rendered here,
-    before the batch goes on, so that a failure to render it is the ref's own.
-    A `get versions --market` row not cached is `missed`."""
-    missed = False
+    before the batch goes on, so that a failure to render it is the ref's own."""
     if noun == "versions":
-        output, missed = get_versions(
+        return get_versions(
             invocation,
-            target.type,
-            target.id,
-            target.ref,
+            target,
             page=options.page,
             limit=options.limit,
             country=options.country,
@@ -983,7 +978,23 @@ def _answer(
             max_requests=options.max_requests,
             mode=mode,
         )
-    elif noun in _ENTITIES:
+    if noun == "releases":
+        return get_releases(
+            invocation,
+            target,
+            page=options.page,
+            after=options.after,
+            limit=options.limit,
+            role=options.role,
+            year=options.year,
+            sort=options.sort,
+            desc=options.desc,
+            max_requests=options.max_requests,
+            owned=options.owned,
+            wanted=options.wanted,
+            mode=mode,
+        )
+    if noun in _ENTITIES:
         read, project, render = _ENTITIES[noun]
         entity = read(invocation, target.id)
         output = mode.entity(entity, project) if mode.json else render(entity)
@@ -1005,23 +1016,6 @@ def _answer(
             master_year=options.master_year,
             mode=mode,
         )
-    elif noun == "releases":
-        output = get_releases(
-            invocation,
-            target.type,
-            target.id,
-            page=options.page,
-            after=options.after,
-            limit=options.limit,
-            role=options.role,
-            year=options.year,
-            sort=options.sort,
-            desc=options.desc,
-            max_requests=options.max_requests,
-            owned=options.owned,
-            wanted=options.wanted,
-            mode=mode,
-        )
     elif noun == "stats":
         output = _get_stats(
             invocation, target.id, currency=options.currency_code, mode=mode
@@ -1029,7 +1023,7 @@ def _answer(
     else:
         output = _get_tracklist(invocation, target.id, mode)
     stop = _stop_reason(noun, output) if mode.json else None
-    return Answer(output, stop, missed)
+    return Answer(output, stop)
 
 
 def _run_refs(
@@ -1063,11 +1057,7 @@ def _budget_stop(position: int, ref: str) -> dict[str, Any]:
 
 # The objects in which a ref noun's JSON document reports a read that
 # stopped short (`ScanStop.document()`), in the order they are read.
-_STOP_KEYS = {
-    "releases": ("pagination",),
-    "versions": ("pagination", "market_read"),
-    "owned": ("collection",),
-}
+_STOP_KEYS = {"owned": ("collection",)}
 
 
 def _stop_reason(noun: str, document: Any) -> StopReason | None:
@@ -1294,9 +1284,7 @@ def _marks(options: GetOptions) -> UserFeature | None:
     check that comes before any request (`account.connect()`)."""
     if options.in_wantlist:
         return "wantlist_filter"
-    if options.owned:
-        return "ownership_marks"
-    return "wanted_marks" if options.wanted else None
+    return account.row_marks(owned=options.owned, wanted=options.wanted)
 
 
 def _dispatch(
