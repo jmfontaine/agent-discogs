@@ -266,6 +266,36 @@ class TestInvocationLifetime:
         assert CliRunner().invoke(cli, ["status"]).exit_code == 0
         assert (self.sdk.clients, self.log) == ([], [])
 
+    @pytest.mark.parametrize(
+        ("argv", "exit_code", "stdout", "stderr"),
+        [
+            (["--help"], 0, "Commands:", ""),
+            (["completion", "zsh"], 0, "#compdef agent-discogs", ""),
+            (
+                ["get", "release", "@r1", "--full"],
+                1,
+                "",
+                "✗ --full requires --json.\n",
+            ),
+        ],
+        ids=["help", "completion", "rejected flag"],
+    )
+    def test_what_sends_nothing_reads_no_credentials(
+        self,
+        fake_keychain: FakeKeychain,
+        argv: list[str],
+        exit_code: int,
+        stdout: str,
+        stderr: str,
+    ) -> None:
+        self.monkeypatch.delenv("DISCOGS_TOKEN")
+        fake_keychain.stored = "stored-token"
+        result = CliRunner().invoke(cli, argv)
+        assert (result.exit_code, result.stderr) == (exit_code, stderr)
+        assert stdout in result.stdout
+        assert bool(result.stdout) is bool(stdout)
+        assert (fake_keychain.calls, self.sdk.clients) == ([], [])
+
     def test_closed_after_the_footer_and_panel(self) -> None:
         self._log_closes()
         self.monkeypatch.setattr(trace, "finish", lambda: self.log.append("finish"))
