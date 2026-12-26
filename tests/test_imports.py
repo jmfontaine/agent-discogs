@@ -20,6 +20,7 @@ SHARED = (
     "errors",
     "inventory",
     "pagination",
+    "releases",
     "trace",
     "wantlist",
 )

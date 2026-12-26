@@ -411,6 +411,41 @@ def real_sdk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[RealSd
     http.close()
 
 
+class ReleaseCatalogue:
+    """What `release_catalogue` answers `real_sdk` with: release 1 of master 9
+    (1959) and release 2 of none. `failing` maps a path to the status it
+    answers."""
+
+    def __init__(self, sdk: RealSdk) -> None:
+        self.failing: dict[str, int] = {}
+        self.master: dict[str, Any] = {"id": 9, "title": "T", "year": 1959}
+        sdk.respond = self._respond
+
+    def _respond(self, request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path
+        if path in self.failing:
+            return httpx2.Response(self.failing[path], json={"message": "no"})
+        bodies: dict[str, dict[str, Any]] = {
+            "/releases/1": {
+                "id": 1,
+                "title": "Kind \x1b[2JOf Blue",
+                "master_id": 9,
+                "notes": "Recorded in 1959.",
+                "tracklist": [
+                    {"position": "A1", "title": "So What", "duration": "9:22"}
+                ],
+            },
+            "/releases/2": {"id": 2, "title": "Alone"},
+            "/masters/9": self.master,
+        }
+        return httpx2.Response(200, json=bodies[path])
+
+
+@pytest.fixture
+def release_catalogue(real_sdk: RealSdk) -> ReleaseCatalogue:
+    return ReleaseCatalogue(real_sdk)
+
+
 def request_event(
     *,
     source: Literal["network", "cache", "miss", "refused"] = "network",
