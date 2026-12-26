@@ -281,11 +281,10 @@ def serve_page(monkeypatch: pytest.MonkeyPatch) -> ServePage:
 
         for module in (
             "collection_reads",
-            "commands.get_inventory",
-            "commands.get_wantlist",
             "commands.search",
             "discography",
             "entities",
+            "marketplace",
             "pagination",
         ):
             monkeypatch.setattr(f"agent_discogs.{module}.fetch_page", _fetch)

@@ -3,32 +3,19 @@ flag checks only it uses."""
 
 from __future__ import annotations
 
-import functools
 from typing import Any
 
-from discogs_sdk import CurrencyCode, NotFoundError
+from discogs_sdk import CurrencyCode
 
 from agent_discogs.client import Invocation
-from agent_discogs.collection import mark_rows, ownership_of
+from agent_discogs.collection import mark_rows
 from agent_discogs.commands.continuation import next_page_cmd
 from agent_discogs.commands.get_common import amount, fresh, price_error
 from agent_discogs.commands.get_help import NounHelp
 from agent_discogs.formatting import format_inventory
-from agent_discogs.inventory import (
-    GRADES,
-    Filter,
-    UnknownSellerError,
-    grade,
-    read_wantlist,
-    release_id,
-)
+from agent_discogs.inventory import GRADES, grade, release_id
 from agent_discogs.json_output import Mode
-from agent_discogs.pagination import (
-    fetch_filtered_page,
-    fetch_page,
-    sort_params,
-    unscanned,
-)
+from agent_discogs.marketplace import read_inventory
 from agent_discogs.projections import project_listing
 
 _GRADE_CODES = list(GRADES.values())
@@ -143,53 +130,30 @@ def get_inventory(
     mode: Mode,
 ) -> Any:
     """A seller's listings, server-side pages; with a filter, a client-side
-    scan. `--in-wantlist` reads the whole wantlist first, and scans nothing
-    when that read stops short; against an empty wantlist read whole it reads
-    the first page alone, for the totals. `condition` and `sleeve` are grade
-    names (`GRADES` keys); `max_price` comes with its `currency`."""
-    wants = (
-        read_wantlist(invocation, max_requests=max_requests) if in_wantlist else None
-    )
-    # inventory_error lets through both or neither.
-    cap = None if max_price is None or currency is None else (max_price, currency)
-    check = Filter(
+    scan. `condition` and `sleeve` are grade names (`GRADES` keys);
+    `max_price` comes with its `currency`."""
+    found = read_inventory(
+        invocation,
+        username,
+        page=page,
+        limit=limit,
+        after=after,
+        sort=sort,
+        desc=desc,
         condition=condition,
         sleeve=sleeve,
         ships_from=ships_from,
-        max_price=cap,
-        wanted=None if wants is None else wants.ids,
+        max_price=max_price,
+        currency=currency,
+        in_wantlist=in_wantlist,
+        owned=owned,
+        max_requests=max_requests,
     )
-    listing = functools.partial(
-        invocation.client().users.get(username).inventory.list,
-        **sort_params(sort, desc),
-    )
-    # Only the inventory pages are read here (`Filter` sends nothing), so a
-    # 404 is the seller's.
-    try:
-        if wants is not None and wants.stop is not None:
-            result = unscanned(after, wants.stop)
-        elif check.active:
-            result = fetch_filtered_page(
-                invocation.trace,
-                listing,
-                limit=limit,
-                keep=check,
-                cursor=after,
-                max_requests=max_requests,
-                totals_only=wants is not None and not wants.ids,
-            )
-        else:
-            result = fetch_page(listing, page=page or 1, per_page=limit)
-    except NotFoundError as exc:
-        raise UnknownSellerError from exc
-
-    ownership = (
-        ownership_of(invocation, result, max_requests=max_requests) if owned else None
-    )
+    result, wants, ownership = found.page, found.wants, found.ownership
     if mode.json:
         document = mode.page(result, project_listing)
         if max_price is not None:
-            document["pagination"]["skipped_currency"] = check.skipped_currency
+            document["pagination"]["skipped_currency"] = found.skipped_currency
         if wants is not None:
             document["wantlist"] = wants.document()
         if ownership is not None:
@@ -231,7 +195,7 @@ def get_inventory(
         in_wantlist=in_wantlist,
         filtered=result.filtered,
         stop=result.stop,
-        skipped_currency=check.skipped_currency,
+        skipped_currency=found.skipped_currency,
         wants=wants,
         wants_resent=fresh(),
         ownership=ownership,

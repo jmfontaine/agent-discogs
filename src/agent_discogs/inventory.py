@@ -47,6 +47,9 @@ GRADES: dict[str, str] = {
 
 _RANKS = {name: rank for rank, name in enumerate(GRADES)}
 
+# The orders Discogs lists an inventory in.
+INVENTORY_SORTS = ("listed", "price", "item", "artist", "label", "catno")
+
 
 class UnknownSellerError(Exception):
     """A 404 from a seller's inventory endpoint, which Discogs sends for a
@@ -124,7 +127,8 @@ def _wanted_release(want: Any) -> int | None:
     return want.id
 
 
-def _unread(stop: ScanStop) -> Wants:
+def unread_wants(stop: ScanStop) -> Wants:
+    """A wantlist read that `stop` ended before it read a want."""
     return Wants(frozenset(), None, stop, 0)
 
 
@@ -151,7 +155,7 @@ def read_wantlist(invocation: Invocation, *, max_requests: int | None) -> Wants:
             collect=lambda want: ids.add(want.id),
         )
     except RateLimitError as exc:
-        return _unread(rate_limited_stop(invocation.trace, exc))
+        return unread_wants(rate_limited_stop(invocation.trace, exc))
     # A repeated want is dropped before `collect`, so each id counts once.
     return Wants(frozenset(ids), result.total_items, result.stop, len(ids))
 
@@ -176,9 +180,9 @@ def wants_of(
         return None
     for stop in earlier:
         if stop is not None and stop.reason == "rate_limited":
-            return _unread(stop)
+            return unread_wants(stop)
     if invocation.trace.spent(max_requests):
-        return _unread(ScanStop("max_requests", max_requests=max_requests))
+        return unread_wants(ScanStop("max_requests", max_requests=max_requests))
     return read_wantlist(invocation, max_requests=max_requests)
 
 
@@ -209,20 +213,6 @@ class Filter:
         self._max_price = max_price
         self._wanted = wanted
         self.skipped_currency: int = 0
-
-    @property
-    def active(self) -> bool:
-        """Whether any filter is set, so the listing is scanned client-side."""
-        return any(
-            value is not None
-            for value in (
-                self._condition,
-                self._sleeve,
-                self._ships_from,
-                self._max_price,
-                self._wanted,
-            )
-        )
 
     def __call__(self, listing: Any) -> bool:
         if self._condition is not None and not _at_least(

@@ -23,6 +23,7 @@ SHARED = (
     "entities",
     "errors",
     "inventory",
+    "marketplace",
     "pagination",
     "refs",
     "releases",
