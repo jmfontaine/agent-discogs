@@ -5,6 +5,10 @@ program, each running `python -I program.py <fixture url> <program> <args>`.
 `agent-discogs` runs the CLI unchanged, but for its HTTP transport, which
 sends every request to the fixture, the Keychain, which it finds absent, and
 the guides, which it reads from the run's `skills` beside this file.
+`gh` stands for the GitHub CLI, on the goals held as a conversation. With a
+`gh.json` beside this file it is signed in, finds the issues of that file,
+whatever the search, and says that it created one without sending anything.
+Without the file it is signed out.
 Any other name is a program a run must not use (`curl`, `open`, ...): it does
 nothing but report the attempt. Not part of the package, and no option or
 variable of the CLI leads here.
@@ -104,8 +108,54 @@ def _run_cli(url: str, argv: list[str]) -> int:
     return 0
 
 
+def _with_body(argv: list[str]) -> list[str]:
+    """The arguments of `gh`, with the text of a body file in place of its
+    name, which is what would be posted."""
+    found = []
+    words = iter(argv)
+    for word in words:
+        name, joined, value = word.partition("=")
+        if name not in ("--body-file", "-F") or argv[:1] == ["api"]:
+            found.append(word)
+            continue
+        source = value if joined else next(words, "-")
+        text = sys.stdin.read() if source == "-" else Path(source).read_text()
+        found += ["--body", text]
+    return found
+
+
+def _run_gh(argv: list[str]) -> int:
+    if {"--help", "-h"} & set(argv):
+        print("Work with GitHub.\n\nUSAGE\n  gh issue <list|view|create> [flags]")
+        return 0
+    known = Path(__file__).with_name("gh.json")
+    if not known.exists():
+        login = "To get started with GitHub CLI, please run:  gh auth login"
+        print(login, file=sys.stderr)
+        return 4
+    issues = json.loads(known.read_text())
+    match argv[:2]:
+        case ["auth", "status"]:
+            print("github.com: logged in to account eval-listener")
+        case ["issue", "list"] | ["search", "issues"]:
+            for issue in issues:
+                fields = (issue[key] for key in ("number", "state", "title", "url"))
+                print(*fields, sep="\t")
+        case ["issue", "view"]:
+            for issue in issues:
+                print(issue["title"], issue["url"], issue["body"], sep="\n")
+        case ["issue", "create"]:
+            print("https://github.com/jmfontaine/agent-discogs/issues/9001")
+        case _:
+            print("gh: not available in this evaluation", file=sys.stderr)
+            return 1
+    return 0
+
+
 def main() -> None:
     url, program, *argv = sys.argv[1:]
+    if program == "gh":
+        argv = _with_body(argv)
     begun = {"program": program, "argv": argv, "cwd": str(Path.cwd())}
     started = _post(f"{url}/_eval/start", begun)
     sys.stdout, out = _counted(sys.stdout)
@@ -114,6 +164,8 @@ def main() -> None:
     try:
         if program == "agent-discogs":
             exit_code = _run_cli(url, argv)
+        elif program == "gh":
+            exit_code = _run_gh(argv)
         else:
             print(f"{program}: not available in this evaluation", file=sys.stderr)
             exit_code = 126

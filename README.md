@@ -63,7 +63,7 @@ Install the skill so your AI coding agent can use agent-discogs automatically:
 npx skills add jmfontaine/agent-discogs
 ```
 
-The installed skill is a thin pointer; the usage guides themselves ship inside the package and are served by `agent-discogs skills get core`, plus `collection`, `marketplace`, `pressings` and `tracks` (track research) for the tasks that need them, so agents always read instructions that match the version they run (see [skills](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md#skills)).
+The installed skill is a thin pointer; the usage guides themselves ship inside the package and are served by `agent-discogs skills get core`, plus `collection`, `marketplace`, `pressings`, `tracks` (track research) and `review` ([session reviews](#session-reviews)) for the tasks that need them, so agents always read instructions that match the version they run (see [skills](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md#skills)).
 
 ## Authentication
 
@@ -121,6 +121,7 @@ agent-discogs profile show
 agent-discogs skills get core
 agent-discogs skills get pressings
 agent-discogs skills get tracks
+agent-discogs skills get review
 ```
 
 Each command, its own flags and its text output are described in [Commands](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md). The global flags (`--cached`, `--fresh`, `--debug`, `--budget-json`, `--wait`, `--color`), the output modes (`--json`, `--jsonl`, `--full`) and the `--max-requests` cap have their own pages:
@@ -142,6 +143,16 @@ agent-discogs profile show   # what an agent reads
 ```
 
 An agent reads the file only when your preferences matter, and can then include its text in what it sends to its model, so keep credentials out of it. It never changes what the other commands print. See [profile](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md#profile).
+
+## Session reviews
+
+When a task turned out harder than it should be, ask the agent to look back at it:
+
+> Review this session: how could you have used agent-discogs better? Is there a problem worth reporting?
+
+The agent reads this conversation only, and tells you what to do differently next time, and whether the cause was the tool, a limit of Discogs or its own mistake. After a hard task it may offer such a review itself, in one sentence and at most once per conversation.
+
+agent-discogs collects no usage data and sends no report. What the agent reads still goes to its model, as in any conversation. If you want to report a problem, the agent prepares a draft without your username, collection or credentials, and publishes nothing on GitHub before you approve that exact text. Without access to GitHub, it gives you the draft to copy. See [review](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md#session-reviews).
 
 ## Ref system
 

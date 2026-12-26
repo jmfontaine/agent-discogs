@@ -14,6 +14,8 @@ description: >
   "what year did this come out",
   "look up this catalog number", "search the music database",
   or any task involving music collecting and the Discogs database.
+  Use also when asked to "review this session", "suggest a better way
+  to use agent-discogs", or "report a problem with agent-discogs".
 allowed-tools: Bash(agent-discogs:*)
 ---
 
@@ -44,9 +46,10 @@ agent-discogs skills get collection    # the user's own collection, lists, owner
 agent-discogs skills get marketplace   # prices, the wantlist's copies for sale, a seller's inventory
 agent-discogs skills get pressings     # telling pressings apart: versions, identifiers, unofficial releases
 agent-discogs skills get tracks        # track research: non-album and bonus tracks, appearances, versions, remixes
+agent-discogs skills get review        # only when the user asks to review the session, for a better workflow or to report a problem
 ```
 
-The `tracks` skill is a guide; `agent-discogs tracks @r847868` is a command, which prints one release's tracklist.
+The `tracks` skill is a guide; `agent-discogs tracks @r847868` is a command, which prints one release's tracklist. The core guide says when you may offer a review; do not load `review`, or start one, before the user asks or accepts.
 
 Reuse a loaded guide for later questions. Load it again only after an upgrade you saw, a switch to another installation, or when its instructions are no longer in your context. No version check is needed before a command: when one contradicts a guide, `agent-discogs skills list` prints the installed version and the guides it ships.
 

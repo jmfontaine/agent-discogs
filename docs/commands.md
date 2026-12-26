@@ -825,7 +825,7 @@ The file is `$XDG_CONFIG_HOME/agent-discogs/collector.md` when `XDG_CONFIG_HOME`
 
 ## skills
 
-Print the bundled agent guide. The content ships in the package, so it always matches the installed version. It is split into five skills: `core`, which every task needs, and four that a task loads when it needs them:
+Print the bundled agent guide. The content ships in the package, so it always matches the installed version. It is split into six skills: `core`, which every task needs, and five that a task loads when it needs them:
 
 ```bash
 agent-discogs skills                     # list bundled skills with the installed version (same as skills list)
@@ -836,6 +836,7 @@ agent-discogs skills get core --full     # the guide and all its references: com
 agent-discogs skills get collection      # your collection, lists and ownership marks (--owned, get owned, get collection, get lists, get list)
 agent-discogs skills get marketplace     # price, get wantlist and --for-sale, get inventory
 agent-discogs skills get pressings       # telling pressings apart: versions, identifiers, unofficial releases
+agent-discogs skills get review          # reviewing the conversation, on request, and preparing feedback
 agent-discogs skills get tracks          # track research: non-album and bonus tracks, appearances, other versions, remixes
 agent-discogs skills path [name]         # directory holding the bundled skill files
 ```
@@ -848,7 +849,18 @@ To read one reference, pass its name to `--ref`: `agent-discogs skills get core 
 
 A version that rejects `--ref` predates it. That version's guide names the references it has: open the file under the directory `skills path` prints (`agent-discogs skills path core`, then `<directory>/references/errors.md`), or run `skills get core --full`.
 
-Each skill also carries Tasks: recipes for recurring requests ("do I own any pressing of this album?", "is anything on my wantlist under €25?"), each under a stable ID with its status (`works`, `works, costly` or `not possible`), the commands, their request cost and, when it is costly or not possible, what would change that. `skills get core` lists every task ID under the skill that holds it; `skills get core --ref tasks` prints the core tasks themselves.
+The five skills other than `review` also carry Tasks: recipes for recurring requests ("do I own any pressing of this album?", "is anything on my wantlist under €25?"), each under a stable ID with its status (`works`, `works, costly` or `not possible`), the commands, their request cost and, when it is costly or not possible, what would change that. `skills get core` lists every task ID under the skill that holds it; `skills get core --ref tasks` prints the core tasks themselves.
+
+### Session reviews
+
+Ask the agent to review the conversation, to suggest a better way to use agent-discogs or to report a problem, in your own words. It loads the `review` skill then, and not before.
+
+- **Offers.** After it answered, an agent may offer a review in one sentence that names the difficulty: many results it had to put together itself because no command does it, a command that contradicts its guide, guides that contradict each other, or your own frustration with the tool. It offers one at most once per conversation, and not for an ordinary filter, a typo, credentials, a rate limit, an empty result or its own mistakes. Ignore it or say no, and that is the end of it.
+- **The review.** The agent looks at the current conversation only: no other session, log or shell history. It names the requests that were not needed, the shortcuts it missed, the answers to correct, and whether the cause was a bug, a gap in the guides, a missing feature, a limit of Discogs or its own mistake. It stops at these findings.
+- **Feedback.** You decide whether it prepares any. It first looks for an existing issue, with generic words. A draft uses a synthetic example and leaves out transcripts, raw output, credentials, usernames and your collection. Read it before you approve it: an agent can miss something.
+- **Publication.** You approve each issue on its own, after you have seen its destination, title and full text. The [issues](https://github.com/jmfontaine/agent-discogs/issues) are public. Without GitHub access, you get the draft to copy.
+
+These are instructions to the agent. The CLI records nothing about a session, sends nothing but Discogs requests, and has no command that starts a review or files an issue.
 
 ## Shell completion
 
