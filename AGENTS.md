@@ -291,10 +291,11 @@ environment on the oldest and newest supported Python, runs
 `scripts/check_installed_package.py` and the whole test suite against it,
 and runs the same installation check on the sdist on the newest Python.
 The script checks the import path and pydantic minimum, compares the output of
-`agent-discogs --version` and `python -m agent_discogs --version`, and reads
-bundled guides and references through the console script, all offline.
-CI also runs the suite on the oldest supported Python with the
-lowest dependency versions `pyproject.toml` allows (see Dependencies). The same
+`agent-discogs --version` and `python -m agent_discogs --version`, and uses
+the console script offline to list the guides and read `core` and `tracks`
+with their references. `checks.yml` also runs the installation check and
+the suite on the oldest supported Python with the lowest dependency versions
+`pyproject.toml` allows (see Dependencies). The same
 Linux jobs run on pushes and pull requests to `main`. The publish job downloads
 those exact artifacts and never rebuilds, so what PyPI receives is what was
 tested. Publishing uses PyPI Trusted Publishers (OIDC); the `pypi` GitHub

@@ -6,9 +6,9 @@ installed from its published metadata (not from ``uv.lock``). Check that the
 package imports from that environment and that pydantic is at least 2.14.
 
 Check that ``agent-discogs --version`` reports the installed version and
-``python -m agent_discogs --version`` prints the same output. Then read
-bundled guides and references through the console script to check that they
-shipped with the package. None of these checks needs the network.
+``python -m agent_discogs --version`` prints the same output. Then use the
+console script to list the bundled guides and read ``core`` and ``tracks``
+with their references. None of these checks needs the network.
 """
 
 from __future__ import annotations
