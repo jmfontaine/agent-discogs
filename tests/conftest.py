@@ -280,12 +280,12 @@ def serve_page(monkeypatch: pytest.MonkeyPatch) -> ServePage:
             return result
 
         for module in (
-            "commands.get",
             "commands.get_collection",
             "commands.get_inventory",
             "commands.get_releases",
             "commands.get_wantlist",
             "commands.search",
+            "entities",
             "pagination",
         ):
             monkeypatch.setattr(f"agent_discogs.{module}.fetch_page", _fetch)

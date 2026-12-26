@@ -15,11 +15,14 @@ ROOT = Path(agent_discogs.__file__).parent
 # The modules any caller may use, the CLI or not.
 SHARED = (
     "account",
+    "batch",
     "client",
     "collection",
+    "entities",
     "errors",
     "inventory",
     "pagination",
+    "refs",
     "releases",
     "trace",
     "wantlist",

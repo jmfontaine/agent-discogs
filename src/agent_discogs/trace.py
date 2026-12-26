@@ -42,10 +42,11 @@ class Trace:
     # `--max-requests` caps and the footer counts. Kept as `record()` adds each
     # event, never counted from `events`: a capped scan asks before every row.
     sends: int = 0
-    # Whether the SDK refused a request because its `request_budget()` was
-    # spent. Sending the last allowed request refuses nothing, and neither does
-    # a cache hit after it.
-    refused: bool = False
+    # The requests the SDK refused because its `request_budget()` was spent.
+    # Sending the last allowed request refuses nothing, and neither does a cache
+    # hit after it. A count, so a batch can tell its own refusals from those of
+    # an earlier one in the invocation.
+    refusals: int = 0
     scans: list[ScanNote] = field(default_factory=list)
     # The indexes in `events` of the 429 responses, of those not yet paired
     # with their exception, and the Retry-After in whole seconds (None: none
@@ -67,10 +68,15 @@ class Trace:
         if event.source == "network":
             self.sends += event.attempts
         if event.source == "refused":
-            self.refused = True
+            self.refusals += 1
         if event.source == "network" and event.status_code == _TOO_MANY_REQUESTS:
             self.rate_limited.append(len(self.events) - 1)
             self.unpaired.append(len(self.events) - 1)
+
+    @property
+    def refused(self) -> bool:
+        """Whether a spent `request_budget()` refused any request."""
+        return self.refusals > 0
 
     def note_scan(self, note: ScanNote) -> None:
         """Record the cost of one client-side filtered scan."""
