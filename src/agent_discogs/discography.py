@@ -23,6 +23,7 @@ from agent_discogs.pagination import (
     DropRepeats,
     PageResult,
     ScanStop,
+    check_filters,
     check_listing,
     check_sort,
     fetch_filtered_page,
@@ -86,14 +87,6 @@ def versions_scan(release_type: str, *, by_format: bool) -> bool:
     return release_type == "official" or (release_type == "unofficial" and by_format)
 
 
-def _check_filters(**filters: str | None) -> None:
-    """A blank filter would be dropped (the SDK sends no empty parameter) or
-    matched as typed: either way it lists something else."""
-    for name, value in filters.items():
-        if value is not None and not value.strip():
-            raise ValueError(f"the {name} to filter by is blank ({value!r})")
-
-
 def read_releases(
     invocation: Invocation,
     target: Target,
@@ -133,7 +126,7 @@ def read_releases(
     scan = role is not None or year is not None
     check_listing(limit, page, after, scan=scan)
     check_sort(sort, RELEASE_SORTS, desc=desc)
-    _check_filters(role=role, year=year)
+    check_filters({"role": role, "year": year})
     marks = account.row_marks(owned=owned, wanted=wanted)
     account.connect(invocation, "releases", marks=marks)
 
@@ -226,7 +219,7 @@ def read_versions(
     scan = versions_scan(release_type, by_format=format is not None)
     check_listing(limit, page, after, scan=scan)
     check_sort(sort, VERSION_SORTS, desc=desc)
-    _check_filters(country=country, format=format, label=label, year=year)
+    check_filters({"country": country, "format": format, "label": label, "year": year})
     marks = account.row_marks(owned=owned, wanted=wanted)
     account.connect(invocation, "versions", marks=marks)
 

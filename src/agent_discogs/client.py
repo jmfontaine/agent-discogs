@@ -92,16 +92,16 @@ class Invocation:
         self.paced: bool = paced
         # Set by cache_client(): the client is for the cache itself.
         self.manages_cache: bool = False
-        # What the modules named here have looked up, None until they did.
+        # What the modules named here have looked up, None or empty until they
+        # did.
         # `account.username()`: the username, or why the lookup failed.
         self.username: str | Exception | None = None
         # `collection.folder_names()` and `collection.custom_fields()`, by id.
         self.folder_names: dict[int, str] | None = None
         self.custom_fields: dict[int, Any] | None = None
-        # `collection.Ownership`: one read of the whole collection. A read for
-        # `ownership_of()` keeps no records, which `master_copies()` needs, so
-        # an operation uses one of the two.
-        self.ownership: Any = None
+        # Each `collection.Ownership` read made of the whole collection, a
+        # part included; `collection` picks the one that answers.
+        self.ownership: list[Any] = []
         # What the client sent and what limited it, readable after closing.
         self.trace: Trace = Trace()
         self._credentials: Credentials | None = None
