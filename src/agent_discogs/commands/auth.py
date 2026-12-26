@@ -140,7 +140,8 @@ def login(invocation: Invocation) -> None:
     """Ask for a Discogs token and store it in the macOS Keychain.
 
     For a person at a terminal. It checks the token with Discogs first, so
-    it refuses to run under --cached."""
+    it refuses to run under --cached. Errors and debug logs hide the entered
+    token even if the server repeats it."""
     try:
         stored_token.check(invocation)
         username = stored_token.store(invocation, _read_token())

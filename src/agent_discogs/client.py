@@ -13,6 +13,7 @@ import os
 from dataclasses import dataclass, field
 from importlib.metadata import version
 from typing import TYPE_CHECKING, Any, Literal, Self
+from urllib.parse import quote
 
 from discogs_sdk import AuthMode, CacheError, Discogs, resolve_auth_mode
 
@@ -158,6 +159,28 @@ class Invocation:
                 else Credentials(mode, **environment)
             )
         return self._credentials
+
+    def redact(self, text: str) -> str:
+        """Hide the credentials in use, without resolving them to report an
+        error. A failed Keychain read must not cause another one, and login
+        must hide the entered token, not the one in the environment."""
+        found = self._credentials
+        if not text or found is None or found.mode == "none":
+            return text
+        token = found.stored_token or found.token
+        if token:
+            return text.replace(token, "(hidden)")
+        values = {getattr(found, name) for name in _ARGUMENTS[found.mode]}
+        if found.mode == "oauth" and "%" in text:
+            # OAuth quotes every parameter. The two secrets in the PLAINTEXT
+            # signature are quoted once before joining, then again together.
+            encoded = {quote(value, safe="") for value in values}
+            values.update(encoded)
+            values.update(quote(value, safe="") for value in encoded)
+        # An app key or OAuth token can be a prefix of another credential.
+        for value in sorted(values, key=len, reverse=True):
+            text = text.replace(value, "(hidden)")
+        return text
 
     def client(self) -> Discogs:
         """The Discogs SDK client, built on the first call, inside the cache

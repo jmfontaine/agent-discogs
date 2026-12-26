@@ -6,6 +6,8 @@
 
 The SDK's own log lines (`[sdk] HTTP request ...`, `[sdk] Cache hit ...`) stream to stderr in real time, and so do the `progress` lines of `--jsonl --progress` ([JSON Lines](json-output.md#json-lines---jsonl)), each after its ref's requests. The `resume:` line of `--jsonl --resume` comes before the first request ([Resuming a run](json-output.md#resuming-a-run---resume)).
 
+The log hides [credentials quoted in errors](errors.md#layout). It still shows request paths and search terms. Check those before sharing a trace.
+
 `--debug` is a global flag: it goes before the command (`agent-discogs --debug get artist @a3857`); after it, it is [a usage error](errors.md#a-global-flag-after-the-command).
 
 stdout is byte-identical with and without the flag, and so is the exit code: when the cache location cannot be resolved (no home directory and no absolute `XDG_CACHE_HOME`), the cache row reads `unknown (no home directory)`, and when the size of the cache files cannot be read (a cache directory that can be listed but not searched, for example), it reads `unknown` in place of the size (`cache     ~/.cache/agent-discogs  unknown  ttl 6h`); either way the panel still prints.

@@ -130,6 +130,50 @@ class TestRealSdk:
         assert self.sends == ["/releases/1"]
         assert self.sleeps == []
 
+    @pytest.mark.parametrize("padding", ["x" * 188, " " * 488])
+    def test_redaction_precedes_both_message_limits(
+        self, padding: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The CLI cuts at 200, the SDK at 500 before whitespace collapses."""
+        entered = "not-for-printing"
+        monkeypatch.setenv("DISCOGS_TOKEN", entered)
+        self.sdk.respond = lambda _: httpx2.Response(
+            500, json={"message": f"busy{padding}{entered} denied"}
+        )
+        result = CliRunner().invoke(cli, ["--debug", "get", "release", "@r1"])
+        assert result.exit_code == 1
+        assert "API error (500): busy" in result.stderr
+        assert "not-" not in result.stderr
+        if padding.isspace():
+            assert "busy (hidden) denied" in result.stderr
+
+    @pytest.mark.parametrize("transport", [False, True])
+    def test_saved_errors_hide_repeated_tokens(
+        self, tmp_path: Path, transport: bool
+    ) -> None:
+        def _fail(request: httpx2.Request) -> httpx2.Response:
+            header = request.headers["Authorization"]
+            message = f"refused {header} and {header} at gateway"
+            if transport:
+                raise httpx2.ConnectError(message, request=request)
+            return httpx2.Response(500, text=message)
+
+        self.sdk.respond = _fail
+        path = tmp_path / "run.jsonl"
+        result = CliRunner().invoke(
+            cli,
+            ["--debug", "get", "release", "@r1", "--jsonl", "--resume", str(path)],
+        )
+        assert result.exit_code == 1
+        for text in (result.stdout, path.read_text(), result.stderr):
+            assert "test-token" not in text
+        error = json.loads(result.stdout)["error"]
+        assert error["code"] == ("connection_error" if transport else "api_error")
+        assert error["message"].endswith(
+            "refused Discogs token=(hidden) and Discogs token=(hidden) at gateway"
+        )
+        assert error["message"] in path.read_text()
+
     def test_rate_limit_is_reported_without_sleeping(self) -> None:
         self._respond_in_turn(
             httpx2.Response(429, json={}, headers={"Retry-After": "60"}),

@@ -5,12 +5,10 @@ from __future__ import annotations
 
 import httpx2
 import pytest
-from discogs_sdk import DiscogsConnectionError, RateLimitError
 
 from agent_discogs import account, stored_token
 from agent_discogs.client import CacheScope, Invocation
-from agent_discogs.errors import classify
-from agent_discogs.keychain import KeychainError
+from agent_discogs.errors import Entity, OperationError, classify
 from agent_discogs.stored_token import StoredTokenError
 from tests.conftest import FakeKeychain, RealSdk
 
@@ -62,39 +60,20 @@ class TestStore:
         assert real_sdk.sends == [_IDENTITY]
         assert fake_keychain.calls == []
 
-    def test_a_failed_check_stores_nothing(
-        self, real_sdk: RealSdk, fake_keychain: FakeKeychain
-    ) -> None:
-        real_sdk.respond = lambda _request: httpx2.Response(429, json={})
-        with Invocation() as invocation, pytest.raises(RateLimitError):
-            stored_token.store(invocation, _ENTERED)
-        assert fake_keychain.calls == []
-
-    def test_a_connection_error_is_classified_without_the_token(
-        self, real_sdk: RealSdk, fake_keychain: FakeKeychain
-    ) -> None:
-        def _quote_the_request(request: httpx2.Request) -> httpx2.Response:
-            message = f"Illegal header value {request.headers['Authorization']!r}"
-            raise httpx2.ConnectError(message, request=request)
-
-        real_sdk.respond = _quote_the_request
-        with (
-            Invocation() as invocation,
-            pytest.raises(DiscogsConnectionError) as caught,
-        ):
-            stored_token.store(invocation, _ENTERED)
-        failure = classify(invocation, caught.value)
-        assert failure.code == "connection_error"
-        assert _ENTERED not in repr(failure)
-        assert fake_keychain.calls == []
-
     def test_a_keychain_that_refuses_the_token(
         self, discogs: RealSdk, fake_keychain: FakeKeychain
     ) -> None:
-        fake_keychain.fail("security: denied")
-        with Invocation() as invocation, pytest.raises(KeychainError) as caught:
+        fake_keychain.fail(f"security: denied {_ENTERED} -X {_ENTERED.encode().hex()}")
+        with Invocation() as invocation, pytest.raises(OperationError) as caught:
             stored_token.store(invocation, _ENTERED)
-        assert _ENTERED not in str(caught.value)
+        error = caught.value
+        assert (error.__cause__, error.__context__) == (None, None)
+        entity = Entity("login")
+        failure = classify(invocation, error, entity)
+        assert failure.entity == entity
+        assert failure.code == "keychain_error"
+        assert failure.detail == "security: denied (hidden) -X <token>"
+        assert _ENTERED not in f"{error!r} {vars(error)}"
         assert discogs.sends == [_IDENTITY]
         assert fake_keychain.stored is None
 

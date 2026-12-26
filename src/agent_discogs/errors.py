@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlsplit
 
@@ -133,6 +133,15 @@ class Failure:
     cache_optional: bool | None = None
 
 
+class OperationError(Exception):
+    """A classified failure without the original exception, which can hold
+    the request, its headers and the entire response even after redaction."""
+
+    def __init__(self, failure: Failure) -> None:
+        super().__init__(failure.detail or failure.code)
+        self.failure = failure
+
+
 def _api_message(exc: Exception) -> str:
     """Pull the Discogs-supplied message out of an API error's response body.
 
@@ -215,9 +224,9 @@ def _cache_error(
         "cache_error",
         reason="no_location" if isinstance(exc, NoCacheLocationError) else None,
         entity=entity,
-        detail=_describe(cause) if cause is not None else str(exc),
+        detail=invocation.redact(_describe(cause) if cause is not None else str(exc)),
         operation=exc.operation or None,
-        path=None if exc.path is None else str(exc.path),
+        path=None if exc.path is None else invocation.redact(str(exc.path)),
         cache_optional=(
             not invocation.manages_cache and invocation.cache_scope != "cache_only"
         ),
@@ -240,6 +249,16 @@ def classify(
     The `CacheMissError` branch only builds the failure: the trace learns about
     the miss from the SDK's own `source == "miss"` event. agent-discogs has no
     envelope or schema checks of its own, and `src/` never imports `httpx2`."""
+    if isinstance(exc, OperationError):
+        failure = exc.failure
+        return failure if entity is None else replace(failure, entity=entity)
+
+    redact = invocation.redact
+
+    def summary(text: str) -> str:
+        # A cut inside a credential would leave a recognizable prefix.
+        return sanitize.summary(redact(text))
+
     if isinstance(exc, NotFoundError):
         # Discogs overloads 404 for the marketplace endpoints: a release that
         # does not exist and a release whose price data the caller may not read
@@ -251,7 +270,7 @@ def classify(
             return Failure(
                 "seller_settings_required",
                 entity=entity,
-                detail=sanitize.summary(message),
+                detail=summary(message),
                 retryable=False,
                 status=404,
             )
@@ -303,12 +322,16 @@ def classify(
         )
 
     if isinstance(exc, DiscogsAPIError):
-        # str(exc) is "<status>: <message>"; the message is kept only as a
-        # bounded, control-safe summary.
+        # The SDK may already have cut the message inside a credential.
+        # Recover the full text before redacting, even when whitespace would
+        # collapse enough to bring that cut into our shorter summary.
+        message = str(exc.args[0]) if exc.args else ""
+        if message.endswith("…"):
+            message = _api_message(exc) or str(exc.response_body)
         return Failure(
             "api_error",
             entity=entity,
-            detail=sanitize.summary(str(exc.args[0])) if exc.args else "",
+            detail=summary(message),
             retryable=_retryable_status(exc.status_code),
             status=exc.status_code,
         )
@@ -316,18 +339,20 @@ def classify(
     if isinstance(exc, DiscogsConnectionError):
         # The SDK's message is the transport error's; `transient` says whether
         # its own retry policy would try again, so this needs no httpx2.
-        cause = sanitize.hide_header(str(exc.args[0])) if exc.args else ""
+        cause = redact(str(exc.args[0])) if exc.args else ""
         return Failure(
             "connection_error",
             entity=entity,
-            detail=sanitize.summary(cause),
+            detail=sanitize.summary(sanitize.hide_header(cause)),
             retryable=exc.transient,
         )
 
     if isinstance(exc, CacheMissError):
         split = urlsplit(exc.url)
         where = split.path + (f"?{split.query}" if split.query else "")
-        return Failure("cache_miss", entity=entity, detail=f"{exc.method} {where}")
+        return Failure(
+            "cache_miss", entity=entity, detail=redact(f"{exc.method} {where}")
+        )
 
     if isinstance(exc, CacheError):
         return _cache_error(invocation, exc, entity)
@@ -336,7 +361,7 @@ def classify(
         return Failure(
             "keychain_error",
             entity=entity,
-            detail=sanitize.summary(exc.detail),
+            detail=summary(exc.detail),
             operation=exc.action,
         )
 
@@ -351,7 +376,7 @@ def classify(
             "bad_response",
             reason="date_order" if date_order else None,
             entity=entity,
-            detail=sanitize.summary(_bad_response_detail(exc)),
+            detail=summary(_bad_response_detail(exc)),
             retryable=None if date_order else True,
         )
 
@@ -363,7 +388,7 @@ def classify(
             "bad_response",
             reason="unknown_format",
             entity=entity,
-            detail=str(exc),
+            detail=redact(str(exc)),
             retryable=False,
             field=exc.field,
         )
@@ -378,14 +403,14 @@ def classify(
             feature=exc.feature,
         )
     if isinstance(exc, CollectionChangedError):
-        return Failure("collection_changed", entity=entity, detail=str(exc))
+        return Failure("collection_changed", entity=entity, detail=redact(str(exc)))
 
     if isinstance(exc, RefError):
         return Failure(
             "invalid_argument",
             reason="wrong_ref",
             entity=entity,
-            detail=str(exc),
+            detail=redact(str(exc)),
             ref_problem=exc.problem,
         )
 
@@ -394,13 +419,13 @@ def classify(
             "invalid_argument",
             reason="no_master",
             entity=entity,
-            detail=str(exc),
-            title=exc.title,
+            detail=redact(str(exc)),
+            title=redact(exc.title),
         )
 
     # UnicodeError is a ValueError too, but an encoding failure says nothing
     # about the caller's arguments.
     if isinstance(exc, ValueError) and not isinstance(exc, UnicodeError):
-        return Failure("invalid_argument", entity=entity, detail=str(exc))
+        return Failure("invalid_argument", entity=entity, detail=redact(str(exc)))
 
-    return Failure("unexpected", entity=entity, detail=_describe(exc))
+    return Failure("unexpected", entity=entity, detail=redact(_describe(exc)))
