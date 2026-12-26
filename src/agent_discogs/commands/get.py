@@ -109,7 +109,7 @@ from agent_discogs.formatting import (
     format_stats,
     format_tracklist,
 )
-from agent_discogs.inventory import GRADES, grade
+from agent_discogs.inventory import GRADES, INVENTORY_SORTS, grade
 from agent_discogs.json_output import Mode, dump, dump_line, full_dump
 from agent_discogs.pagination import (
     DEFAULT_LIMIT,
@@ -376,7 +376,7 @@ SORT_KEYS: dict[str, tuple[str, ...]] = {
     "releases": RELEASE_SORTS,
     "versions": VERSION_SORTS,
     "collection": RECORD_SORTS,
-    "inventory": ("listed", "price", "item", "artist", "label", "catno"),
+    "inventory": INVENTORY_SORTS,
 }
 
 
