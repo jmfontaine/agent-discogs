@@ -13,6 +13,7 @@ from discogs_sdk import CurrencyCode
 
 from agent_discogs.client import Invocation
 from agent_discogs.collection import mark_rows_with, stat_copies, stat_wanted
+from agent_discogs.commands.continuation import next_page_cmd
 from agent_discogs.commands.get_common import fresh, price_error
 from agent_discogs.commands.get_help import NounHelp
 from agent_discogs.config import UNOFFICIAL
@@ -29,7 +30,6 @@ from agent_discogs.pagination import (
     PageResult,
     fetch_filtered_page,
     fetch_page,
-    next_page_cmd,
     sort_params,
     without_repeats,
 )

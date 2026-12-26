@@ -9,13 +9,14 @@ from discogs_sdk import CurrencyCode
 
 from agent_discogs import account
 from agent_discogs.client import Invocation
+from agent_discogs.commands.continuation import next_page_cmd
 from agent_discogs.commands.get_common import amount, fresh, price_error
 from agent_discogs.commands.get_help import NounHelp
 from agent_discogs.error_view import describe, error_document
 from agent_discogs.errors import Entity, classify
 from agent_discogs.formatting import format_wantlist
 from agent_discogs.json_output import Mode
-from agent_discogs.pagination import fetch_filtered_page, fetch_page, next_page_cmd
+from agent_discogs.pagination import fetch_filtered_page, fetch_page
 from agent_discogs.projections import project_market, project_want
 from agent_discogs.refs import make_ref
 from agent_discogs.wantlist import ForSale

@@ -5,19 +5,16 @@ from __future__ import annotations
 import contextlib
 import functools
 import json
-import shlex
 from collections.abc import Callable, Generator
 from types import SimpleNamespace
 from typing import Any
 
-import click
 import httpx2
 import pytest
 from discogs_sdk import Discogs, DiscogsError, RateLimitError
 from discogs_sdk import PageResult as SdkPageResult
 from pydantic import BaseModel
 
-from agent_discogs import sanitize
 from agent_discogs.json_output import dumps, page_document
 from agent_discogs.pagination import (
     DropRepeats,
@@ -26,7 +23,6 @@ from agent_discogs.pagination import (
     fetch_filtered_page,
     fetch_page,
     keep_all,
-    next_page_cmd,
     parse_cursor,
     without_repeats,
 )
@@ -114,93 +110,6 @@ class TestParseCursor:
             parse_cursor(bad)
 
 
-_NEXT_PAGE = PageResult(items=[], page=1, total_items=300, total_pages=60)
-_NEXT_SCAN = PageResult(
-    items=[], page=3, total_items=500, total_pages=5, filtered=True, next_cursor="3:100"
-)
-
-
-def _continue(
-    result: PageResult, argv: tuple[str, ...] = ("search",), **kwargs: Any
-) -> str | None:
-    with click.Context(click.Command("agent-discogs")):
-        return next_page_cmd(list(argv), result, limit=5, **kwargs)
-
-
-def _note(name: str, code: str, resume: str) -> str:
-    return (
-        f"not printed, because {name} holds U+{code}, which a pasted command "
-        f"would not keep. Run the same command with {resume}."
-    )
-
-
-class TestNextPageCmd:
-    """The footer command repeats the caller's arguments exactly, or is not
-    printed: a character the text view rewrites never reaches it."""
-
-    @pytest.mark.parametrize(
-        ("char", "code"),
-        [
-            ("\t", "0009"),
-            ("\n", "000A"),
-            ("\u202e", "202E"),
-            ("\x1b", "001B"),
-            ("\x7f", "007F"),
-            ("\u2028", "2028"),
-            ("\x9b", "009B"),
-            ("\u200b", "200B"),
-        ],
-    )
-    @pytest.mark.parametrize(
-        ("result", "resume"),
-        [(_NEXT_PAGE, "--page 2"), (_NEXT_SCAN, "--after 3:100")],
-        ids=["page", "scan"],
-    )
-    def test_a_value_the_text_view_rewrites_prints_a_note(
-        self, char: str, code: str, result: PageResult, resume: str
-    ) -> None:
-        assert sanitize.line(f"a{char}b") != f"a{char}b"
-        note = _continue(result, ("get", "versions", "@m1"), country=f"a{char}b")
-        assert note == _note("--country", code, resume)
-
-    def test_the_first_affected_token_and_character_are_named(self) -> None:
-        note = _continue(_NEXT_PAGE, label="a\u202e\tb", country="c\x1bd")
-        assert note == _note("--label", "202E", "--page 2")
-        note = _continue(_NEXT_PAGE, label="plain", underscore_flag="a\r\nb")
-        assert note == _note("--underscore-flag", "000D", "--page 2")
-
-    def test_the_query_and_the_username_are_checked(self) -> None:
-        query = ("release", "a\tb")
-        note = _continue(_NEXT_SCAN, positionals=query, arguments="the search query")
-        assert note == _note("the search query", "0009", "--after 3:100")
-        argv = ("get", "inventory", "seller\n")
-        note = _continue(_NEXT_PAGE, argv, arguments="the username")
-        assert note == _note("the username", "000A", "--page 2")
-        note = _continue(
-            _NEXT_PAGE,
-            ("get", "inventory"),
-            positionals=("-seller\u202e",),
-            arguments="the username",
-        )
-        assert note == _note("the username", "202E", "--page 2")
-
-    @pytest.mark.parametrize(
-        "value", ["R & S Records", "Björk", "it's", 'Van "Gelder" $HOME', "a\u200db"]
-    )
-    def test_a_value_the_text_view_keeps_is_quoted_as_before(self, value: str) -> None:
-        assert sanitize.line(value) == value
-        assert _continue(_NEXT_PAGE, country=value) == shlex.join(
-            ["agent-discogs", "search", "--country", value, "--page", "2"]
-        )
-        assert _continue(_NEXT_SCAN, positionals=("-x", value)) == shlex.join(
-            ["agent-discogs", "search", "--after", "3:100", "--", "-x", value]
-        )
-
-    def test_no_next_page_prints_nothing(self) -> None:
-        last = PageResult(items=[], page=60, total_items=300, total_pages=60)
-        assert _continue(last, country="a\tb") is None
-
-
 class _FakeModel(BaseModel):
     id: int
     name: str
@@ -216,11 +125,18 @@ class _PagedListing:
     `page`/`per_page`, it names that page, and `fetch()` returns it, or raises
     a 429 for the pages in `throttle`. `calls` lists the pages fetched,
     `per_pages` the page sizes asked for, and `trace` counts each page as a
-    send, as the invocation's does."""
+    send, as the invocation's does, but for the pages in `cached`."""
 
-    def __init__(self, total: int, *, throttle: tuple[int, ...] = ()) -> None:
+    def __init__(
+        self,
+        total: int,
+        *,
+        throttle: tuple[int, ...] = (),
+        cached: tuple[int, ...] = (),
+    ) -> None:
         self.total = total
         self.throttle = throttle
+        self.cached = cached
         self.calls: list[int] = []
         self.per_pages: list[int] = []
         self.trace = Trace()
@@ -240,7 +156,8 @@ class _PagedListing:
                     url=url,
                 )
             self.calls.append(page)
-            self.trace.record(request_event())
+            source = "cache" if page in self.cached else "network"
+            self.trace.record(request_event(source=source))
             self.per_pages.append(per_page)
             start = (page - 1) * per_page
             end = min(start + per_page, self.total)
@@ -417,6 +334,33 @@ class TestFetchFilteredPage:
         with pytest.raises(RateLimitError):
             _scan(listing, limit=5, keep=lambda _: True, cursor="1:100")
 
+    @pytest.mark.parametrize(("cursor", "calls"), [(None, [1, 2]), ("2:100", [2])])
+    def test_a_finished_scan_may_be_empty(
+        self, cursor: str | None, calls: list[int]
+    ) -> None:
+        listing = _PagedListing(150)
+        result = _scan(listing, limit=5, keep=lambda _: False, cursor=cursor)
+        assert listing.calls == calls
+        assert result.items == []
+        assert (result.stop, result.has_next, result.total_items) == (None, False, 150)
+
+    def test_an_empty_page_need_not_be_the_end(self) -> None:
+        listing = _PagedListing(150)
+        result = _scan(
+            listing, limit=5, keep=lambda _: False, cursor=None, max_requests=1
+        )
+        assert result.items == []
+        assert (result.has_next, result.next_cursor) == (True, "2:100")
+
+    def test_a_cached_page_spends_nothing_of_the_cap(self) -> None:
+        listing = _PagedListing(1000, cached=(1, 2, 3))
+        result = _scan(
+            listing, limit=5, keep=lambda _: False, cursor=None, max_requests=1
+        )
+        assert listing.calls == [1, 2, 3, 4]
+        assert listing.trace.sends == 1
+        assert result.next_cursor == "2:400"
+
     def test_records_a_scan_note(
         self,
     ) -> None:
@@ -471,6 +415,106 @@ class TestFetchFilteredPage:
         else:
             assert result.stop == ScanStop("max_requests", max_requests=1)
             assert result.next_cursor == "1:0"
+
+
+class _RowLookup:
+    """A `keep` that sends one request per row, as `--for-sale` does, and
+    keeps the multiples of 10. The row `throttle` names answers its first
+    lookup with a 429. `checked` lists the rows decided."""
+
+    def __init__(self, trace: Trace, throttle: int | None = None) -> None:
+        self.trace, self.throttle = trace, throttle
+        self.checked: list[int] = []
+
+    def __call__(self, row: Any) -> bool:
+        url = f"https://api.discogs.com/stats/{row.id}"
+        if row.id == self.throttle:
+            self.throttle = None
+            self.trace.record(request_event(url=url, status_code=429))
+            raise RateLimitError(
+                "slow",
+                status_code=429,
+                response_body={},
+                retry_after="3",
+                retry_after_seconds=3.0,
+                method="GET",
+                url=url,
+            )
+        self.trace.record(request_event(url=url))
+        self.checked.append(row.id)
+        return row.id % 10 == 0
+
+
+class TestRowLookups:
+    """A scan whose `keep` sends stops before the row it did not decide, so a
+    continuation checks each row once."""
+
+    @staticmethod
+    def _run(
+        listing: Any,
+        keep: _RowLookup,
+        cursor: str | None = None,
+        max_requests: int | None = None,
+    ) -> PageResult:
+        """One command's scan, with a trace of its own."""
+        listing.trace = keep.trace = Trace()
+        return fetch_filtered_page(
+            listing.trace,
+            listing,
+            limit=5,
+            keep=keep,
+            cursor=cursor,
+            max_requests=max_requests,
+            keep_sends=True,
+        )
+
+    @pytest.mark.parametrize("max_requests", [3, 26, 60, 101, 102, 150])
+    def test_capped_scans_continue_without_a_gap_or_a_repeat(
+        self, max_requests: int
+    ) -> None:
+        listing = _PagedListing(230)
+        keep = _RowLookup(listing.trace)
+        rows: list[int] = []
+        cursor: str | None = None
+        while True:
+            result = self._run(listing, keep, cursor, max_requests)
+            assert listing.trace.sends <= max_requests
+            rows += [row.id for row in result.items]
+            cursor = result.next_cursor
+            if not result.has_next:
+                break
+        assert result.stop is None
+        assert rows == list(range(0, 230, 10))
+        assert keep.checked == list(range(230))
+
+    def test_the_cap_stops_before_the_row_it_leaves(self) -> None:
+        listing = _PagedListing(230)
+        keep = _RowLookup(listing.trace)
+        result = self._run(listing, keep, max_requests=13)  # the page and 12 rows
+        assert [row.id for row in result.items] == [0, 10]
+        assert result.stop == ScanStop("max_requests", max_requests=13)
+        assert result.next_cursor == "2:12"
+
+    def test_a_page_is_not_read_without_a_send_for_a_row(self) -> None:
+        listing = _PagedListing(230)
+        keep = _RowLookup(listing.trace)
+        result = self._run(listing, keep, cursor="4:95", max_requests=7)
+        # A page and 5 rows were sent; the one send left cannot check a row.
+        assert listing.calls == [1]
+        assert keep.checked == [95, 96, 97, 98, 99]
+        assert (result.items, result.next_cursor) == ([], "5:100")
+
+    def test_a_429_leaves_the_row_for_the_continuation(self) -> None:
+        listing = _PagedListing(30)
+        keep = _RowLookup(listing.trace, throttle=20)
+        first = self._run(listing, keep)
+        assert [row.id for row in first.items] == [0, 10]
+        assert first.stop == ScanStop("rate_limited", retry_after=3)
+        assert first.next_cursor == "2:20"
+        second = self._run(listing, keep, first.next_cursor)
+        assert [row.id for row in second.items] == [20]
+        assert (second.stop, second.next_cursor) == (None, None)
+        assert keep.checked == list(range(30))
 
 
 class _Pages:

@@ -28,6 +28,7 @@ from agent_discogs.collection import (
     unread,
     valuation,
 )
+from agent_discogs.commands.continuation import next_page_cmd
 from agent_discogs.commands.get_common import fresh, option_flag
 from agent_discogs.commands.get_help import NounHelp
 from agent_discogs.formatting import (
@@ -44,7 +45,6 @@ from agent_discogs.pagination import (
     ScanStop,
     fetch_filtered_page,
     fetch_page,
-    next_page_cmd,
     unscanned,
 )
 from agent_discogs.projections import (
