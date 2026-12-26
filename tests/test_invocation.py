@@ -264,6 +264,84 @@ class TestKeychain:
         assert len(fake_keychain.calls) == 1
 
 
+_OAUTH = {
+    "DISCOGS_CONSUMER_KEY": "key-A",
+    "DISCOGS_CONSUMER_SECRET": "secret-A",
+    "DISCOGS_ACCESS_TOKEN": "access-A",
+    "DISCOGS_ACCESS_TOKEN_SECRET": "access-secret-A",
+}
+
+
+class TestPinnedCredentials:
+    """The credentials found first are the ones sent, whatever happens to the
+    environment before the client is built."""
+
+    @pytest.fixture(autouse=True)
+    def _real_client(self, real_sdk: RealSdk, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.sent: list[str] = []
+        real_sdk.respond = self._respond
+        monkeypatch.delenv("DISCOGS_TOKEN")
+
+    def _respond(self, request: httpx2.Request) -> httpx2.Response:
+        self.sent.append(request.headers.get("authorization", ""))
+        return httpx2.Response(200, json={"id": 1, "username": "ann"})
+
+    @pytest.mark.parametrize("later", [{}, {"DISCOGS_TOKEN": "token-B"}])
+    @pytest.mark.parametrize(
+        ("first", "mode", "values"),
+        [
+            ({"DISCOGS_TOKEN": "token-A"}, "token", ["token-A"]),
+            (dict(list(_OAUTH.items())[:2]), "consumer", ["key-A", "secret-A"]),
+            (_OAUTH, "oauth", ["key-A", "secret-A", "access-A", "access-secret-A"]),
+        ],
+        ids=["token", "consumer", "oauth"],
+    )
+    def test_a_later_change_is_not_sent(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        first: dict[str, str],
+        mode: str,
+        values: list[str],
+        later: dict[str, str],
+    ) -> None:
+        for name, value in first.items():
+            monkeypatch.setenv(name, value)
+        with Invocation(cache_scope="no_cache") as invocation:
+            found = invocation.credentials()
+            for name in first:
+                monkeypatch.delenv(name)
+            for name, value in later.items():
+                monkeypatch.setenv(name, value)
+            assert invocation.client().auth_mode == mode
+            assert account.username(invocation) == "ann"
+        assert found.mode == mode
+        assert all(value in self.sent[0] for value in values)
+        assert "token-B" not in self.sent[0]
+        assert not any(value in repr(found) for value in values)
+
+    @pytest.mark.parametrize("variable", [None, "token-B"])
+    def test_a_token_given_to_check_is_kept(
+        self, monkeypatch: pytest.MonkeyPatch, variable: str | None
+    ) -> None:
+        if variable:
+            monkeypatch.setenv("DISCOGS_TOKEN", variable)
+        with Invocation(cache_scope="no_cache") as invocation:
+            invocation.token_client("token-A").close()
+            assert "token-A" not in repr(invocation.credentials())
+            assert account.username(invocation) == "ann"
+        assert self.sent == ["Discogs token=token-A"]
+
+    def test_credentials_set_after_none_were_found_are_refused(
+        self, monkeypatch: pytest.MonkeyPatch, real_sdk: RealSdk
+    ) -> None:
+        with Invocation() as invocation:
+            assert invocation.credentials().mode == "none"
+            monkeypatch.setenv("DISCOGS_TOKEN", "token-B")
+            with pytest.raises(RuntimeError, match="credentials changed"):
+                invocation.client()
+        assert real_sdk.sends == []
+
+
 @pytest.mark.usefixtures("discogs")
 class TestClosing:
     @pytest.fixture(autouse=True)
