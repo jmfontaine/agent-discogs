@@ -5,8 +5,11 @@ requests."""
 
 from __future__ import annotations
 
+import dataclasses
+import gc
 import json
 import random
+import weakref
 from collections.abc import Callable
 from typing import Any
 
@@ -14,7 +17,7 @@ import pytest
 from click.testing import CliRunner
 from discogs_sdk import RateLimitError
 
-from agent_discogs import cli
+from agent_discogs import account, cli
 from agent_discogs.account import UserRequiredError
 from agent_discogs.batch import Answer, run_batch
 from agent_discogs.client import Invocation
@@ -552,16 +555,173 @@ class TestOwned:
             assert marks.stop == ScanStop("rate_limited", retry_after=30)
             assert len(api.sends) == sent
 
+    def test_counts_alone_do_not_spare_a_master_a_read_after_a_429(
+        self, serve: Callable[..., _FakeAPI]
+    ) -> None:
+        """A master needs records, so it reads once more; what that read got
+        answers every later master."""
+        api = serve(_Account(throttle=("collection:2",)))
+        with _fresh() as invocation:
+            for _ in range(2):
+                marks = ownership_of(invocation, _LISTING, max_requests=None)
+                assert marks is not None
+                assert marks.owned(3) == 1
+            assert _paths(api.sends) == [_IDENTITY, *[_RECORDS] * 2]
+            for master_id, owned in ((77, 2), (88, None), (77, 2)):
+                found = master_copies(invocation, master_id, folders=False)
+                assert found.owned == owned
+            assert _paths(api.sends) == [_IDENTITY, *[_RECORDS] * 4]
+
+    def test_a_429_that_left_nothing_read_answers_a_master_too(
+        self, serve: Callable[..., _FakeAPI]
+    ) -> None:
+        api = serve(_Account(throttle=("collection:1",)))
+        with _fresh() as invocation:
+            ownership_of(invocation, _LISTING, max_requests=None)
+            sent = len(api.sends)
+            assert master_copies(invocation, 77, folders=False).owned is None
+            assert len(api.sends) == sent
+
+    def test_reads_that_get_no_further_are_released(
+        self, serve: Callable[..., _FakeAPI]
+    ) -> None:
+        """Each check under a spent budget reads again, and an invocation
+        holds the records of the furthest read alone."""
+        serve(_Account())
+        read: list[weakref.ref[Any]] = []
+
+        def check(budget: int | None) -> int | None:
+            if budget is None:
+                found = master_copies(invocation, 77, folders=False)
+            else:
+                with invocation.client().request_budget(budget):
+                    found = master_copies(invocation, 77, folders=False)
+            read.extend(weakref.ref(record) for record in found.ownership.records)
+            return found.owned
+
+        def held() -> int:
+            gc.collect()
+            return len({id(record) for ref in read if (record := ref())})
+
+        with _fresh() as invocation:
+            account.username(invocation)
+            assert [check(1) for _ in range(5)] == [2] * 5
+            assert held() == 100
+            # The counts of the whole do not keep a part's records twice, nor
+            # stop a master's read from getting further.
+            assert ownership_of(invocation, _LISTING, max_requests=None) is not None
+            assert check(1) == 2
+            assert held() == 100
+            assert check(2) == 3
+            assert held() == 200
+            assert check(1) == 3  # gets less far than what is known
+            assert held() == 200
+            assert check(None) == 3
+            assert held() == 250
+            marks = ownership_of(invocation, _LISTING, max_requests=None)
+            assert marks is not None
+            assert (marks.owned(3), marks.owned(4)) == (2, 0)
+
+    def test_a_429_met_by_the_counts_holds_for_a_masters_part(
+        self, serve: Callable[..., _FakeAPI]
+    ) -> None:
+        """The master has records to answer with, so it does not ask again."""
+        api = serve(_Account(throttle=("collection:3",)))
+        with _fresh() as invocation:
+            with invocation.client().request_budget(2):
+                assert master_copies(invocation, 77, folders=False).owned == 2
+            ownership_of(invocation, _LISTING, max_requests=None)
+            sent = len(api.sends)
+            found = master_copies(invocation, 77, folders=False)
+            assert found.owned == 2
+            assert found.ownership.stop == ScanStop("rate_limited", retry_after=30)
+            assert len(api.sends) == sent
+
+    def test_the_newer_of_two_whole_reads_answers(
+        self, serve: Callable[..., _FakeAPI]
+    ) -> None:
+        """The collection shrank to its first 50 records between them."""
+        world = _Account()
+        api = serve(world)
+        with _fresh() as invocation:
+            ownership_of(invocation, _LISTING, max_requests=None)
+            world.size = 50
+            assert master_copies(invocation, 77, folders=False).owned == 2
+            sent = len(api.sends)
+            marks = ownership_of(invocation, _LISTING, max_requests=None)
+            assert marks is not None
+            assert (marks.owned(3), marks.records_read) == (1, 50)
+            assert len(api.sends) == sent
+
+    def test_whole_counts_answer_after_a_masters_part(
+        self, serve: Callable[..., _FakeAPI]
+    ) -> None:
+        """The counts got further than the records, which stay a part."""
+        api = serve(_Account())
+        with _fresh() as invocation:
+            with invocation.client().request_budget(2):
+                assert master_copies(invocation, 88, folders=False).owned is None
+            for _ in range(2):
+                marks = ownership_of(invocation, _LISTING, max_requests=None)
+                assert marks is not None
+                assert (marks.owned(3), marks.owned(4)) == (2, 0)
+            assert _paths(api.sends) == [_IDENTITY, *[_RECORDS] * 4]
+            assert master_copies(invocation, 88, folders=False).owned == 0
+            assert _paths(api.sends).count(_RECORDS) == 7
+
+    def test_a_later_cap_does_not_hide_the_429_of_the_counts(
+        self, serve: Callable[..., _FakeAPI]
+    ) -> None:
+        api = serve(_Account(throttle=("collection:3",)))
+        with _fresh() as invocation:
+            ownership_of(invocation, _LISTING, max_requests=None)
+            with invocation.client().request_budget(1):
+                assert master_copies(invocation, 77, folders=False).owned == 2
+            sent = len(api.sends)
+            marks = ownership_of(invocation, _LISTING, max_requests=None)
+            assert marks is not None
+            assert marks.records_read == 200
+            assert marks.stop == ScanStop("rate_limited", retry_after=30)
+            assert len(api.sends) == sent
+
+    @pytest.mark.parametrize(
+        ("cap", "known", "unknown", "stop"),
+        [
+            (None, 2, 0, None),
+            (2, 1, None, ScanStop("rate_limited", retry_after=5)),
+        ],
+    )
+    def test_a_listings_429_leaves_what_is_known(
+        self,
+        serve: Callable[..., _FakeAPI],
+        cap: int | None,
+        known: int,
+        unknown: int | None,
+        stop: ScanStop | None,
+    ) -> None:
+        """Nothing is sent after it, and the next listing asks as before."""
+        api = serve(_Account())
+        stopped = dataclasses.replace(
+            _LISTING, stop=ScanStop("rate_limited", retry_after=5)
+        )
+        with _fresh() as invocation:
+            ownership_of(invocation, _LISTING, max_requests=cap)
+            sent = len(api.sends)
+            marks = ownership_of(invocation, stopped, max_requests=None)
+            assert marks is not None
+            assert (marks.owned(3), marks.owned(4)) == (known, unknown)
+            assert marks.stop == stop
+            assert len(api.sends) == sent
+            later = ownership_of(invocation, _LISTING, max_requests=None)
+            assert later is not None
+            assert (later.owned(3), later.owned(4)) == (2, 0)
+
     def test_the_429_of_a_listing_says_nothing_of_the_next(
         self, serve: Callable[..., _FakeAPI]
     ) -> None:
         api = serve(_Account())
-        stopped = PageResult(
-            items=_LISTING.items,
-            page=1,
-            total_items=1,
-            total_pages=1,
-            stop=ScanStop("rate_limited", retry_after=30),
+        stopped = dataclasses.replace(
+            _LISTING, stop=ScanStop("rate_limited", retry_after=30)
         )
         with _fresh() as invocation:
             unknown = ownership_of(invocation, stopped, max_requests=None)
