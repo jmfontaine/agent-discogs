@@ -288,9 +288,12 @@ once, checks them with `scripts/check_distributions.py` (archive contents:
 `py.typed`, `LICENSE.txt`, the bundled skill, no project-only trees) and
 `twine check --strict` (metadata), then installs the built wheel into a clean
 environment on the oldest and newest supported Python, runs
-`scripts/check_installed_package.py` (import path, pydantic branch, console
-script offline) and the whole test suite against it, and installs the sdist on
-the newest. It also runs the suite on the oldest supported Python with the
+`scripts/check_installed_package.py` and the whole test suite against it,
+and runs the same installation check on the sdist on the newest Python.
+The script checks the import path and pydantic minimum, compares the output of
+`agent-discogs --version` and `python -m agent_discogs --version`, and reads
+bundled guides and references through the console script, all offline.
+CI also runs the suite on the oldest supported Python with the
 lowest dependency versions `pyproject.toml` allows (see Dependencies). The same
 Linux jobs run on pushes and pull requests to `main`. The publish job downloads
 those exact artifacts and never rebuilds, so what PyPI receives is what was

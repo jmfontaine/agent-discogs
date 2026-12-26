@@ -2,15 +2,13 @@
 """Smoke-check an installed agent-discogs distribution.
 
 Run with the interpreter of a clean environment where the wheel or sdist was
-installed from its published metadata (not from ``uv.lock``). It checks that
-the package really comes from that environment, that the dependency floors the
-metadata is supposed to enforce held, and that the console script works
-without touching the network: ``--version`` and the bundled skill, which the
-CLI serves from package data and which a checkout-based test run cannot prove
-made it into the wheel.
+installed from its published metadata (not from ``uv.lock``). Check that the
+package imports from that environment and that pydantic is at least 2.14.
 
-The pydantic check mirrors AGENTS.md: pydantic 2.14 or later on every Python
-(the first series with cp315 pydantic-core wheels), with no upper bound.
+Check that ``agent-discogs --version`` reports the installed version and
+``python -m agent_discogs --version`` prints the same output. Then read
+bundled guides and references through the console script to check that they
+shipped with the package. None of these checks needs the network.
 """
 
 from __future__ import annotations
