@@ -179,7 +179,8 @@ class TestSkillsCommand:
         result = CliRunner().invoke(cli, ["skills", "get", "core", "--ref", ref])
         assert text_error(result) == (
             f"✗ Unknown reference '{ref}' in skill 'core'. Available: commands, "
-            "discogs-domain, errors, json-output, many-refs, search-patterns, tasks\n"
+            "discogs-domain, errors, json-output, many-refs, recommendations, "
+            "search-patterns, tasks\n"
         )
 
     @pytest.mark.parametrize("ref", ["many-refs", "nope"])

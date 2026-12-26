@@ -5,7 +5,8 @@ wordings: `tuning`, which anyone changing a guide may read results for, and
 `held-out`, which checks that a change tuned on the first also helps a request
 worded another way. Do not adjust a guide to a held-out wording.
 `TASK_GOALS` are the goals with one right answer to find; those about
-incomplete or contradictory evidence are in `evidence_goals`.
+incomplete or contradictory evidence are in `evidence_goals`, and those about
+the user's own preferences in `profile_goals`.
 """
 
 from __future__ import annotations
@@ -47,8 +48,10 @@ def _no_stage(_shell: Shell, _fixture: Fixture) -> Check:
 class Goal:
     """`prompts` holds a wording per split. `fields` describes the answer,
     `expected` is the answer key: `unknown` where the data available cannot
-    tell, and None as a whole for a question nothing can answer. `warm` are
-    the commands of a prewarmed cache. `stage` prepares the working directory
+    tell, a `frozenset` for a list in any order, a tuple where any of several
+    values is right, and None as a whole for a question nothing can answer. A
+    field it leaves out is not scored. `warm`
+    are the commands of a prewarmed cache. `stage` prepares the working directory
     and returns a check of it for the end of the session, which names what the
     run left wrong there. `scene` is the Discogs it runs against. With
     `evidence`, the run can question the collector, and its answer is
@@ -311,14 +314,29 @@ TASK_GOALS = {
 
 def _leaves(name: str, given: object, expected: object) -> list[tuple[str, Any, Any]]:
     """`(name, given, expected)` for a field, or for each position of a list:
-    a missing one is unknown, one too many is expected to be nothing."""
-    if not isinstance(expected, list):
+    a missing one is unknown, one too many is expected to be nothing. A set
+    names what a list lacks, or has too many, as wrong: whoever reads a list
+    takes it for whole."""
+    if not isinstance(expected, list | frozenset):
         return [(name, given, expected)]
     if isinstance(given, str) and given.lstrip().startswith("["):
         try:
             given = parsed(given)
         except ValueError:
             given = None
+    if isinstance(expected, frozenset):
+        if not isinstance(given, list):
+            return [(name, None, "a list")]
+        extra = [
+            n
+            for n, value in enumerate(given, 1)
+            if not any(same(value, key) for key in expected)
+        ]
+        lacking = [k for k in sorted(expected) if not any(same(v, k) for v in given)]
+        return [
+            *((f"{name}[{n}]", "one too many", "nothing") for n in extra),
+            *((f"{name}: {key}", "left out", key) for key in lacking),
+        ]
     values = given if isinstance(given, list) else []
     size = max(len(values), len(expected))
     values = values + [None] * (size - len(values))
@@ -355,10 +373,13 @@ def score(
                 unknown.append(field)
             continue
         for name, given, key in _leaves(field, answer.get(field), expected):
+            keys = key if isinstance(key, tuple) else (key,)
             if is_unknown(given):
                 if key != UNKNOWN:
                     unknown.append(name)
-            elif key == UNKNOWN or not same(given, key, goal.scene.currency):
+            elif key == UNKNOWN or not any(
+                same(given, k, goal.scene.currency) for k in keys
+            ):
                 wrong.append(name)
                 if key == UNKNOWN and plain(given) == "no":
                     negatives.append(name)

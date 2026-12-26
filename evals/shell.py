@@ -120,14 +120,16 @@ class Shell:
         self.bin = self.root / "bin"
         self.cache = self.home / ".cache" / "agent-discogs"
         self.skill = self.home / ".agents" / "skills" / "agent-discogs" / "SKILL.md"
+        # Where the CLI looks for the collector profile; a goal may put one there.
+        self.profile = self.home / ".config" / "agent-discogs" / "collector.md"
         for path in (self.work, self.tmp, self.bin, self.cache, self.skill.parent):
             path.mkdir(parents=True)
         shutil.copy(guides.stub, self.skill)
         shutil.copytree(guides.skills, self.root / "skills")
         self._runtime = runtime
         self._install(port)
-        self._profile = self.root / "sandbox.sb"
-        self._profile.write_text(self._rules(port), encoding="utf-8")
+        self._sandbox = self.root / "sandbox.sb"
+        self._sandbox.write_text(self._rules(port), encoding="utf-8")
         self.env = {
             "DISCOGS_TOKEN": TOKEN,
             "HOME": str(self.home),
@@ -179,7 +181,7 @@ class Shell:
         """Run `command` in `work`, then stop what it left in the background."""
         argv = ["/bin/bash", "--noprofile", "--norc", "-c", command]
         if self._runtime.sandboxed:
-            argv = [str(SANDBOX), "-f", str(self._profile), *argv]
+            argv = [str(SANDBOX), "-f", str(self._sandbox), *argv]
         # Running what the model wrote is the purpose: the sandbox bounds it.
         try:
             process = subprocess.Popen(  # noqa: S603

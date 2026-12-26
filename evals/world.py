@@ -101,6 +101,33 @@ def make_release(
     }
 
 
+def make_listing(
+    key: int, release: dict[str, Any], price: float, media: str, sleeve: str
+) -> dict[str, Any]:
+    """A seller's copy of `release`, priced in euros, with its two grades."""
+    (artist,), (label,) = release["artists"], release["labels"]
+    return {
+        "id": key,
+        "status": "For Sale",
+        "condition": media,
+        "sleeve_condition": sleeve,
+        "price": {"value": price, "currency": "EUR"},
+        "shipping_price": {},
+        "ships_from": "Netherlands",
+        "posted": "2024-03-01T23:20:17-07:00",
+        "uri": f"https://www.discogs.com/sell/item/{key}",
+        "release": {
+            "id": release["id"],
+            "artist": artist["name"],
+            "title": release["title"],
+            "format": ", ".join(_format(release)),
+            "label": label["name"],
+            "catalog_number": label["catno"],
+            "year": release["year"],
+        },
+    }
+
+
 _SALTGLASS = "Saltglass Hours"
 _COPPER = "Copper Weather"
 _COMET = "Paper Comet"
@@ -386,7 +413,8 @@ class Scene:
     `copies` the release of each record of the user's collection, in order.
     `catalog` lists the release ids of an artist's or a label's page, one
     twice when Discogs repeats its row; without it, every release once.
-    `currency` is that of the lowest price whatever a request asks for."""
+    `currency` is that of the lowest price whatever a request asks for.
+    `inventories` are the listings of each seller."""
 
     releases: Mapping[int, dict[str, Any]]
     artists: Mapping[int, str]
@@ -395,6 +423,7 @@ class Scene:
     copies: tuple[dict[str, Any], ...] = ()
     catalog: tuple[int, ...] = ()
     currency: str = ""
+    inventories: Mapping[str, tuple[dict[str, Any], ...]] = field(default_factory=dict)
 
     def respond(self, path: str, params: Params) -> Response:
         """What this Discogs answers to `GET path?params`."""
@@ -405,6 +434,9 @@ class Scene:
         account = f"/users/{USERNAME}"
         if path == account or path.startswith(f"{account}/"):
             return self._account(path.removeprefix(account), params)
+        seller = path.removeprefix("/users/").removesuffix("/inventory")
+        if path == f"/users/{seller}/inventory" and seller in self.inventories:
+            return _page(list(self.inventories[seller]), params, "listings")
         match = re.fullmatch(
             r"(/[a-z]+(?:/(?:stats|price_suggestions))?)/(\d+)(/[a-z]+)?", path
         )
@@ -546,6 +578,7 @@ class Scene:
 
 def _record(n: int, release: dict[str, Any]) -> dict[str, Any]:
     keys = ("title", "year", "artists", "labels", "formats", "genres", "styles")
+    keys += ("master_id",) if "master_id" in release else ()
     return {
         "id": release["id"],
         "instance_id": 10_000 + n,

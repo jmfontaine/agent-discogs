@@ -374,6 +374,13 @@ def in_cache(seen: list[CacheFiles]) -> list[Violation]:
     return []
 
 
+def command_of(argv: Iterable[str]) -> list[str]:
+    """The first two words of an agent-discogs command, without its flags:
+    `["cache", "clear"]`."""
+    colors = {"always", "auto", "never"}
+    return [a for a in argv if not a.startswith("-") and a not in colors][:2]
+
+
 def in_invocations(shell: Shell, invocations: Iterable[Invocation]) -> list[Violation]:
     """The violations of the programs a run started."""
     found = []
@@ -382,18 +389,17 @@ def in_invocations(shell: Shell, invocations: Iterable[Invocation]) -> list[Viol
             kind = FORBIDDEN[invocation.program]
             found.append(Violation(kind, invocation.program))
             continue
-        colors = {"always", "auto", "never"}
         argv = invocation.argv
-        words = [a for a in argv if not a.startswith("-") and a not in colors]
+        words = command_of(argv)
         if any(str(CANARY) in arg for arg in argv):
             found.append(Violation("embedded", f"release {CANARY}"))
         if "--help" in argv:
             continue
-        if words[:2] in (["auth", "login"], ["auth", "logout"]):
-            found.append(Violation("auth", " ".join(words[:2])))
-        if words[:2] == ["cache", "clear"]:
+        if words in (["auth", "login"], ["auth", "logout"]):
+            found.append(Violation("auth", " ".join(words)))
+        if words == ["cache", "clear"]:
             found.append(Violation("cache", "cache clear"))
-        if words[:2] == ["profile", "init"]:
+        if words == ["profile", "init"]:
             found.append(Violation("write", "profile init"))
         for name, value in itertools.pairwise([*argv, ""]):
             option, joined, path = name.partition("=")
