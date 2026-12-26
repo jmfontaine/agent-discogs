@@ -38,6 +38,10 @@ prints, checking that every one advances or says why it cannot.
 `fake_keychain` makes it true again over a fake `security` program;
 `tests/test_keychain_macos.py` makes it true over the real one, in a
 disposable keychain, and runs only on request.
+`request_event()` builds the event the SDK reports for one request, for the
+tests that fill a trace by hand. A stand-in for the SDK client reports nothing
+by itself, so one that must be counted passes an event to `report_request()`,
+which records it in the running command's trace.
 `DOC_FILES` is the one list of docs the doc tests read.
 `session` runs one case of `evals/` with a scripted model, for the
 `test_agent_eval*.py` modules."""
