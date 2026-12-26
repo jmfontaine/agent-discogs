@@ -19,6 +19,7 @@ names each copy's notes and custom fields (`custom_fields()`,
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import functools
 import random
 import re
@@ -37,6 +38,7 @@ from agent_discogs.pagination import (
     Listing,
     PageResult,
     ScanStop,
+    check_filters,
     fetch_filtered_page,
     fetch_page,
     keep_all,
@@ -54,14 +56,25 @@ if TYPE_CHECKING:
 # The folder every collection has, holding every record of the others.
 ALL_FOLDER = 0
 
+# The orders Discogs lists a folder's records in.
+RECORD_SORTS = (
+    "label",
+    "artist",
+    "title",
+    "catno",
+    "format",
+    "rating",
+    "added",
+    "year",
+)
+
 # The collection value's amounts, in the order every view gives them.
 _AMOUNTS = ("minimum", "median", "maximum")
 
 
 @dataclass(frozen=True)
 class Valuation:
-    """The user's collection value: Discogs' record (the SDK's lazy
-    `CollectionValue`, fetched at its first read) and the ISO code of the
+    """The user's collection value: Discogs' record and the ISO code of the
     user's currency, which the record's formatted amounts are in."""
 
     currency: str
@@ -78,12 +91,28 @@ class Valuation:
         }
 
 
-def valuation(invocation: Invocation) -> Valuation:
+def valuation(
+    invocation: Invocation,
+    *,
+    folder: str | None = None,
+    filters: dict[str, str] | None = None,
+) -> Valuation:
     """The user's collection value and currency: the username, the profile
     (`GET /users/{username}`, for its currency code), then the value (`GET
-    .../collection/value`, sent when the record is first read)."""
+    .../collection/value`). Discogs values the whole collection only, so a
+    `folder` or `filters` is refused before any request: the value would not
+    be theirs."""
+    if folder is not None or filters:
+        raise ValueError(
+            "Discogs values the whole collection, not one folder or a filtered part"
+        )
+    account.connect(invocation, "collection")
     user = account.user(invocation)
-    return Valuation(account.currency(user), user.collection.value.get())
+    currency = account.currency(user)
+    record = user.collection.value.get()
+    # A lazy proxy: reading a field sends the request.
+    _ = record.minimum
+    return Valuation(currency, record)
 
 
 def records(
@@ -217,6 +246,10 @@ def parse_artist_ref(text: str) -> int:
     return int(found[1])
 
 
+# The filters of `record_filter()` that match a pattern (`_record_values()`).
+_PATTERNS = ("format", "genre", "style", "label", "year", "artist", "title")
+
+
 def record_filter(filters: dict[str, str]) -> Callable[[Any], bool] | None:
     """The `keep` predicate of a filtered `get collection`, or None without a
     filter. A record is kept when every filter keeps it. `filters` maps
@@ -224,12 +257,19 @@ def record_filter(filters: dict[str, str]) -> Callable[[Any], bool] | None:
     pattern one of the record's values must match (`matcher()`),
     `release-type` to `official` or `unofficial` (`is_unofficial()`), and
     `artist-ref` to the artist whose id one of the release's artists must
-    have (`parse_artist_ref()`); a track's artists are not on a record."""
+    have (`parse_artist_ref()`); a track's artists are not on a record.
+    Another filter, a blank value, another release type or an artist ref that
+    is none is a `ValueError`."""
     if not filters:
         return None
+    check_filters(filters)
     patterns = dict(filters)
     release_type = patterns.pop("release-type", None)
+    if release_type not in (None, "official", "unofficial"):
+        raise ValueError(f"unknown release type {release_type!r}")
     artist_ref = patterns.pop("artist-ref", None)
+    if unknown := patterns.keys() - set(_PATTERNS):
+        raise ValueError(f"unknown filter {', '.join(sorted(unknown))}")
     artist = None if artist_ref is None else parse_artist_ref(artist_ref)
     wanted = {key: matcher(pattern) for key, pattern in patterns.items()}
 
@@ -333,8 +373,7 @@ class CollectionRead:
 
     The views of the whole collection (`--count-by`, `--distinct`,
     `--duplicates`, a filtered `--random`) use it alone and never write the
-    invocation's `ownership`: only `_read_ownership()` turns a read into an
-    `Ownership`."""
+    invocation's `ownership` or `owned_records`: only `_ownership()` does."""
 
     records: tuple[Any, ...]
     total_records: int | None
@@ -372,6 +411,15 @@ class Ownership(CollectionRead):
     @property
     def records_read(self) -> int:
         return self.counts.total()
+
+    @property
+    def keeps_records(self) -> bool:
+        """Whether `records` holds every record read, not their counts alone."""
+        return len(self.records) == self.records_read
+
+    def stopped_by(self, stop: ScanStop) -> Ownership:
+        """The same part of the collection, not whole because of `stop`."""
+        return dataclasses.replace(self, stop=stop)
 
     @classmethod
     def of(cls, read: CollectionRead) -> Ownership:
@@ -450,18 +498,21 @@ def stat_wanted(row: Any) -> bool | None:
 def ownership_of(
     invocation: Invocation, listing: PageResult, *, max_requests: int | None
 ) -> Ownership | None:
-    """The ownership to mark the `listing` page with, read once per
-    invocation, or None, without a request, when the page has no release
-    row: there is nothing to mark. It keeps no record: `master_copies()`
-    (`get owned @m...`), the one reader of the records, is another
-    operation."""
+    """The ownership to mark the `listing` page with, from a read the
+    invocation made or a new one (`_ownership()` says when), or None, without
+    a request, when the page has no release row: there is nothing to mark.
+    After a listing a 429 stopped, nothing is asked: what the invocation
+    knows answers, and any other row stays undecided for that reason, which
+    is not remembered. A new read keeps no record, since only
+    `master_copies()` (`get owned @m...`) needs them."""
     if not any(rows.is_release_row(item) for item in listing.items):
         return None
-    if invocation.ownership is None:
-        invocation.ownership = _read_ownership(
-            invocation, listing.stop, max_requests=max_requests, keep_records=False
-        )
-    return invocation.ownership
+    if listing.stop is not None and listing.stop.reason == "rate_limited":
+        known: Ownership | None = invocation.ownership
+        if known is None:
+            return Ownership.of(unread(listing.stop))
+        return known if known.complete else known.stopped_by(listing.stop)
+    return _ownership(invocation, max_requests=max_requests, keep_records=False)
 
 
 def unread(stop: ScanStop) -> CollectionRead:
@@ -469,22 +520,79 @@ def unread(stop: ScanStop) -> CollectionRead:
     return CollectionRead((), None, stop)
 
 
-def _collection_read(invocation: Invocation) -> Ownership:
-    """The collection `get owned @m...` answers from: the same read as
-    `--owned`, once per invocation. Under `--max-requests`, `get`'s own
-    request budget caps it, so no cap is passed on: a refused page is a stop,
-    as is a 429 (the part read answers); any other error, `CacheMissError`
-    included, propagates, and the next master ref tries the read again."""
-    if invocation.ownership is None:
-        invocation.ownership = _read_ownership(
-            invocation, None, max_requests=None, keep_records=True
-        )
-    return invocation.ownership
+def _ownership(
+    invocation: Invocation, *, max_requests: int | None, keep_records: bool
+) -> Ownership:
+    """The collection read that answers a check: of those the invocation made,
+    the one that got furthest (`Invocation.ownership`), or, when
+    `keep_records` needs them, the one that did with its records
+    (`Invocation.owned_records`). No other read is kept (`_furthest()`).
+
+    The collection is read again only when there is none, or a cap stopped it
+    and this one may get further (`_allows_more()`). So the part that answers
+    is not read again after a 429, whichever check met it. But counts do not
+    answer a master: when a 429 stopped a read that kept them alone, and no
+    earlier one kept records, the next master reads once more. When a later
+    read gets no further, the earlier one still answers, with the later reason
+    it is not whole. An error leaves nothing to reuse, so the next check tries
+    again."""
+    known: Ownership | None = (
+        invocation.owned_records if keep_records else invocation.ownership
+    )
+    if known is not None and not _allows_more(invocation, known, max_requests):
+        return known
+    found = _read_ownership(
+        invocation, max_requests=max_requests, keep_records=keep_records
+    )
+    counts = _furthest(invocation.ownership, found, asked=not keep_records)
+    records = invocation.owned_records
+    if found.keeps_records:
+        records = _furthest(records, found, asked=keep_records)
+    elif records is not None:
+        records = _still_partial(records, found, asked=False)
+    invocation.ownership, invocation.owned_records = counts, records
+    return records if keep_records else counts
+
+
+def _furthest(known: Ownership | None, found: Ownership, *, asked: bool) -> Ownership:
+    """Which of two reads that answer the same checks to keep: the new one,
+    `found`, only when it got further or is whole. No read gets further than a
+    whole one, and of two, the newer is the collection as it is now."""
+    if (
+        known is None
+        or found.complete
+        or (not known.complete and found.records_read > known.records_read)
+    ):
+        return found
+    return _still_partial(known, found, asked=asked)
+
+
+def _still_partial(known: Ownership, found: Ownership, *, asked: bool) -> Ownership:
+    """`known`, kept over the later read `found`. Unless it is whole, it takes
+    the reason `found` stopped when a check `asked` for `found` in its place,
+    and a 429 always: it holds for every read."""
+    stop = found.stop
+    if known.complete or stop is None or not (asked or stop.reason == "rate_limited"):
+        return known
+    return known.stopped_by(stop)
+
+
+def _allows_more(
+    invocation: Invocation, read: Ownership, max_requests: int | None
+) -> bool:
+    """Whether a cap stopped `read` and reading again, from the first page,
+    may get further under `max_requests`: every page counts as a request,
+    though the cache may hold it."""
+    if read.stop is None or read.stop.reason != "max_requests":
+        return False
+    if max_requests is None:
+        return True
+    left = max_requests - invocation.trace.sends
+    return left * MAX_LIMIT > read.records_read
 
 
 def _read_ownership(
     invocation: Invocation,
-    listing_stop: ScanStop | None,
     *,
     max_requests: int | None,
     keep_records: bool,
@@ -496,11 +604,9 @@ def _read_ownership(
     `max_requests` caps the sends of the whole command, as for every scan:
     with nothing left of it, not even the username is asked for. A 429 keeps
     the records read so far, none if it answers the username or the first
-    page; after a listing scan stopped by one, nothing is asked at all.
+    page.
     """
-    if listing_stop is not None and listing_stop.reason == "rate_limited":
-        read = unread(listing_stop)
-    elif max_requests is not None and invocation.trace.sends >= max_requests:
+    if invocation.trace.spent(max_requests):
         read = unread(ScanStop("max_requests", max_requests=max_requests))
     else:
         try:
@@ -613,12 +719,19 @@ class Copies:
     folders: list[str]
 
 
-def folder_names(invocation: Invocation, user: Any) -> dict[int, str]:
+def folder_names(
+    invocation: Invocation, user: Any, *, required: bool = False
+) -> dict[int, str]:
     """The user's folder names by id: one request (`GET .../collection/
-    folders`), at most once per invocation."""
-    if invocation.folder_names is None:
-        invocation.folder_names = {f.id: f.name for f in user.collection.folders.list()}
-    return invocation.folder_names
+    folders`), once per invocation when Discogs answers it. Every user has
+    folders, so an empty list is one a 429 refused `master_copies()`:
+    ownership checks go on without names and never ask again, a caller that
+    cannot (`required`) does, and what it gets serves them all."""
+    known: dict[int, str] | None = invocation.folder_names
+    if known is None or (required and not known):
+        known = {f.id: f.name for f in user.collection.folders.list()}
+        invocation.folder_names = known
+    return known
 
 
 def folder_name(names: dict[int, str], folder_id: int | None) -> str | None:
@@ -709,6 +822,7 @@ def copies(invocation: Invocation, release_id: int, *, folders: bool) -> Copies:
     least one copy, the folder list (once per invocation) to name them. When
     `--max-requests` refuses the folder list, the copies are kept with their
     folders named by id (`folder 5`), and `get` reports the stop."""
+    account.connect(invocation, "owned")
     user = account.user(invocation)
     page = fetch_page(
         user.collection.releases.get(release_id).list, page=1, per_page=MAX_LIMIT
@@ -756,11 +870,16 @@ def master_copies(
     0, matches none), plus, with `folders` and at least one copy, the folder
     list (once per invocation) to name their folders. A 429 on the folder
     list keeps the answer, its folders named by id (`folder 5`): like a 429
-    in the read, it never fails a master ref, and the list is not asked for
-    again in this invocation (every later ref names folders by id too). A
+    in the read, it never fails a master ref, and later ownership checks do
+    not ask for the list again (`folder_names()`). A
     folder list `--max-requests` refuses keeps the answer the same way, and
-    `get` reports the stop."""
-    ownership = _collection_read(invocation)
+    `get` reports the stop.
+
+    Under `--max-requests`, `get`'s own request budget caps the read, so no
+    cap is passed on: a refused page is a stop, as is a 429; any other error,
+    `CacheMissError` included, is raised."""
+    account.connect(invocation, "owned")
+    ownership = _ownership(invocation, max_requests=None, keep_records=True)
     found = [r for r in ownership.records if master_id and _master_id(r) == master_id]
     by_release: dict[int, list[Any]] = {}
     for record in found:

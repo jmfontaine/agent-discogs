@@ -23,11 +23,13 @@ from discogs_sdk import CurrencyCode
 
 from agent_discogs import account, sanitize, style
 from agent_discogs.account import CURRENCIES, UserFeature
-from agent_discogs.batch import Answer, Outcome, StopReason, run_batch
+from agent_discogs.batch import Answer, Outcome, run_batch
 from agent_discogs.client import Invocation
 from agent_discogs.collection import (
     COPY_KINDS,
     COUNT_KEYS,
+    RECORD_SORTS,
+    MasterCopies,
     copies,
     master_copies,
 )
@@ -225,33 +227,34 @@ def _get_identifiers(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
     return format_identifiers(release)
 
 
-def _get_owned(
-    invocation: Invocation, entity_type: str, entity_id: int, mode: Mode
-) -> Any:
+def _get_owned(invocation: Invocation, target: Target, mode: Mode) -> Answer[Any]:
     """The user's copies of one release, with their folder names, or of any
     release of a master. `--full` gives the collection instances, which name
     their folders by id, so it never asks for the folder list."""
-    if entity_type == "master":
-        return _get_owned_master(invocation, entity_id, mode)
-    found = copies(invocation, entity_id, folders=not mode.full)
-    if mode.full:
-        return {"instances": [full_dump(i) for i in found.instances]}
-    if mode.json:
-        return drop_empty(
-            {
-                "ref": make_ref("release", entity_id),
-                "owned": found.count,
-                "folders": found.folders,
-            }
+    if target.type == "master":
+        copies_read = master_copies(invocation, target.id, folders=not mode.full)
+        stop = copies_read.ownership.stop
+        return Answer(
+            _owned_master(target.id, copies_read, mode),
+            None if stop is None else stop.reason,
         )
-    return format_owned(entity_id, found)
+    found = copies(invocation, target.id, folders=not mode.full)
+    if mode.full:
+        return Answer({"instances": [full_dump(i) for i in found.instances]})
+    if mode.json:
+        document = {
+            "ref": make_ref("release", target.id),
+            "owned": found.count,
+            "folders": found.folders,
+        }
+        return Answer(drop_empty(document))
+    return Answer(format_owned(target.id, found))
 
 
-def _get_owned_master(invocation: Invocation, master_id: int, mode: Mode) -> Any:
-    """The user's copies of any release of a master, from one read of the
-    whole collection; every document carries the read's `collection` object,
-    and `owned` stays `null` when the part read holds no copy."""
-    found = master_copies(invocation, master_id, folders=not mode.full)
+def _owned_master(master_id: int, found: MasterCopies, mode: Mode) -> Any:
+    """The text or document of a master's copies; every document carries the
+    `collection` object of the read, and `owned` stays `null` when the part
+    read holds no copy."""
     collection = found.ownership.document()
     if mode.full:
         return {
@@ -372,16 +375,7 @@ def _get_tracklist(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
 SORT_KEYS: dict[str, tuple[str, ...]] = {
     "releases": RELEASE_SORTS,
     "versions": VERSION_SORTS,
-    "collection": (
-        "label",
-        "artist",
-        "title",
-        "catno",
-        "format",
-        "rating",
-        "added",
-        "year",
-    ),
+    "collection": RECORD_SORTS,
     "inventory": ("listed", "price", "item", "artist", "label", "catno"),
 }
 
@@ -1003,7 +997,7 @@ def _answer(
     elif noun == "identifiers":
         output = _get_identifiers(invocation, target.id, mode)
     elif noun == "owned":
-        output = _get_owned(invocation, target.type, target.id, mode)
+        return _get_owned(invocation, target, mode)
     elif noun == "price":
         output = _get_price(invocation, target.id, mode)
     elif noun == "release":
@@ -1022,8 +1016,7 @@ def _answer(
         )
     else:
         output = _get_tracklist(invocation, target.id, mode)
-    stop = _stop_reason(noun, output) if mode.json else None
-    return Answer(output, stop)
+    return Answer(output)
 
 
 def _run_refs(
@@ -1053,22 +1046,6 @@ def _budget_stop(position: int, ref: str) -> dict[str, Any]:
     keys of the document when its listing was read in part."""
     stop = ScanStop("max_requests").document()
     return {"position": position, "ref": ref, **stop}
-
-
-# The objects in which a ref noun's JSON document reports a read that
-# stopped short (`ScanStop.document()`), in the order they are read.
-_STOP_KEYS = {"owned": ("collection",)}
-
-
-def _stop_reason(noun: str, document: Any) -> StopReason | None:
-    """Why the read behind a noun's JSON document stopped short, from the
-    objects the CLI itself adds (`_STOP_KEYS`), never from Discogs data.
-    Each of those nouns' documents is an object."""
-    for key in _STOP_KEYS.get(noun, ()):
-        value = document.get(key)
-        if isinstance(value, dict) and "stop_reason" in value:
-            return value["stop_reason"]
-    return None
 
 
 def _record(outcome: Outcome[Any]) -> dict[str, Any]:

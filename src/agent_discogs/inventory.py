@@ -177,7 +177,7 @@ def wants_of(
     for stop in earlier:
         if stop is not None and stop.reason == "rate_limited":
             return _unread(stop)
-    if max_requests is not None and invocation.trace.sends >= max_requests:
+    if invocation.trace.spent(max_requests):
         return _unread(ScanStop("max_requests", max_requests=max_requests))
     return read_wantlist(invocation, max_requests=max_requests)
 
