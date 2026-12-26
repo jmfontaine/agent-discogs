@@ -16,7 +16,8 @@ from agent_discogs.collection import mark_rows_with, stat_copies, stat_wanted
 from agent_discogs.commands.get_common import fresh, price_error
 from agent_discogs.commands.get_help import NounHelp
 from agent_discogs.config import UNOFFICIAL
-from agent_discogs.errors import classify, error_document
+from agent_discogs.error_view import describe, error_document
+from agent_discogs.errors import Entity, classify
 from agent_discogs.formatting import (
     format_artist_releases,
     format_label_releases,
@@ -459,7 +460,10 @@ def get_versions(
         owned=owned,
         wanted=wanted,
         market=read,
-        misses={rid: classify(invocation, exc).message for rid, exc in misses.items()},
+        misses={
+            rid: describe(classify(invocation, exc)).message
+            for rid, exc in misses.items()
+        },
     )
     return text, missed
 
@@ -475,8 +479,9 @@ def _mark_markets(
     its `--cached` miss; and the document its `market_read` object."""
     for row, version in zip(document["results"], items, strict=True):
         if version.id in read.misses:
-            context = f"Market {make_ref('release', version.id)}"
-            row["error"] = error_document(invocation, read.misses[version.id], context)
+            entity = Entity("market", make_ref("release", version.id))
+            miss = read.misses[version.id]
+            row["error"] = error_document(classify(invocation, miss, entity))
         elif version.id in read.markets:
             row["market"] = project_market(
                 read.markets[version.id], blocked=version.id in read.blocked

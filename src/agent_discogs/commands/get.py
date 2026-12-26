@@ -78,13 +78,14 @@ from agent_discogs.commands.get_wantlist import (
     wantlist_error,
 )
 from agent_discogs.config import RELEASE_TYPES
-from agent_discogs.errors import (
+from agent_discogs.error_view import (
     JSON_ERROR_HELP,
-    classify,
+    describe,
     error_document,
     fail,
     format_error,
 )
+from agent_discogs.errors import Entity, classify
 from agent_discogs.formatting import (
     format_artist,
     format_budget_stop,
@@ -432,8 +433,11 @@ def _get_release(
             year = known_year(invocation.client().masters.get(master_id).year)
         except (CacheMissError, NotFoundError) as exc:
             miss = exc
-    context = f"Master {make_ref('master', master_id)}" if master_id else None
-    error = error_document(invocation, miss, context) if miss else None
+    failure = None
+    if miss is not None and master_id:
+        entity = Entity("master", make_ref("master", master_id))
+        failure = classify(invocation, miss, entity)
+    error = None if failure is None else error_document(failure)
     if mode.full:
         extra = {"master_year": year, "master_year_error": error}
         return {**full_dump(release), **drop_empty(extra)}
@@ -453,7 +457,7 @@ def _get_release(
         verbose=verbose,
         compact=compact,
         master_year=year,
-        master_error=classify(invocation, miss, context).message if miss else None,
+        master_error=None if failure is None else describe(failure).message,
     )
 
 
@@ -1212,7 +1216,8 @@ def _record(
         return record, False
     except Exception as e:  # noqa: BLE001
         record.update(
-            kind="error", error=error_document(invocation, e, f"{noun.title()} {ref}")
+            kind="error",
+            error=error_document(classify(invocation, e, Entity(noun, ref))),
         )
         return record, True
     stop = _stop_reason(noun, document) or ("cache_miss" if missed else None)
@@ -1558,7 +1563,7 @@ def _dispatch(
                     mode=mode,
                 )
         except Exception as e:  # noqa: BLE001
-            fail(invocation, e, noun.title(), json_output=mode.json)
+            fail(invocation, e, Entity(noun), json_output=mode.json)
         if mode.json:
             dump(output)
         else:
@@ -1588,7 +1593,7 @@ def _dispatch(
                 mode=mode,
             )
         except Exception as e:  # noqa: BLE001
-            fail(invocation, e, f"Inventory {refs[0]}", json_output=mode.json)
+            fail(invocation, e, Entity(noun, refs[0]), json_output=mode.json)
         if mode.json:
             dump(output)
         else:
@@ -1612,7 +1617,6 @@ def _print_refs(
     failed = False
     with _budget(invocation, options.max_requests):
         for position, ref in enumerate(refs, 1):
-            context = f"{noun.title()} {ref}"
             output: Any = None
             try:
                 output, missed = _run_one(invocation, noun, ref, options, mode)
@@ -1621,15 +1625,14 @@ def _print_refs(
                 pass  # reported below, as the stop of a partial listing is
             except Exception as e:  # noqa: BLE001
                 if single:
-                    fail(invocation, e, context, json_output=mode.json)
+                    fail(invocation, e, Entity(noun, ref), json_output=mode.json)
                 failed = True
+                failure = classify(invocation, e, Entity(noun, ref))
                 output = (
-                    {"ref": ref, "error": error_document(invocation, e, context)}
+                    {"ref": ref, "error": error_document(failure)}
                     if mode.json
                     # The block goes to stdout with the others.
-                    else format_error(
-                        invocation, e, context, color=style.enabled(sys.stdout)
-                    )
+                    else format_error(failure, color=style.enabled(sys.stdout))
                 )
             stopped = invocation.trace.refused
             if stopped and mode.json:

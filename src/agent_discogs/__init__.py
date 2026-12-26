@@ -23,7 +23,8 @@ from agent_discogs.commands.get import (
 from agent_discogs.commands.search import search
 from agent_discogs.commands.skills import skills
 from agent_discogs.commands.status import status
-from agent_discogs.errors import format_error
+from agent_discogs.error_view import format_error
+from agent_discogs.errors import classify
 from agent_discogs.json_output import dumps
 from agent_discogs.trace import Trace
 from agent_discogs.trace_view import Report
@@ -221,7 +222,7 @@ class AliasGroup(click.Group):
         # instead of a traceback. The group callback has opened the invocation by
         # then: before that, it raises usage errors only.
         except Exception as e:  # noqa: BLE001
-            text = format_error(ctx.obj, e, color=style.enabled(sys.stderr))
+            text = format_error(classify(ctx.obj, e), color=style.enabled(sys.stderr))
             print(text, file=sys.stderr)
             sys.exit(1)
 

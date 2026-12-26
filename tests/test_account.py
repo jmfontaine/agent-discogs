@@ -8,6 +8,7 @@ from discogs_sdk import User
 
 from agent_discogs.account import UnknownFormatError, amount, currency
 from agent_discogs.client import Invocation
+from agent_discogs.error_view import describe
 from agent_discogs.errors import classify
 
 
@@ -69,7 +70,7 @@ def test_an_unknown_format_names_the_field_and_never_the_value(
     with pytest.raises(UnknownFormatError) as raised:
         amount(text, "the collection value's median")
     assert raised.value.field == "the collection value's median"
-    info = classify(Invocation(), raised.value)
+    info = describe(classify(Invocation(), raised.value))
     assert info.code == "bad_response"
     assert info.message.startswith(
         "Discogs sent a response that cannot be read: the collection value's median"
@@ -93,7 +94,7 @@ def test_a_profile_without_a_currency_code_is_a_bad_response(
     profile = User.model_validate({"id": 7, "username": "me", "curr_abbr": code})
     with pytest.raises(UnknownFormatError) as raised:
         currency(profile)
-    info = classify(Invocation(), raised.value)
+    info = describe(classify(Invocation(), raised.value))
     assert info.code == "bad_response"
     assert "currency_code" in info.message
     assert info.hint is not None

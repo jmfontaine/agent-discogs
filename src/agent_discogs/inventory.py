@@ -53,8 +53,8 @@ class UnknownSellerError(Exception):
     username it does not know. Raised from the `NotFoundError` only around
     the inventory reads, so a 404 from another request of the same command
     (the username, the wantlist, the collection) keeps its own error.
-    `errors.classify()` maps it to `not_found` with a hint about the
-    username."""
+    `errors.classify()` maps it to `not_found` with the reason
+    `unknown_seller`."""
 
 
 def grade(text: str) -> str | None:
