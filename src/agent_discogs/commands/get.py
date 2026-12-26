@@ -19,9 +19,7 @@ from typing import Any
 import click
 from click.core import ParameterSource
 from discogs_sdk import (
-    CacheMissError,
     CurrencyCode,
-    NotFoundError,
     RequestBudgetExhaustedError,
 )
 
@@ -129,7 +127,8 @@ from agent_discogs.projections import (
     project_tracklist,
 )
 from agent_discogs.refs import BARE_REF, make_ref, names_label, parse_ref
-from agent_discogs.rows import iter_tracks, known_year
+from agent_discogs.releases import read_release
+from agent_discogs.rows import iter_tracks
 from agent_discogs.runfile import Run, RunFileError, open_run
 from agent_discogs.wantlist import market_of
 
@@ -420,44 +419,27 @@ def _get_release(
     master_year: bool,
     mode: Mode,
 ) -> Any:
-    release = invocation.client().releases.get(entity_id)
-    # The release is read first: one that fails sends no master request.
-    master_id = release.master_id if master_year else None
-    year: int | str | None = None
-    miss: CacheMissError | NotFoundError | None = None
-    if master_id:
-        try:
-            # A lazy proxy: reading a field sends the one request, the one
-            # `get master` sends. A miss or a deleted master leaves the release
-            # whole; any other failure fails the ref.
-            year = known_year(invocation.client().masters.get(master_id).year)
-        except (CacheMissError, NotFoundError) as exc:
-            miss = exc
-    failure = None
-    if miss is not None and master_id:
-        entity = Entity("master", make_ref("master", master_id))
-        failure = classify(invocation, miss, entity)
+    """`releases.read_release()`, in the one format `mode` asks for."""
+    result = read_release(invocation, entity_id, master_year=master_year)
+    release, year, failure = result.release, result.master_year, result.master_failure
+    if not mode.json:
+        return format_release(
+            release,
+            verbose=verbose,
+            compact=compact,
+            master_year=year,
+            master_error=None if failure is None else describe(failure).message,
+        )
     error = None if failure is None else error_document(failure)
     if mode.full:
         extra = {"master_year": year, "master_year_error": error}
         return {**full_dump(release), **drop_empty(extra)}
-    if mode.json:
-        return mode.entity(
-            release,
-            lambda r: project_release(
-                r,
-                include=RELEASE_GROUPS if verbose else include,
-                compact=compact,
-                master_year=year,
-                master_year_error=error,
-            ),
-        )
-    return format_release(
+    return project_release(
         release,
-        verbose=verbose,
+        include=RELEASE_GROUPS if verbose else include,
         compact=compact,
         master_year=year,
-        master_error=None if failure is None else describe(failure).message,
+        master_year_error=error,
     )
 
 

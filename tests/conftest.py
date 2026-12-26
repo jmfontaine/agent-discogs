@@ -19,6 +19,9 @@ sends); each invocation closes it, which leaves its injected transport and
 cache usable. `real_sdk` lets an `Invocation` build the client itself, so
 request events, retries, models and the on-disk cache can be asserted, by a
 command or by a test that opens its own `with Invocation()`. The
+`release_catalogue` fixture answers `real_sdk` from a `ReleaseCatalogue`, two
+releases and the master of one, whose requests a test can make fail
+(`test_releases.py` and `test_cli_release.py`). The
 `_Collection`/`_Harness` pair (used by the four `test_cli_collection*.py`
 modules) and the `_Account`/`_AccountHarness` pair (`test_cli_owned.py` and
 `test_cli_get_owned.py`) are the shared data and runners built on `_FakeAPI`.
@@ -413,6 +416,41 @@ def real_sdk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[RealSd
     monkeypatch.setattr(client_module, "_build", _recorded)
     yield sdk
     http.close()
+
+
+class ReleaseCatalogue:
+    """What `release_catalogue` answers `real_sdk` with: release 1 of master 9
+    (1959) and release 2 of none. `failing` maps a path to the status it
+    answers."""
+
+    def __init__(self, sdk: RealSdk) -> None:
+        self.failing: dict[str, int] = {}
+        self.master: dict[str, Any] = {"id": 9, "title": "T", "year": 1959}
+        sdk.respond = self._respond
+
+    def _respond(self, request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path
+        if path in self.failing:
+            return httpx2.Response(self.failing[path], json={"message": "no"})
+        bodies: dict[str, dict[str, Any]] = {
+            "/releases/1": {
+                "id": 1,
+                "title": "Kind \x1b[2JOf Blue",
+                "master_id": 9,
+                "notes": "Recorded in 1959.",
+                "tracklist": [
+                    {"position": "A1", "title": "So What", "duration": "9:22"}
+                ],
+            },
+            "/releases/2": {"id": 2, "title": "Alone"},
+            "/masters/9": self.master,
+        }
+        return httpx2.Response(200, json=bodies[path])
+
+
+@pytest.fixture
+def release_catalogue(real_sdk: RealSdk) -> ReleaseCatalogue:
+    return ReleaseCatalogue(real_sdk)
 
 
 def request_event(
