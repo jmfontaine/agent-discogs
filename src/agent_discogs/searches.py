@@ -93,8 +93,9 @@ class Search:
     a search Discogs pages continues with `page`.
 
     With `added_since`, a release search returns every release added since
-    that day (midnight UTC), newest first. It orders its results itself and
-    has no pages.
+    then, newest first. A `date` means midnight UTC, an aware `datetime` that
+    exact instant, and a naive one raises `ValueError` before any request. The
+    search orders its results itself and has no pages.
 
     `limit` is the rows of a page, `DEFAULT_LIMIT` when None. By date it cuts
     the releases returned, not the requests, and None returns them all.
