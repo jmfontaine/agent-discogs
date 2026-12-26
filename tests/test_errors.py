@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, get_args
 
 import pytest
 from discogs_sdk import (
@@ -21,7 +21,12 @@ from discogs_sdk import (
     Release,
 )
 
-from agent_discogs.account import UnknownFormatError, UserRequiredError
+from agent_discogs.account import (
+    UnknownFormatError,
+    UserFeature,
+    UserRequiredError,
+    require_user,
+)
 from agent_discogs.client import Invocation, NoCacheLocationError
 from agent_discogs.collection import CollectionChangedError
 from agent_discogs.errors import Entity, Failure, classify
@@ -142,12 +147,12 @@ def _rate_limited(
             ),
         ),
         (
-            UserRequiredError("the wantlist", "consumer"),
+            UserRequiredError("wantlist", "consumer"),
             Failure(
                 "auth_required",
                 reason="no_user",
                 auth_mode="consumer",
-                feature="the wantlist",
+                feature="wantlist",
             ),
         ),
         (
@@ -165,6 +170,22 @@ def _rate_limited(
 def test_the_facts_of_a_failure(exc: Exception, failure: Failure) -> None:
     with Invocation() as invocation:
         assert classify(invocation, exc) == failure
+
+
+@pytest.mark.parametrize("mode", ["none", "consumer"])
+@pytest.mark.parametrize("feature", get_args(UserFeature))
+def test_what_needs_a_user(
+    monkeypatch: pytest.MonkeyPatch, feature: UserFeature, mode: AuthMode
+) -> None:
+    if mode == "consumer":
+        monkeypatch.setenv("DISCOGS_CONSUMER_KEY", "key")
+        monkeypatch.setenv("DISCOGS_CONSUMER_SECRET", "secret")
+    with Invocation() as invocation:
+        with pytest.raises(UserRequiredError) as raised:
+            require_user(invocation, feature)
+        assert classify(invocation, raised.value) == Failure(
+            "auth_required", reason="no_user", auth_mode=mode, feature=feature
+        )
 
 
 @pytest.mark.parametrize(

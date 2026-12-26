@@ -36,6 +36,7 @@ from agent_discogs.keychain import KeychainError
 if TYPE_CHECKING:
     from discogs_sdk import AuthMode
 
+    from agent_discogs.account import UserFeature
     from agent_discogs.client import Invocation
 
 Code = Literal[
@@ -111,8 +112,8 @@ class Failure:
     # they are the token stored in the Keychain. Never the credentials.
     auth_mode: AuthMode | None = None
     stored_token: bool = False
-    # `no_user`: what needs one, as named to `account.require_user()`.
-    feature: str | None = None
+    # `no_user`: what needs one.
+    feature: UserFeature | None = None
     # `unknown_format`: the field Discogs sent.
     field: str | None = None
     # `cache_error` and `keychain_error`: what could not be done.

@@ -24,7 +24,7 @@ from discogs_sdk import (
 )
 
 from agent_discogs import account, sanitize, style
-from agent_discogs.account import require_user
+from agent_discogs.account import UserFeature, require_user
 from agent_discogs.client import Invocation
 from agent_discogs.collection import (
     COPY_KINDS,
@@ -1403,24 +1403,28 @@ def _stream_refs(
     return failed
 
 
+# The nouns that read the user's own data.
+_USER_NOUNS: dict[str, UserFeature] = {
+    "collection": "collection",
+    "lists": "lists",
+    "owned": "owned_copies",
+    "wantlist": "wantlist",
+}
+
+
 def _connect(invocation: Invocation, noun: str, options: GetOptions) -> None:
     """Build the client, once the credentials name a user when the noun or a
     flag reads the user's own data. Either raises; the caller reports it
     (`fail()`), inside its error boundary: the user check may read the
     Keychain, which can fail (`keychain_error`), and `UserRequiredError` is
     `auth_required`."""
-    feature = {
-        "collection": "get collection",
-        "lists": "get lists",
-        "owned": "get owned",
-        "wantlist": "get wantlist",
-    }.get(noun)
+    feature = _USER_NOUNS.get(noun)
     if feature is None and options.in_wantlist:
-        feature = "--in-wantlist"
+        feature = "wantlist_filter"
     elif feature is None and options.owned:
-        feature = "--owned"
+        feature = "ownership_marks"
     elif feature is None and options.wanted:
-        feature = "--wanted"
+        feature = "wanted_marks"
     if feature:
         require_user(invocation, feature)
     invocation.client()

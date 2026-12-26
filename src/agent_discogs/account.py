@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from discogs_sdk import AuthMode
@@ -19,18 +19,35 @@ if TYPE_CHECKING:
     from agent_discogs.client import Invocation
 
 
+# What reads the user's own data. The names belong to no interface: whoever
+# reports a `UserRequiredError` puts its own words to them.
+UserFeature = Literal[
+    # Who the user is, and the lists they keep.
+    "identity",
+    "collection",
+    "lists",
+    "wantlist",
+    # The copies the user has of given releases or masters.
+    "owned_copies",
+    # Rows of something else, marked or filtered with the user's data.
+    "ownership_marks",
+    "wanted_marks",
+    "wantlist_filter",
+]
+
+
 class UserRequiredError(Exception):
     """`feature` reads the user's own data, and the credentials in use
     (`mode`, `consumer` or `none`) name no user. Raised before any request;
     classified as `auth_required`."""
 
-    def __init__(self, feature: str, mode: AuthMode) -> None:
+    def __init__(self, feature: UserFeature, mode: AuthMode) -> None:
         super().__init__(f"{feature} needs a Discogs user ({mode} credentials)")
         self.feature = feature
         self.mode = mode
 
 
-def require_user(invocation: Invocation, feature: str) -> None:
+def require_user(invocation: Invocation, feature: UserFeature) -> None:
     """Raise `UserRequiredError` unless the credentials belong to a user: a
     token or OAuth. Sends nothing, so it runs before any request."""
     mode = invocation.credentials().mode
