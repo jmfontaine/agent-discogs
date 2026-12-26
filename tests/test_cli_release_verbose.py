@@ -11,8 +11,8 @@ from typing import Any
 import pytest
 from click.testing import CliRunner
 
-from agent_discogs import cli
 from agent_discogs import client as client_module
+from agent_discogs.cli import cli
 from tests.conftest import _FakeAPI
 
 

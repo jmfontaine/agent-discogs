@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import click
 import pytest
 
-from agent_discogs import _HELP_TEXT, cli
+from agent_discogs.cli import _HELP_TEXT, cli
 from tests.conftest import DOC_FILES, REPO_ROOT
 
 if TYPE_CHECKING:

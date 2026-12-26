@@ -41,7 +41,7 @@ from agent_discogs.rows import (
     track_summary,
     urls_short,
 )
-from agent_discogs.style import Span
+from agent_discogs.spans import Span
 
 if TYPE_CHECKING:
     from datetime import datetime

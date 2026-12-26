@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import pytest
 from discogs_sdk import Discogs
 
-from agent_discogs import _HELP_TEXT
+from agent_discogs.cli import _HELP_TEXT
 from agent_discogs.refs import parse_ref
 from tests.conftest import DOC_FILES, REPO_ROOT
 

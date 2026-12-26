@@ -1,5 +1,5 @@
-"""The Discogs user behind the credentials: the check that there is one,
-their username, and their profile's currency. Every command that reads the
+"""The Discogs user behind the credentials: the check that there is one, who
+they are, and their profile's currency. Every command that reads the
 user's own data (collection, lists, wantlist) goes through here.
 
 Discogs writes the collection value as formatted strings (`"$250.00"`), so
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from discogs_sdk import CurrencyCode, RequestBudgetExhaustedError
@@ -118,6 +119,26 @@ def username(invocation: Invocation) -> str:
     if isinstance(found, Exception):
         raise found
     return found
+
+
+@dataclass(frozen=True)
+class Identity:
+    """The user behind the credentials in use, their auth mode, and whether they
+    are the token stored in the Keychain (`stored`) or come from the environment.
+    Never the credentials."""
+
+    username: str
+    auth_mode: AuthMode
+    stored: bool
+
+
+def identify(invocation: Invocation) -> Identity:
+    """Whose account this is: the `username()` lookup, once the credentials name
+    a user."""
+    require_user(invocation, "identity")
+    name = username(invocation)
+    found = invocation.credentials()
+    return Identity(name, found.mode, stored=found.stored_token is not None)
 
 
 def user(invocation: Invocation) -> Any:

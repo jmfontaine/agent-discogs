@@ -23,6 +23,7 @@ from pathlib import Path
 WHEEL_REQUIRED = (
     "agent_discogs/__init__.py",
     "agent_discogs/__main__.py",
+    "agent_discogs/cli.py",
     "agent_discogs/py.typed",
     # `agent-discogs skills get <name> [--full | --ref <reference>]` serves these
     # from the installed package.

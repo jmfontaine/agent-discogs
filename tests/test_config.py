@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from agent_discogs import cli, config
+from agent_discogs import config
+from agent_discogs.cli import cli
 from agent_discogs.config import cache_dir
 from tests.conftest import no_home
 

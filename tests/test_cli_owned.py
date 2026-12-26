@@ -10,7 +10,8 @@ from typing import Any
 import pytest
 from click.testing import CliRunner, Result
 
-from agent_discogs import cli, error_view
+from agent_discogs import error_view
+from agent_discogs.cli import cli
 from agent_discogs.errors import Failure, classify
 from tests.conftest import (
     _RECORDS,

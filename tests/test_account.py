@@ -1,15 +1,22 @@
-"""Tests for reading the collection value: the amount parser and the
-profile's currency code."""
+"""Tests for reading the collection value (the amount parser and the profile's
+currency code), and for `account.identify()` without a user."""
 
 from __future__ import annotations
 
 import pytest
 from discogs_sdk import User
 
-from agent_discogs.account import UnknownFormatError, amount, currency
+from agent_discogs.account import (
+    UnknownFormatError,
+    UserRequiredError,
+    amount,
+    currency,
+    identify,
+)
 from agent_discogs.client import Invocation
 from agent_discogs.error_view import describe
 from agent_discogs.errors import classify
+from tests.conftest import RealSdk
 
 
 @pytest.mark.parametrize(
@@ -99,3 +106,13 @@ def test_a_profile_without_a_currency_code_is_a_bad_response(
     assert "currency_code" in info.message
     assert info.hint is not None
     assert "--full" not in info.hint  # it shows the amounts, not the code
+
+
+def test_identify_needs_a_user(
+    monkeypatch: pytest.MonkeyPatch, real_sdk: RealSdk
+) -> None:
+    monkeypatch.delenv("DISCOGS_TOKEN")
+    with Invocation() as invocation, pytest.raises(UserRequiredError) as caught:
+        identify(invocation)
+    assert (caught.value.feature, caught.value.mode) == ("identity", "none")
+    assert (real_sdk.clients, real_sdk.sends) == ([], [])

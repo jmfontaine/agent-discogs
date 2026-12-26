@@ -69,19 +69,23 @@ def check_pydantic() -> None:
     print(f"pydantic ok: {pydantic.VERSION} on Python {python}")
 
 
+def run(*command: str) -> str:
+    result = subprocess.run(  # noqa: S603  # argv is fixed; nothing user-supplied
+        command, capture_output=True, text=True, check=False
+    )
+    if result.returncode != 0:
+        shown = " ".join(command)
+        fail(f"`{shown}` exited {result.returncode}:\n{result.stderr}")
+    return result.stdout
+
+
 def run_cli(*args: str) -> str:
     # The console script next to this interpreter: proves the entry point was
     # installed, not just that the package imports.
     script = Path(sys.executable).with_name("agent-discogs")
     if not script.exists():
         fail(f"console script not installed at {script}")
-    result = subprocess.run(  # noqa: S603  # argv is fixed; nothing user-supplied
-        [str(script), *args], capture_output=True, text=True, check=False
-    )
-    if result.returncode != 0:
-        command = f"agent-discogs {' '.join(args)}"
-        fail(f"`{command}` exited {result.returncode}:\n{result.stderr}")
-    return result.stdout
+    return run(str(script), *args)
 
 
 def check_cli() -> None:
@@ -89,6 +93,8 @@ def check_cli() -> None:
     out = run_cli("--version")
     if installed not in out:
         fail(f"--version printed {out.strip()!r}, expected {installed}")
+    if run(sys.executable, "-m", "agent_discogs", "--version") != out:
+        fail("python -m agent_discogs is not the console script's CLI")
 
     out = run_cli("skills", "list")
     listed = [line.split(" ", 1)[0] for line in out.splitlines()]

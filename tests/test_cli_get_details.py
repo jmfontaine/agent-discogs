@@ -16,7 +16,7 @@ from discogs_sdk import (
     SearchResult,
 )
 
-from agent_discogs import cli
+from agent_discogs.cli import cli
 from agent_discogs.pagination import PageResult
 from tests.conftest import (
     UseClient,

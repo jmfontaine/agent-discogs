@@ -21,7 +21,7 @@ from typing import Any, NamedTuple
 import pytest
 from click.testing import CliRunner, Result
 
-from agent_discogs import cli
+from agent_discogs.cli import cli
 from agent_discogs.commands.get import NOUN_HELP
 from tests.conftest import REPO_ROOT, SKILLS, _FakeAPI
 

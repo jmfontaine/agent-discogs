@@ -13,7 +13,7 @@ import pytest
 from click.testing import CliRunner, Result
 from discogs_sdk import _base_client
 
-from agent_discogs import cli
+from agent_discogs.cli import cli
 from tests.conftest import RealSdk, _continuation, json_error, text_error
 
 Answer = Callable[[str, dict[str, str]], httpx2.Response]

@@ -20,7 +20,8 @@ from discogs_sdk import (
     RequestEvent,
 )
 
-from agent_discogs import cli, trace_view
+from agent_discogs import trace_view
+from agent_discogs.cli import cli
 from tests.conftest import (
     RealSdk,
     UseClient,

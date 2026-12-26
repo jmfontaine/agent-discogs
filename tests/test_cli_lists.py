@@ -10,7 +10,7 @@ import httpx2
 import pytest
 from click.testing import CliRunner, Result
 
-from agent_discogs import cli
+from agent_discogs.cli import cli
 from tests.conftest import _FakeAPI, json_error, text_error
 
 _LISTS = "/users/me/lists"

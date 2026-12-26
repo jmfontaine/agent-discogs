@@ -6,7 +6,8 @@ from __future__ import annotations
 import pytest
 from click.testing import CliRunner
 
-from agent_discogs import cli, client
+from agent_discogs import client
+from agent_discogs.cli import cli
 from tests.conftest import SKILLS
 
 _NOUNS = [

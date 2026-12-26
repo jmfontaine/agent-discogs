@@ -11,7 +11,7 @@ import httpx2
 import pytest
 from click.testing import CliRunner, Result
 
-from agent_discogs import cli
+from agent_discogs.cli import cli
 from agent_discogs.commands import auth
 from tests.conftest import USER_AGENT, FakeKeychain, RealSdk, json_error, text_error
 

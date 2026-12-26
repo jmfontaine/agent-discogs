@@ -25,9 +25,7 @@ from typing import Any
 import httpx2
 from discogs_sdk import Discogs
 
-import agent_discogs
-from agent_discogs import client, keychain
-from agent_discogs.commands import skills
+from agent_discogs import cli, client, guides, keychain
 
 _DISCOGS = "api.discogs.com"
 
@@ -97,10 +95,10 @@ def _run_cli(url: str, argv: list[str]) -> int:
     fixture_client = functools.partial(Discogs, http_client=http)
     client.Discogs = fixture_client  # ty: ignore[invalid-assignment]
     keychain.available = lambda: False  # ty: ignore[invalid-assignment]
-    skills._SKILLS_ROOT = Path(__file__).with_name("skills")  # noqa: SLF001
+    guides.ROOT = Path(__file__).with_name("skills")
     sys.argv = ["agent-discogs", *argv]
     try:
-        agent_discogs.main()
+        cli.main()
     except SystemExit as e:
         return e.code if isinstance(e.code, int) else int(e.code is not None)
     return 0

@@ -28,7 +28,7 @@ dependencies = [
 urls.Homepage = "https://github.com/jmfontaine/agent-discogs"
 urls.Issues = "https://github.com/jmfontaine/agent-discogs/issues"
 urls.Repository = "https://github.com/jmfontaine/agent-discogs"
-scripts.agent-discogs = "agent_discogs:main"
+scripts.agent-discogs = "agent_discogs.cli:main"
 
 [dependency-groups]
 dev = [

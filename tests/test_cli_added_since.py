@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from click.testing import CliRunner, Result
 
-from agent_discogs import cli
+from agent_discogs.cli import cli
 from tests.conftest import _AddedCatalogue, _FakeAPI, json_error
 
 _ADDED = ["search", "release", "--artist", "Band", "--added-since", "2026-09-25"]

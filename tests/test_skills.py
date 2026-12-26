@@ -10,8 +10,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from agent_discogs import cli
-from agent_discogs.commands.skills import _description, _render
+from agent_discogs.cli import cli
 from tests.conftest import REPO_ROOT, SKILLS, text_error
 
 _SKILLS_DIR = (
@@ -217,8 +216,3 @@ class TestSkillsCommand:
         result = CliRunner().invoke(cli, argv)
         assert result.exit_code == 0
         assert len(result.stdout.encode()) <= _HELP_LIMIT
-
-    def test_render_and_description_for_a_bare_skill(self, tmp_path: Path) -> None:
-        (tmp_path / "SKILL.md").write_text("# Solo\n", encoding="utf-8")
-        assert _render(tmp_path, full=True) == "# Solo\n"
-        assert _description("# Solo\n") == ""

@@ -18,7 +18,8 @@ from types import ModuleType
 import pytest
 from click.testing import CliRunner, Result
 
-from agent_discogs import cli, runfile
+from agent_discogs import runfile
+from agent_discogs.cli import cli
 from tests.conftest import _FakeAPI, json_error
 
 

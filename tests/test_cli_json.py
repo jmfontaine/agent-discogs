@@ -19,7 +19,7 @@ from discogs_sdk import (
 )
 from discogs_sdk.models import ArtistRelease
 
-from agent_discogs import cli
+from agent_discogs.cli import cli
 from agent_discogs.pagination import PageResult
 from agent_discogs.projections import project_market, project_release
 from agent_discogs.wantlist import Market

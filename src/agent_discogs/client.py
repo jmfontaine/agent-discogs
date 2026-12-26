@@ -92,6 +92,8 @@ class Invocation:
         self.paced: bool = paced
         # Set by cache_client(): the client is for the cache itself.
         self.manages_cache: bool = False
+        # Set by _build(): the client it built has no cache, for want of a location.
+        self.cacheless: bool = False
         # What the modules named here have looked up, None until they did.
         # `account.username()`: the username, or why the lookup failed.
         self.username: str | Exception | None = None
@@ -182,10 +184,13 @@ class Invocation:
 
     def cache_client(self) -> Discogs:
         """`client()` for `cache clear`, which must reach the real cache even
-        under `--fresh`: with no cache location the build raises
+        under `--fresh`: with no cache location it raises
         `NoCacheLocationError` whatever the scope, never returning a client
-        without a cache, which would report a purge it never made."""
+        without a cache, not even one this invocation built for an earlier
+        read, which would report a purge it never made."""
         self.manages_cache = True
+        if self.cacheless:
+            raise NoCacheLocationError
         return self.client()
 
     def token_client(self, token: str) -> Discogs:
@@ -255,4 +260,5 @@ def _build(invocation: Invocation) -> Discogs:
         _close_quietly(discogs)
         msg = "the credentials changed after the invocation looked them up"
         raise RuntimeError(msg)
+    invocation.cacheless = location is None
     return discogs
