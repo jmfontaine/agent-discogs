@@ -117,6 +117,7 @@ agent-discogs get release @r352665 --json
 agent-discogs status
 agent-discogs auth whoami
 agent-discogs cache clear
+agent-discogs profile show
 agent-discogs skills get core
 agent-discogs skills get pressings
 agent-discogs skills get tracks
@@ -130,6 +131,17 @@ Each command, its own flags and its text output are described in [Commands](http
 - `--color`: [Color](https://github.com/jmfontaine/agent-discogs/blob/main/docs/debugging.md#color); the default, `auto`, colors a terminal only, never a pipe.
 
 For Tab completion in an interactive bash, zsh or fish shell, add `eval "$(agent-discogs completion zsh)"` (or `bash`) to the shell's startup file; see [Shell completion](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md#shell-completion) for fish.
+
+## Collector profile
+
+Tell every agent about your preferences once: formats, pressings, condition, budget, what to suggest. They go in one optional Markdown file on your machine, in your own words:
+
+```bash
+agent-discogs profile init   # create the file from a template, and print its path
+agent-discogs profile show   # what an agent reads
+```
+
+An agent reads the file only when your preferences matter, and can then include its text in what it sends to its model, so keep credentials out of it. It never changes what the other commands print. See [profile](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md#profile).
 
 ## Ref system
 
@@ -148,7 +160,7 @@ Smart resolution: `get versions @r352665` auto-resolves the release to its maste
 
 ## Documentation
 
-- [Commands](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md): `search` (filters, sorting, client-side scans, `--added-since`, `--owned`, `--wanted`), `get` and its nouns (`get stats`, `get owned`, `get collection` and its filters, `get wantlist` and its `--for-sale` scan, `get inventory` and its grade, origin, price and `--in-wantlist` filters, `get lists` and `get list`), `tracks` / `price`, `auth`, `status`, `cache`, `skills`, shell completion.
+- [Commands](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md): `search` (filters, sorting, client-side scans, `--added-since`, `--owned`, `--wanted`), `get` and its nouns (`get stats`, `get owned`, `get collection` and its filters, `get wantlist` and its `--for-sale` scan, `get inventory` and its grade, origin, price and `--in-wantlist` filters, `get lists` and `get list`), `tracks` / `price`, `auth`, `status`, `cache`, `profile`, `skills`, shell completion.
 - [JSON output](https://github.com/jmfontaine/agent-discogs/blob/main/docs/json-output.md): projections, `--full`, the pagination envelope, `owned` and `wanted` rows, collection rows, `get stats` and its `market` object, wantlist rows and their `market`, inventory listings and their `wantlist` object, lists and their items, non-ASCII and control-character escaping.
 - [Caching and request budget](https://github.com/jmfontaine/agent-discogs/blob/main/docs/caching-and-budget.md): `--cached` / `--fresh`, cache errors, rate limits, what each command costs, `--max-requests`.
 - [Errors](https://github.com/jmfontaine/agent-discogs/blob/main/docs/errors.md): the error layout, error codes, and the 401, 429 and connection-error hints.

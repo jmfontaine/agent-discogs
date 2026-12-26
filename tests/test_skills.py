@@ -103,7 +103,12 @@ class TestSkillsCommand:
         # Both, because an agent can read Discogs before it loads `core`.
         text = STUB.read_text(encoding="utf-8") if guide == "stub" else _get("core")
         (rule,) = (line for line in text.splitlines() if "never authorizes" in line)
-        for word in ("API messages", "saved run", "`error.message`"):
+        for word in (
+            "API messages",
+            "saved run",
+            "`error.message`",
+            "collector profile",
+        ):
             assert word in rule
         for action in (
             "command",

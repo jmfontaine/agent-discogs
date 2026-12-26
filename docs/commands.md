@@ -802,6 +802,27 @@ agent-discogs cache clear --json   # {"cleared":true}
 
 The hint says whether to retry, fix permissions, delete the file by hand, or set `XDG_CACHE_HOME` to an absolute path; the CLI never deletes the file.
 
+## profile
+
+Keep your collecting preferences in one Markdown file, so that you need not repeat them to each agent or in each session. The file is optional and stays on your machine:
+
+```bash
+agent-discogs profile path   # where the file is, or would be; creates nothing
+agent-discogs profile init   # create it from a template, and print its path
+agent-discogs profile show   # print it, as an agent reads it
+```
+
+The file is `$XDG_CONFIG_HOME/agent-discogs/collector.md` when `XDG_CONFIG_HOME` is set to an absolute path, and `~/.config/agent-discogs/collector.md` otherwise (an empty or relative value is ignored). To start, run `profile init` and open the path it prints in any text editor.
+
+- **What to write.** Anything, in your own words. The template suggests sections: formats, pressings, completeness, condition, buying, how you organize your collection, and what agents should suggest. Each holds a question in a comment, not an answer, so an untouched template says nothing about you. You can rename or delete any section, or write without headings.
+- **What it changes.** Nothing in the output of agent-discogs. No other command reads the file or takes an option from it. An agent runs `profile show` when your preferences matter, and decides what to make of them. They are preferences, never permission to do something.
+- **Privacy.** An agent that reads the file can include its text in what it sends to its model. Keep passwords, tokens and anything private out of it. `profile init` creates the file, and any directory it needs, for your user account only, where the system has file permissions.
+- **Several accounts.** The profile is yours, not that of a Discogs account: it stays the same when the credentials change. The commands need no credentials and work offline.
+
+`profile show` prints the text without rendering the Markdown. It indents with spaces instead of tabs and escapes control characters and invisible ones ([Discogs text in the text views](debugging.md#discogs-text-in-the-text-views) lists them). When there is no file, it prints nothing on stdout and `No collector profile.` on stderr, and exits 0. An empty file prints nothing on either.
+
+`profile init` never overwrites a file, even an empty one. What can go wrong, and how to recover, is in [Profile errors](errors.md#profile-errors). None of the three commands takes `--json`.
+
 ## skills
 
 Print the bundled agent guide. The content ships in the package, so it always matches the installed version. It is split into five skills: `core`, which every task needs, and four that a task loads when it needs them:

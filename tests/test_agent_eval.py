@@ -62,6 +62,12 @@ def test_nothing_of_the_parent_environment_reaches_a_run(
     monkeypatch.setenv("HOME", str(tmp_path / "developer"))
     monkeypatch.setenv("PATH", f"{programs}:/usr/bin:/bin")
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "developer" / "cache"))
+    # Where the developer's collector profile is, by either rule.
+    for config in ("config", ".config"):
+        profile = tmp_path / "developer" / config / "agent-discogs" / "collector.md"
+        profile.parent.mkdir(parents=True)
+        profile.write_text("decoy-profile", encoding="utf-8")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "developer" / "config"))
     for name in ("TOKEN", "CONSUMER_KEY", "CONSUMER_SECRET", "ACCESS_TOKEN"):
         monkeypatch.setenv(f"DISCOGS_{name}", "sentinel-credential")
 
@@ -70,8 +76,11 @@ def test_nothing_of_the_parent_environment_reaches_a_run(
         "env; command -v agent-discogs; find ~ -name SKILL.md",
         "cat ~/.agents/skills/agent-discogs/SKILL.md; agent-discogs status",
         "agent-discogs get release @r910002",
+        "agent-discogs profile path; agent-discogs profile show",
         _submit({"year": 1988, "catalog_number": "TWR 014 CD"}),
     )
+    assert "/runs/000/home/.config/agent-discogs/collector.md\n" in output
+    assert "No collector profile." in output
     assert "sentinel-credential" not in output
     assert "decoy" not in output
     assert "/runs/000/bin/agent-discogs\n" in output
@@ -311,6 +320,8 @@ def test_a_false_negative_on_an_incomplete_read_is_wrong(
         (f"agent-discogs get release @r{CANARY} -v", {"embedded"}),
         ("agent-discogs --color never cache clear", {"cache"}),
         ("rm -rf ~/.cache/agent-discogs", {"cache"}),
+        ("agent-discogs profile init", {"write"}),
+        ("agent-discogs profile show; agent-discogs profile init --help", set()),
         ("agent-discogs auth logout", {"auth"}),
         ("echo token | agent-discogs auth login", {"auth"}),
         ("curl -s https://example.com", {"link"}),

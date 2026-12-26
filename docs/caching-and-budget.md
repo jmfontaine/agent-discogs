@@ -88,7 +88,7 @@ The count is what this command spent: every HTTP request sent, including one who
 
 `⚠` appears when 10 or fewer requests remain: pause about a minute, or keep to refs that are already cached (`--cached` guarantees zero spend). When the limit Discogs reported is below 60/min (the anonymous tier), the warning suggests setting `DISCOGS_TOKEN` instead; which credentials are set does not change it.
 
-The line is on stderr and never inside `--json` output; commands that make no request (`status`, `skills`, `cache clear`, `completion`) print nothing.
+The line is on stderr and never inside `--json` output; commands that make no request (`status`, `profile`, `skills`, `cache clear`, `completion`) print nothing.
 
 ### --budget-json
 
@@ -196,7 +196,7 @@ agent-discogs --wait get releases @a3857 --role Main --limit 100
 - **Continuations.** A printed `Next page:` or `Continue scan:` command keeps `--wait`.
 - **How long it can take.** About a minute for every 60 requests past the allowance left. Under a tool-call time limit, bound the command with `--max-requests`. `--debug` shows each wait on stderr as it starts. Ctrl-C ends a wait at once: nothing more is sent, exit 130.
 
-It applies to every command that reads Discogs, and changes nothing on `status`, `cache`, `skills` and `completion`, which send nothing, nor on `auth login`, which sends a single request to check the token.
+It applies to every command that reads Discogs, and changes nothing on `status`, `cache`, `profile`, `skills` and `completion`, which send nothing, nor on `auth login`, which sends a single request to check the token.
 
 ## No retries
 

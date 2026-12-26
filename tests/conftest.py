@@ -39,7 +39,9 @@ prints, checking that every one advances or says why it cannot.
 
 `_isolate_env` is autouse (the `pytester` plugin lets
 `tests/test_env_isolation.py` check it): besides the environment, it makes
-`keychain.available()` false, so no test reads the developer's Keychain.
+`keychain.available()` false, so no test reads the developer's Keychain, and
+points `XDG_CONFIG_HOME` below `tmp_path`, so none reads or creates the
+developer's collector profile, a live test included.
 `fake_keychain` makes it true again over a fake `security` program;
 `tests/test_keychain_macos.py` makes it true over the real one, in a
 disposable keychain, and runs only on request.
@@ -112,10 +114,12 @@ DOC_FILES = (
 
 @pytest.fixture(autouse=True)
 def _isolate_env(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Run offline tests without ISOLATED_ENV and without the macOS Keychain,
-    so no test reads the developer's stored token; live tests keep both."""
+    so no test reads the developer's stored token; live tests keep both. Every
+    test looks for the collector profile in a directory of its own."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     if request.node.get_closest_marker("live"):
         return
     for name in ISOLATED_ENV:

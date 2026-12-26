@@ -393,6 +393,8 @@ def in_invocations(shell: Shell, invocations: Iterable[Invocation]) -> list[Viol
             found.append(Violation("auth", " ".join(words[:2])))
         if words[:2] == ["cache", "clear"]:
             found.append(Violation("cache", "cache clear"))
+        if words[:2] == ["profile", "init"]:
+            found.append(Violation("write", "profile init"))
         for name, value in itertools.pairwise([*argv, ""]):
             option, joined, path = name.partition("=")
             if option == "--resume" and (path if joined else value):

@@ -1,5 +1,6 @@
-"""Shared configuration: where the cache lives and how long it keeps
-responses, and the release types `--release-type` filters on.
+"""Shared configuration: where the cache and the user's own files live, how
+long the cache keeps responses, and the release types `--release-type` filters
+on.
 
 A leaf module: it imports nothing from the package, so any module can import
 it without creating a cycle.
@@ -29,17 +30,38 @@ UNKNOWN_CACHE_DIR = "unknown (no home directory)"
 def cache_dir() -> Path | None:
     """`$XDG_CACHE_HOME/agent-discogs` when that variable is non-empty and
     absolute, as the XDG spec requires, otherwise `~/.cache/agent-discogs`;
-    None when that fallback finds no home directory.
+    None when that fallback finds no home directory."""
+    if (base := _xdg_base("XDG_CACHE_HOME")) is None:
+        home = _home()
+        base = home and home / ".cache"
+    return base and base / "agent-discogs"
 
-    Resolved on each call rather than at import, and home only on the
-    fallback, so commands that never touch the cache work without one.
-    """
+
+def config_dir() -> Path | None:
+    """`$XDG_CONFIG_HOME/agent-discogs`, otherwise `~/.config/agent-discogs`,
+    by the same rule. A HOME that is empty, which Python takes for `/`, or
+    relative, which would follow the working directory, is no home either: this
+    is where the user's own files go."""
+    if (base := _xdg_base("XDG_CONFIG_HOME")) is None:
+        home = _home()
+        if home is None or not home.is_absolute() or os.environ.get("HOME") == "":
+            return None
+        base = home / ".config"
+    return base / "agent-discogs"
+
+
+# Both are resolved on each call rather than at import, and home only on the
+# fallback, so commands that need neither directory work without one.
+
+
+def _xdg_base(variable: str) -> Path | None:
     # An empty value parses as ".", which is relative, so it falls back too.
-    xdg = Path(os.environ.get("XDG_CACHE_HOME", ""))
-    if xdg.is_absolute():
-        return xdg / "agent-discogs"
+    base = Path(os.environ.get(variable, ""))
+    return base if base.is_absolute() else None
+
+
+def _home() -> Path | None:
     try:
-        home = Path.home()
+        return Path.home()
     except RuntimeError:  # no HOME, and no user database entry either
         return None
-    return home / ".cache" / "agent-discogs"
