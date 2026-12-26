@@ -12,13 +12,14 @@ import agent_discogs
 PACKAGE = "agent_discogs"
 ROOT = Path(agent_discogs.__file__).parent
 
-# The modules an `Invocation` is passed to, or its parts.
+# The modules any caller may use, the CLI or not.
 SHARED = (
     "account",
     "client",
     "collection",
     "errors",
     "inventory",
+    "pagination",
     "trace",
     "wantlist",
 )
@@ -82,8 +83,7 @@ def test_shared_modules_do_not_import_the_cli() -> None:
 
 
 def test_shared_modules_do_not_import_click() -> None:
-    """What an `Invocation` is passed to runs for any caller, so it never
-    looks for a click context."""
+    """They run for any caller, so they never look for a click context."""
     for name in SHARED:
         tree = ast.parse((ROOT / f"{name}.py").read_text(encoding="utf-8"))
         imported = {

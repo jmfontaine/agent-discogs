@@ -10,6 +10,7 @@ from discogs_sdk import CurrencyCode, NotFoundError
 
 from agent_discogs.client import Invocation
 from agent_discogs.collection import mark_rows, ownership_of
+from agent_discogs.commands.continuation import next_page_cmd
 from agent_discogs.commands.get_common import amount, fresh, price_error
 from agent_discogs.commands.get_help import NounHelp
 from agent_discogs.formatting import format_inventory
@@ -25,7 +26,6 @@ from agent_discogs.json_output import Mode
 from agent_discogs.pagination import (
     fetch_filtered_page,
     fetch_page,
-    next_page_cmd,
     sort_params,
     unscanned,
 )

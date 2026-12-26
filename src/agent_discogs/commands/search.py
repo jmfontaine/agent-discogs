@@ -18,6 +18,7 @@ from agent_discogs.collection import (
     mark_rows_with,
     ownership_of,
 )
+from agent_discogs.commands.continuation import next_page_cmd
 from agent_discogs.config import RELEASE_TYPES, UNOFFICIAL
 from agent_discogs.error_view import JSON_ERROR_HELP, fail
 from agent_discogs.errors import Entity
@@ -30,7 +31,6 @@ from agent_discogs.pagination import (
     fetch_filtered_page,
     fetch_page,
     max_requests_error,
-    next_page_cmd,
     paging_error,
     parse_cursor,
     sort_params,

@@ -34,6 +34,7 @@ from agent_discogs.collection import (
     copies,
     master_copies,
 )
+from agent_discogs.commands.continuation import next_page_cmd
 from agent_discogs.commands.get_collection import (
     COLLECTION_FILTER_FLAGS,
     COLLECTION_HELP,
@@ -109,7 +110,6 @@ from agent_discogs.pagination import (
     ScanStop,
     fetch_page,
     max_requests_error,
-    next_page_cmd,
     paging_error,
     parse_cursor,
 )
