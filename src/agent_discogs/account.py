@@ -137,6 +137,19 @@ def check_currency(currency: str | None) -> None:
         raise ValueError(f"unknown currency {currency!r}: use {', '.join(CURRENCIES)}")
 
 
+def check_price(max_price: float | None, currency: str | None) -> None:
+    """Raise `ValueError`, before any request, for a highest price that is no
+    amount in a `currency` the caller named: never the account's own, which
+    would change what the price means."""
+    check_currency(currency)
+    if max_price is None:
+        return
+    if currency is None:
+        raise ValueError("a highest price needs its currency")
+    if not (math.isfinite(max_price) and max_price >= 0):
+        raise ValueError(f"the highest price must be 0 or more ({max_price} given)")
+
+
 _CURRENCY_CODE = re.compile(r"[A-Z]{3}")
 # The field an unreadable currency code is reported under.
 CURRENCY_FIELD = "currency_code"
