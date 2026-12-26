@@ -78,6 +78,10 @@ class Trace:
         """Whether a spent `request_budget()` refused any request."""
         return self.refusals > 0
 
+    def spent(self, max_requests: int | None) -> bool:
+        """Whether the invocation has sent all a cap allows (None: no cap)."""
+        return max_requests is not None and self.sends >= max_requests
+
     def note_scan(self, note: ScanNote) -> None:
         """Record the cost of one client-side filtered scan."""
         self.scans.append(note)

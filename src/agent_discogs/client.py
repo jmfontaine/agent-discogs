@@ -98,10 +98,11 @@ class Invocation:
         # `collection.folder_names()` and `collection.custom_fields()`, by id.
         self.folder_names: dict[int, str] | None = None
         self.custom_fields: dict[int, Any] | None = None
-        # `collection.Ownership`: one read of the whole collection. A read for
-        # `ownership_of()` keeps no records, which `master_copies()` needs, so
-        # an operation uses one of the two.
+        # `collection.Ownership`: of the reads made of the whole collection,
+        # the one that got furthest, and the one that did of those that kept
+        # their records, which may be the same one, or one that read less.
         self.ownership: Any = None
+        self.owned_records: Any = None
         # What the client sent and what limited it, readable after closing.
         self.trace: Trace = Trace()
         self._credentials: Credentials | None = None

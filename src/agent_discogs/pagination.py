@@ -6,7 +6,7 @@ it into the command the CLI prints."""
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
@@ -60,6 +60,15 @@ def check_listing(
             "this one goes by page"
         )
     parse_cursor(after)
+
+
+def check_filters(filters: Mapping[str, str | None]) -> None:
+    """Raise `ValueError`, before any request, for a blank filter: it would be
+    dropped (the SDK sends no empty parameter) or matched as typed, and either
+    way list something else."""
+    for name, value in filters.items():
+        if value is not None and not value.strip():
+            raise ValueError(f"the {name} to filter by is blank ({value!r})")
 
 
 def check_sort(sort: str | None, keys: tuple[str, ...], *, desc: bool) -> None:
@@ -396,7 +405,7 @@ def fetch_filtered_page(
                     seen.add(key)
                 distinct += 1
             kept = False
-            if keep_sends and max_requests is not None and trace.sends >= max_requests:
+            if keep_sends and trace.spent(max_requests):
                 stop = ScanStop("max_requests", max_requests=max_requests)
             else:
                 try:

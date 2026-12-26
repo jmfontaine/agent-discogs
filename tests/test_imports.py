@@ -18,6 +18,7 @@ SHARED = (
     "batch",
     "client",
     "collection",
+    "collection_reads",
     "discography",
     "entities",
     "errors",
