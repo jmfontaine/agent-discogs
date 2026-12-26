@@ -373,7 +373,7 @@ class CollectionRead:
 
     The views of the whole collection (`--count-by`, `--distinct`,
     `--duplicates`, a filtered `--random`) use it alone and never write the
-    invocation's `ownership`: only `_ownership()` does."""
+    invocation's `ownership` or `owned_records`: only `_ownership()` does."""
 
     records: tuple[Any, ...]
     total_records: int | None
@@ -416,6 +416,10 @@ class Ownership(CollectionRead):
     def keeps_records(self) -> bool:
         """Whether `records` holds every record read, not their counts alone."""
         return len(self.records) == self.records_read
+
+    def stopped_by(self, stop: ScanStop) -> Ownership:
+        """The same part of the collection, not whole because of `stop`."""
+        return dataclasses.replace(self, stop=stop)
 
     @classmethod
     def of(cls, read: CollectionRead) -> Ownership:
@@ -497,13 +501,17 @@ def ownership_of(
     """The ownership to mark the `listing` page with, from a read the
     invocation made or a new one (`_ownership()` says when), or None, without
     a request, when the page has no release row: there is nothing to mark.
-    After a listing a 429 stopped, nothing is asked: every row stays
-    undecided. A new read keeps no record, since only `master_copies()` (`get
-    owned @m...`) needs them."""
+    After a listing a 429 stopped, nothing is asked: what the invocation
+    knows answers, and any other row stays undecided for that reason, which
+    is not remembered. A new read keeps no record, since only
+    `master_copies()` (`get owned @m...`) needs them."""
     if not any(rows.is_release_row(item) for item in listing.items):
         return None
     if listing.stop is not None and listing.stop.reason == "rate_limited":
-        return Ownership.of(unread(listing.stop))
+        known: Ownership | None = invocation.ownership
+        if known is None:
+            return Ownership.of(unread(listing.stop))
+        return known if known.complete else known.stopped_by(listing.stop)
     return _ownership(invocation, max_requests=max_requests, keep_records=False)
 
 
@@ -515,40 +523,58 @@ def unread(stop: ScanStop) -> CollectionRead:
 def _ownership(
     invocation: Invocation, *, max_requests: int | None, keep_records: bool
 ) -> Ownership:
-    """The collection read that answers a check: of those the invocation made
-    (`Invocation.ownership`), the one that got furthest, among those that kept
-    their records when `keep_records` needs them.
+    """The collection read that answers a check: of those the invocation made,
+    the one that got furthest (`Invocation.ownership`), or, when
+    `keep_records` needs them, the one that did with its records
+    (`Invocation.owned_records`). No other read is kept (`_furthest()`).
 
     The collection is read again only when there is none, or a cap stopped it
-    and this one may get further (`_allows_more()`). A 429 is not asked about
-    again, whichever read met it last: the part read answers. When a later
-    read gets less far, the earlier one still answers, with the later reason
+    and this one may get further (`_allows_more()`). So the part that answers
+    is not read again after a 429, whichever check met it. But counts do not
+    answer a master: when a 429 stopped a read that kept them alone, and no
+    earlier one kept records, the next master reads once more. When a later
+    read gets no further, the earlier one still answers, with the later reason
     it is not whole. An error leaves nothing to reuse, so the next check tries
     again."""
-    reads: list[Ownership] = invocation.ownership
-    # The newest first: of two that got as far, its reason is the current one.
-    known = max(
-        (r for r in reversed(reads) if r.keeps_records or not keep_records),
-        key=lambda read: (read.complete, read.records_read),
-        default=None,
+    known: Ownership | None = (
+        invocation.owned_records if keep_records else invocation.ownership
     )
-    if known is not None and not known.complete:
-        last = reads[-1].stop
-        if last is not None and last.reason == "rate_limited":
-            known = dataclasses.replace(known, stop=last)
     if known is not None and not _allows_more(invocation, known, max_requests):
         return known
     found = _read_ownership(
         invocation, max_requests=max_requests, keep_records=keep_records
     )
+    counts = _furthest(invocation.ownership, found, asked=not keep_records)
+    records = invocation.owned_records
+    if found.keeps_records:
+        records = _furthest(records, found, asked=keep_records)
+    elif records is not None:
+        records = _still_partial(records, found, asked=False)
+    invocation.ownership, invocation.owned_records = counts, records
+    return records if keep_records else counts
+
+
+def _furthest(known: Ownership | None, found: Ownership, *, asked: bool) -> Ownership:
+    """Which of two reads that answer the same checks to keep: the new one,
+    `found`, only when it got further or is whole. No read gets further than a
+    whole one, and of two, the newer is the collection as it is now."""
     if (
-        known is not None
-        and not found.complete
-        and found.records_read < known.records_read
+        known is None
+        or found.complete
+        or (not known.complete and found.records_read > known.records_read)
     ):
-        found = dataclasses.replace(known, stop=found.stop)
-    reads.append(found)
-    return found
+        return found
+    return _still_partial(known, found, asked=asked)
+
+
+def _still_partial(known: Ownership, found: Ownership, *, asked: bool) -> Ownership:
+    """`known`, kept over the later read `found`. Unless it is whole, it takes
+    the reason `found` stopped when a check `asked` for `found` in its place,
+    and a 429 always: it holds for every read."""
+    stop = found.stop
+    if known.complete or stop is None or not (asked or stop.reason == "rate_limited"):
+        return known
+    return known.stopped_by(stop)
 
 
 def _allows_more(
