@@ -8,7 +8,7 @@ import pytest
 
 from agent_discogs import account, stored_token
 from agent_discogs.client import CacheScope, Invocation
-from agent_discogs.errors import OperationError, classify
+from agent_discogs.errors import Entity, OperationError, classify
 from agent_discogs.stored_token import StoredTokenError
 from tests.conftest import FakeKeychain, RealSdk
 
@@ -68,7 +68,9 @@ class TestStore:
             stored_token.store(invocation, _ENTERED)
         error = caught.value
         assert (error.__cause__, error.__context__) == (None, None)
-        failure = classify(invocation, error)
+        entity = Entity("login")
+        failure = classify(invocation, error, entity)
+        assert failure.entity == entity
         assert failure.code == "keychain_error"
         assert failure.detail == "security: denied (hidden) -X <token>"
         assert _ENTERED not in f"{error!r} {vars(error)}"

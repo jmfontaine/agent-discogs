@@ -357,7 +357,7 @@ _GLOBAL_OPTIONS = {
     "--debug",
     is_flag=True,
     envvar="AGENT_DISCOGS_DEBUG",
-    help="Print request trace and timings to stderr, hiding active credentials.",
+    help="Print request trace and timings to stderr.",
 )
 @click.option(
     "--budget-json",

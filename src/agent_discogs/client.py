@@ -13,6 +13,7 @@ import os
 from dataclasses import dataclass, field
 from importlib.metadata import version
 from typing import TYPE_CHECKING, Any, Literal, Self
+from urllib.parse import quote
 
 from discogs_sdk import AuthMode, CacheError, Discogs, resolve_auth_mode
 
@@ -169,9 +170,15 @@ class Invocation:
         token = found.stored_token or found.token
         if token:
             return text.replace(token, "(hidden)")
+        values = {getattr(found, name) for name in _ARGUMENTS[found.mode]}
+        if found.mode == "oauth" and "%" in text:
+            # OAuth quotes every parameter. The two secrets in the PLAINTEXT
+            # signature are quoted once before joining, then again together.
+            encoded = {quote(value, safe="") for value in values}
+            values.update(encoded)
+            values.update(quote(value, safe="") for value in encoded)
         # An app key or OAuth token can be a prefix of another credential.
-        values = (getattr(found, name) for name in _ARGUMENTS[found.mode])
-        for value in sorted(filter(None, values), key=len, reverse=True):
+        for value in sorted(values, key=len, reverse=True):
             text = text.replace(value, "(hidden)")
         return text
 

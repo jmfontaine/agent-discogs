@@ -435,6 +435,35 @@ class TestWhoami:
         assert json_error(result)["message"] == f"Connection error: {message}"
         assert message in result.stderr
 
+    def test_proxy_quotes_the_oauth_header_and_decoded_secrets(self) -> None:
+        """Both keys are prefixes of their secrets, including on the wire."""
+        self._set(
+            {
+                "DISCOGS_CONSUMER_KEY": "app/name",
+                "DISCOGS_CONSUMER_SECRET": "app/name+private",
+                "DISCOGS_ACCESS_TOKEN": "user/name",
+                "DISCOGS_ACCESS_TOKEN_SECRET": "user/name&private",
+            }
+        )
+
+        def _proxy(request: httpx2.Request) -> httpx2.Response:
+            header = request.headers["Authorization"]
+            message = f"denied: app/name+private and user%2Fname%26private; {header}"
+            raise httpx2.ProxyError(message, request=request)
+
+        self.sdk.respond = _proxy
+        result = self._whoami("--debug", json_output=True)
+        message = json_error(result)["message"]
+        # The panel names a cache under /private on macOS. Only the log has
+        # the complete header; the error message cuts off at 200 characters.
+        log = next(line for line in result.stderr.splitlines() if "denied:" in line)
+        for text in (message, log):
+            assert "denied: (hidden) and (hidden)" in text
+            assert 'oauth_consumer_key="(hidden)"' in text
+            assert "private" not in text
+        assert 'oauth_token="(hidden)"' in log
+        assert 'oauth_signature="(hidden)%26(hidden)"' in log
+
     def _whoami(self, *flags: str, json_output: bool = False) -> Result:
         """Run it, checking that neither stream shows a credential."""
         argv = [*flags, "auth", "whoami", *(["--json"] if json_output else [])]

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlsplit
 
@@ -250,7 +250,8 @@ def classify(
     the miss from the SDK's own `source == "miss"` event. agent-discogs has no
     envelope or schema checks of its own, and `src/` never imports `httpx2`."""
     if isinstance(exc, OperationError):
-        return exc.failure
+        failure = exc.failure
+        return failure if entity is None else replace(failure, entity=entity)
 
     redact = invocation.redact
 
