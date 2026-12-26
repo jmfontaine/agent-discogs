@@ -26,7 +26,7 @@ from discogs_sdk import AuthenticationError, resolve_auth_mode
 
 from agent_discogs import account, keychain, sanitize
 from agent_discogs.client import Invocation
-from agent_discogs.errors import JSON_ERROR_HELP, fail
+from agent_discogs.error_view import JSON_ERROR_HELP, fail
 from agent_discogs.formatting import format_whoami
 from agent_discogs.json_output import dumps
 from agent_discogs.style import off_for_json
@@ -129,7 +129,7 @@ def whoami(invocation: Invocation, json_output: bool) -> None:
     cache for up to six hours: put --fresh before the command to ask Discogs
     again."""
     try:
-        account.require_user(invocation, "auth whoami")
+        account.require_user(invocation, "identity")
         username = account.username(invocation)
         found = invocation.credentials()
         stored = found.stored_token is not None

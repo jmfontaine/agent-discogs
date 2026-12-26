@@ -11,7 +11,8 @@ from agent_discogs import account
 from agent_discogs.client import Invocation
 from agent_discogs.commands.get_common import amount, fresh, price_error
 from agent_discogs.commands.get_help import NounHelp
-from agent_discogs.errors import classify, error_document
+from agent_discogs.error_view import describe, error_document
+from agent_discogs.errors import Entity, classify
 from agent_discogs.formatting import format_wantlist
 from agent_discogs.json_output import Mode
 from agent_discogs.pagination import fetch_filtered_page, fetch_page, next_page_cmd
@@ -127,8 +128,9 @@ def get_wantlist(
         document = mode.page(result, project_want)
         for row, want in zip(document["results"], result.items, strict=True):
             if want.id in misses:
-                context = f"Want {make_ref('release', want.id)}"
-                row["error"] = error_document(invocation, misses[want.id], context)
+                entity = Entity("want", make_ref("release", want.id))
+                failure = classify(invocation, misses[want.id], entity)
+                row["error"] = error_document(failure)
             elif want.id in markets:
                 row["market"] = project_market(markets[want.id])
         return document, bool(misses)
@@ -155,6 +157,9 @@ def get_wantlist(
         stop=result.stop,
         header_resent=fresh(),
         markets=markets,
-        misses={rid: classify(invocation, exc).message for rid, exc in misses.items()},
+        misses={
+            rid: describe(classify(invocation, exc)).message
+            for rid, exc in misses.items()
+        },
     )
     return text, bool(misses)

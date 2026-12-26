@@ -12,6 +12,17 @@ import agent_discogs
 PACKAGE = "agent_discogs"
 ROOT = Path(agent_discogs.__file__).parent
 
+# The modules an `Invocation` is passed to, or its parts.
+SHARED = (
+    "account",
+    "client",
+    "collection",
+    "errors",
+    "inventory",
+    "trace",
+    "wantlist",
+)
+
 
 def _module_name(path: Path) -> str:
     parts = path.relative_to(ROOT).with_suffix("").parts
@@ -61,10 +72,19 @@ def test_projections_does_not_import_formatting() -> None:
     assert f"{PACKAGE}.formatting" not in _import_graph()[f"{PACKAGE}.projections"]
 
 
+def test_shared_modules_do_not_import_the_cli() -> None:
+    graph = _import_graph()
+    cli = {name for name in graph if name.startswith(f"{PACKAGE}.commands")}
+    cli |= {f"{PACKAGE}.{name}" for name in ("error_view", "style", "trace_view")}
+    cli.add(PACKAGE)
+    for name in SHARED:
+        assert not graph[f"{PACKAGE}.{name}"] & cli, name
+
+
 def test_shared_modules_do_not_import_click() -> None:
     """What an `Invocation` is passed to runs for any caller, so it never
     looks for a click context."""
-    for name in ("account", "client", "collection", "inventory", "trace", "wantlist"):
+    for name in SHARED:
         tree = ast.parse((ROOT / f"{name}.py").read_text(encoding="utf-8"))
         imported = {
             (alias.name if isinstance(node, ast.Import) else node.module or "")

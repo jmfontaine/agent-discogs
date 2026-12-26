@@ -30,16 +30,13 @@ _PROJECT_URL = "https://github.com/jmfontaine/agent-discogs"
 
 class NoCacheLocationError(CacheError):
     """The cache has no location: there is no home directory, and
-    XDG_CACHE_HOME is not an absolute path. `fresh_helps` says whether
-    `--fresh` would run the command without the cache: an API read not under
-    `--cached`, never `cache clear`."""
+    XDG_CACHE_HOME is not an absolute path."""
 
-    def __init__(self, *, fresh_helps: bool) -> None:
+    def __init__(self) -> None:
         super().__init__(
             "there is no home directory and XDG_CACHE_HOME is not an absolute path",
             operation="locate the cache",
         )
-        self.fresh_helps = fresh_helps
 
 
 @dataclass(frozen=True)
@@ -232,10 +229,10 @@ def _build(invocation: Invocation) -> Discogs:
     # Without a cache location, only a --fresh read can run, on a client with
     # no cache. One lookup decides both, so they never disagree.
     location = cache_dir()
-    if location is None:
-        scope, manages = invocation.cache_scope, invocation.manages_cache
-        if manages or scope != "no_cache":
-            raise NoCacheLocationError(fresh_helps=scope is None and not manages)
+    if location is None and (
+        invocation.manages_cache or invocation.cache_scope != "no_cache"
+    ):
+        raise NoCacheLocationError
     found = invocation.credentials()
     discogs = Discogs(
         token=found.stored_token or found.token,

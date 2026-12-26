@@ -10,7 +10,7 @@ from click.core import ParameterSource
 from discogs_sdk import SearchResult
 from discogs_sdk.helpers import releases_added_since
 
-from agent_discogs.account import require_user
+from agent_discogs.account import UserFeature, require_user
 from agent_discogs.client import Invocation
 from agent_discogs.collection import (
     is_unofficial,
@@ -19,7 +19,8 @@ from agent_discogs.collection import (
     ownership_of,
 )
 from agent_discogs.config import RELEASE_TYPES, UNOFFICIAL
-from agent_discogs.errors import JSON_ERROR_HELP, fail
+from agent_discogs.error_view import JSON_ERROR_HELP, fail
+from agent_discogs.errors import Entity
 from agent_discogs.formatting import format_added_releases, format_search_results
 from agent_discogs.inventory import wants_of
 from agent_discogs.json_output import dump, full_dump, page_document
@@ -43,6 +44,9 @@ from agent_discogs.style import off_for_json
 
 if TYPE_CHECKING:
     from datetime import date, datetime
+
+# What a failed search names as missing.
+_SEARCH = Entity("search")
 
 KNOWN_TYPES = {"artist", "label", "master", "release"}
 
@@ -233,7 +237,7 @@ def _search_added_since(
     # classify() maps every exception to a coded, recovery-oriented error, so
     # catching broadly is the point.
     except Exception as e:  # noqa: BLE001
-        fail(invocation, e, "Search", json_output=json_output)
+        fail(invocation, e, _SEARCH, json_output=json_output)
     releases = found.releases
     if keep is not None:
         unofficial = keep == "unofficial"
@@ -252,7 +256,7 @@ def _search_added_since(
                 full_dump(r) if full else project_added_release(r) for r in shown
             ]
         except Exception as e:  # noqa: BLE001
-            fail(invocation, e, "Search", json_output=True)
+            fail(invocation, e, _SEARCH, json_output=True)
         dump(document)
         return
     try:
@@ -267,7 +271,7 @@ def _search_added_since(
             max_requests=max_requests,
         )
     except Exception as e:  # noqa: BLE001
-        fail(invocation, e, "Search", json_output=False)
+        fail(invocation, e, _SEARCH, json_output=False)
     print(output)
 
 
@@ -571,10 +575,14 @@ def search(
             parse_cursor(after)
         except ValueError as exc:
             fail(invocation, exc, json_output=json_output)
-    for flag, on in (("--owned", owned), ("--wanted", wanted)):
+    mark_features: tuple[tuple[UserFeature, bool], ...] = (
+        ("ownership_marks", owned),
+        ("wanted_marks", wanted),
+    )
+    for feature, on in mark_features:
         if on:
             try:
-                require_user(invocation, flag)
+                require_user(invocation, feature)
             # May read the Keychain, which can fail (keychain_error);
             # classify() codes UserRequiredError as auth_required.
             except Exception as exc:  # noqa: BLE001
@@ -636,7 +644,7 @@ def search(
     # classify() maps every exception to a coded, recovery-oriented error, so
     # catching broadly is the point.
     except Exception as e:  # noqa: BLE001
-        fail(invocation, e, "Search", json_output=json_output)
+        fail(invocation, e, _SEARCH, json_output=json_output)
 
     # Rendering is inside the boundary too, so a row the renderers cannot
     # handle is a coded error (an envelope under --json), not a traceback.
@@ -651,7 +659,7 @@ def search(
                 )
                 document["wantlist"] = wants.document()
         except Exception as e:  # noqa: BLE001
-            fail(invocation, e, "Search", json_output=True)
+            fail(invocation, e, _SEARCH, json_output=True)
         dump(document)
         return
 
@@ -690,5 +698,5 @@ def search(
             wants=wants,
         )
     except Exception as e:  # noqa: BLE001
-        fail(invocation, e, "Search", json_output=False)
+        fail(invocation, e, _SEARCH, json_output=False)
     print(output)

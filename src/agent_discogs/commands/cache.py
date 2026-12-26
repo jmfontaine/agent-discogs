@@ -13,7 +13,7 @@ from __future__ import annotations
 import click
 
 from agent_discogs.client import Invocation
-from agent_discogs.errors import fail
+from agent_discogs.error_view import fail
 from agent_discogs.json_output import dump
 from agent_discogs.style import off_for_json
 
