@@ -2,9 +2,20 @@
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
-from agent_discogs.refs import make_ref, parse_ref
+from agent_discogs.refs import (
+    LOOKUPS,
+    PREFIX_TO_TYPE,
+    RefError,
+    RefProblem,
+    Target,
+    make_ref,
+    parse_ref,
+    resolve,
+)
 
 
 class TestMakeRef:
@@ -61,6 +72,51 @@ class TestParseRef:
         # str.isdigit() accepts these, but int() rejects them.
         with pytest.raises(ValueError, match=message):
             parse_ref(ref)
+
+
+class TestResolve:
+    """Which entity a ref names for a lookup; `test_cli_refs.py` covers what the
+    CLI advises about one it does not take."""
+
+    @pytest.mark.parametrize("lookup", [name for name in LOOKUPS if name != "list"])
+    def test_what_each_lookup_takes(self, lookup: str) -> None:
+        accepted = LOOKUPS[lookup]
+        assert resolve("12", lookup) == Target("12", accepted[0], 12)
+        for kind in PREFIX_TO_TYPE.values():
+            ref = make_ref(kind, 12)
+            if kind in accepted:
+                assert resolve(ref, lookup) == Target(ref, kind, 12)
+                continue
+            with pytest.raises(RefError) as raised:
+                resolve(ref, lookup)
+            assert raised.value.problem == RefProblem(ref, lookup, found=(kind, 12))
+
+    @pytest.mark.parametrize(
+        ("lookup", "found"), [("master", None), ("artist", ("master", 12))]
+    )
+    def test_a_ref_without_its_at_is_never_read(
+        self, lookup: str, found: tuple[str, int] | None
+    ) -> None:
+        with pytest.raises(RefError) as raised:
+            resolve("m12", lookup)
+        assert raised.value.problem == RefProblem("m12", lookup, True, found)
+
+    def test_a_ref_without_its_at_and_too_long_to_read(self) -> None:
+        ref = "r" + "1" * 5000
+        limit = sys.get_int_max_str_digits()
+        sys.set_int_max_str_digits(4300)  # Python's default
+        try:
+            with pytest.raises(ValueError, match=r"^r1+ is missing the @ of a ref, "):
+                resolve(ref, "release")
+        finally:
+            sys.set_int_max_str_digits(limit)
+
+    def test_a_list_id_is_no_typed_ref(self) -> None:
+        assert resolve("12", "list") == Target("12", "list", 12)
+        for ref in ("@r12", "r12", "²"):
+            with pytest.raises(RefError, match="no list id") as raised:
+                resolve(ref, "list")
+            assert raised.value.problem == RefProblem(ref, "list")
 
 
 class TestRoundTrip:

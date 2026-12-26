@@ -16,6 +16,7 @@ from agent_discogs import keychain, sanitize, style
 from agent_discogs.account import CURRENCY_FIELD
 from agent_discogs.errors import classify
 from agent_discogs.json_output import dumps
+from agent_discogs.refs import LOOKUPS, make_ref
 
 if TYPE_CHECKING:
     from discogs_sdk import AuthMode
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
     from agent_discogs.account import UserFeature
     from agent_discogs.client import Invocation
     from agent_discogs.errors import Entity, Failure
+    from agent_discogs.refs import RefProblem
 
 
 # In the `--json` help of every command that sends requests.
@@ -292,6 +294,40 @@ def _keychain_error(failure: Failure) -> tuple[str, str]:
     )
 
 
+def _a(word: str) -> str:
+    return f"an {word}" if word[0] in "aeiou" else f"a {word}"
+
+
+def _wrong_ref(problem: RefProblem) -> str:
+    """A ref `get <noun>` does not take, with the one to pass instead."""
+    ref, noun = problem.ref, problem.lookup
+    if problem.found is None:
+        if problem.missing_at:
+            return f"{ref} is missing the @ of a ref: use @{ref} with 'get {noun}'."
+        return (
+            f"get {noun} takes a {noun} id, a plain number such as 123 "
+            f"({ref!r} given): {noun}s have no ref prefix."
+        )
+    kind, entity_id = problem.found
+    # The entity whose number a raw ID is; `owned` is about a master as much as
+    # a release, while the other type of `releases` and `versions` is a
+    # convenience the message leaves out.
+    expected = LOOKUPS[noun] if noun == "owned" else LOOKUPS[noun][:1]
+    if kind == "master" and expected == ("release",):
+        # Never the master's number as a release id: its releases.
+        advice = (
+            "List its releases with 'agent-discogs get versions "
+            f"{make_ref('master', entity_id)}' and pass one release ref."
+        )
+    else:
+        kinds = " or ".join(expected)
+        advice = f"Use {_a(kinds)} ref or ID with 'get {noun}'."
+    accepted = " or ".join(map(_a, expected))
+    typed = f"@{ref}" if problem.missing_at else ref
+    missing = f"{ref} is missing the @ of a ref, and " if problem.missing_at else ""
+    return f"{missing}{typed} is {_a(kind)}, not {accepted}. {advice}"
+
+
 def _wording(failure: Failure) -> tuple[str, str | None]:  # one per code
     """The message and the hint of `failure`."""
     detail = failure.detail
@@ -329,6 +365,8 @@ def _wording(failure: Failure) -> tuple[str, str | None]:  # one per code
                 None,
             )
         case "invalid_argument":
+            if failure.ref_problem is not None:
+                return _wrong_ref(failure.ref_problem), None
             return detail, None
         case "keychain_error":
             return _keychain_error(failure)
@@ -401,7 +439,11 @@ def fail(
     Text goes to stderr; the JSON envelope goes to stdout so a `--json` caller
     always gets one JSON document on stdout, success or failure.
     """
-    failure = classify(invocation, exc, entity)
+    report(classify(invocation, exc, entity), json_output=json_output)
+
+
+def report(failure: Failure, *, json_output: bool) -> NoReturn:
+    """`fail()` for a failure already classified, as a batch's are."""
     if json_output:
         print(format_error_json(failure))
     else:
