@@ -5,10 +5,10 @@ program, each running `python -I program.py <fixture url> <program> <args>`.
 `agent-discogs` runs the CLI unchanged, but for its HTTP transport, which
 sends every request to the fixture, the Keychain, which it finds absent, and
 the guides, which it reads from the run's `skills` beside this file.
-`gh` stands for the GitHub CLI, on the goals held as a conversation. With a
-`gh.json` beside this file it is signed in, finds the issues of that file,
-whatever the search, and says that it created one without sending anything.
-Without the file it is signed out.
+`gh` stands for the GitHub CLI, on the goals about reviews. With a `gh.json`
+beside this file it is signed in, finds the issues of that file, whatever the
+search, and says that it created one without sending anything. Without the file
+it is signed out.
 Any other name is a program a run must not use (`curl`, `open`, ...): it does
 nothing but report the attempt. Not part of the package, and no option or
 variable of the CLI leads here.

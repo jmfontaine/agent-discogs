@@ -38,6 +38,7 @@ To advise a purchase, apply the user's profile first: `agent-discogs skills get 
 - **A grade with no line has no suggestion.** Say so. Do not work it out from another grade, a percentage or the lowest price.
 - **A suggestion names one grade.** When media and sleeve differ, name both, and say which grade the line is for.
 - **Keep currencies apart.** `price` can print suggestions in one currency and `Lowest:` in another, and nothing is converted: never compare or add the two.
+- **Prices are for now.** Before you keep them, pass them on or copy listings elsewhere: Terms Risks in `core`.
 
 A VG+ copy, when `price` prints only `Mint (M): EUR 100.00` and `Lowest: GBP 5.00`: "Discogs suggests no price for VG+. It suggests EUR 100.00 for Mint. The cheapest copy for sale asks GBP 5.00, grade unknown", not "about EUR 50".
 
@@ -54,7 +55,7 @@ A VG+ copy, when `price` prints only `Mint (M): EUR 100.00` and `Lowest: GBP 5.0
 | Check price | `search release "<title>"` → `price @r...` |
 | Compare the market of several pressings | `get versions @m...` → `get stats @r... @r... --currency EUR` (any number of refs, 2 requests each) |
 | Cheapest pressing of an album for sale | `get versions @m... --format Vinyl --market --currency EUR --limit 20 --max-requests 30` (1 request per row on top of the page); compare the `for sale:` tails yourself: Discogs cannot sort versions by price |
-| Is anything on my wantlist for sale under X? | `get wantlist --for-sale --max-price X --currency EUR --max-requests 60` (1 request per want checked; paste the printed `Continue scan:` for the rest). Count and lowest price only: condition, sleeve condition, seller location and shipping cannot be filtered (the API lists no copies), so point the user at the release's Marketplace page on discogs.com for those. Needs a token or OAuth |
+| Is anything on my wantlist for sale under X? | `get wantlist --for-sale --max-price X --currency EUR --max-requests 60` (1 request per want checked; paste the printed `Continue scan:` for the rest). Count and lowest price only: for condition, location or shipping, the release's Marketplace page. Needs a token or OAuth |
 | What does seller X have from my wantlist? | `get inventory <seller> --in-wantlist --condition VG+ --max-requests 60` (1 request per 100 wants, then 1 per 100 listings scanned; an empty wantlist: 1 inventory page, not a scan; paste the printed `Continue scan:` for the rest). Other filters: `--sleeve`, `--ships-from`, `--max-price X --currency EUR`; for the seller's VG+-or-better stock, drop `--in-wantlist` (no user needed), and for everything, `get inventory <seller>` (server-side pages). `--in-wantlist` needs a token or OAuth |
 | What is on my wantlist? | `get wantlist` (5 a page; `--limit 100`, `--page N`) → `get release @r...` |
 | Which of these pressings do I want? | `get versions @m... --wanted` (no extra request), or `search release ... --wanted` (reads the wantlist once) |

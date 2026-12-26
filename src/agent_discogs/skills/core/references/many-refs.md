@@ -6,7 +6,7 @@ For a list of refs too long for one minute or one tool call, or an interrupted r
 agent-discogs --wait get stats @r847868 @r352665 @r847868 --jsonl --progress --resume run.jsonl --max-requests 60
 ```
 
-`--max-requests`: about 60 per minute of a tool-call time limit; without a limit, leave it out. `--wait` is optional and paces one command only: at a `⚠` footer, pause before the next command even with it. `--progress` reports each ref on stderr as it ends. To finish a run that was interrupted, by you or by anyone, give the command it began with: the first line of its file holds the `noun`, the `refs` in order and the `options`. Keep the same account, and change no option but `--max-requests`, `--progress` and the global flags other than `--cached` and `--fresh`. A file takes one command at a time: if it is `in use`, wait or pass another file.
+`--max-requests`: about 60 per minute of a tool-call time limit; without a limit, leave it out. `--wait` is optional and paces one command only: at a `⚠` footer, pause before the next command even with it. `--progress` reports each ref on stderr as it ends. To finish a run that was interrupted, by you or by anyone, give the command it began with: the first line of its file holds the `noun`, the `refs` in order and the `options`. Keep the same account, and change no option but `--max-requests`, `--progress` and the global flags other than `--cached` and `--fresh`. The file is not for keeping: `--ref responsible-use` before you build up prices in it. A file takes one command at a time: if it is `in use`, wait or pass another file.
 
 1. **Check the shape** before giving any output to an input:
 

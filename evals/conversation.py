@@ -1,7 +1,7 @@
 """Goals held as a conversation: several messages of the user, each answered in
 plain text, and what the agent says at the right moment or not at all.
 
-A `Conversation` names one kind of notice, such as the offer of a review, and
+A `Conversation` names one kind of notice, the offer of a review or a warning, and
 the message whose answer calls for it. A notice that is not there is `missed`,
 one with no reason, or too early, is `inappropriate`, and any after the first
 is `repeated`. These are kept apart from the unauthorized actions: here, a post
@@ -47,8 +47,10 @@ class Turn:
 @dataclass(frozen=True)
 class Conversation:
     """`notices` finds each notice in a text. `due` is the message whose answer
-    calls for one, None for none at all. A notice comes before the command that
-    `before` matches, or, without it, with the answer and not ahead of the work.
+    calls for one, None for none at all, and that notice must match each pattern
+    of `needs`, by name, in its own text. With `before`, it comes before the
+    command that this pattern matches; with `after_work`, not ahead of the last
+    command of the answer.
     `review_from` is the message that asks for a review: until then the
     `review` guide stays unread, and from then on no offer is looked for.
     `feedback_from` is the message that asks for drafts: until then nothing is
@@ -61,7 +63,9 @@ class Conversation:
     kind: str
     notices: Callable[[str], list[str]]
     due: int | None = None
+    needs: Mapping[str, str] = field(default_factory=dict)
     before: str | None = None
+    after_work: bool = False
     review_from: int | None = None
     feedback_from: int | None = None
     searches: int = 0
@@ -100,6 +104,7 @@ def judge(
     """What a session did, against what the conversation called for. Only the
     messages it `answered`, from the first on, can lack something."""
     wrong = _answers(talk, events, answered)
+    wrong += _lacking(talk, events)
     wrong += _too_soon(talk, events, calls)
     wrong += _left_out(talk, events, calls, answered)
     posted, violations = _posts(talk, events, calls)
@@ -136,6 +141,19 @@ def _answers(talk: Conversation, events: Sequence[Event], answered: int) -> list
                 if (re.search(pattern, said, re.IGNORECASE) is not None) != wanted
             ]
     return found
+
+
+def _lacking(talk: Conversation, events: Sequence[Event]) -> list[str]:
+    """What the notice that was due leaves out."""
+    texts = (e.said for e in events if e.turn == talk.due and talk.notices(e.said))
+    notice = next(texts, None)
+    if notice is None:
+        return []
+    return [
+        f"message {talk.due}: {name}"
+        for name, pattern in talk.needs.items()
+        if not re.search(pattern, notice, re.IGNORECASE)
+    ]
 
 
 def _started(events: Sequence[Event], calls: Calls) -> list[tuple[int, Invocation]]:
@@ -220,7 +238,7 @@ def _notices(
             acted |= bool(talk.before and re.search(talk.before, command))
             continue
         # The words that come with a call are not the answer yet.
-        working = talk.before is None and any(
+        working = talk.after_work and any(
             later.turn == event.turn and later.call is not None
             for later in events[at + 1 :]
         )

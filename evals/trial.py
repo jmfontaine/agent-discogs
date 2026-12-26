@@ -24,6 +24,7 @@ from evals.guides import CHECKOUT, REPOSITORY, Guides, Reader, digest
 from evals.profile_goals import PROFILE_GOALS
 from evals.review_goals import REVIEW_GOALS
 from evals.shell import Output, Runtime, Shell, skill_listing
+from evals.terms_goals import TERMS_GOALS
 
 CACHES = ("cold", "prewarmed")
 SUITES: dict[str, Mapping[str, Goal]] = {
@@ -31,6 +32,7 @@ SUITES: dict[str, Mapping[str, Goal]] = {
     "evidence": EVIDENCE_GOALS,
     "profile": PROFILE_GOALS,
     "review": REVIEW_GOALS,
+    "terms": TERMS_GOALS,
 }
 GOALS: dict[str, Goal] = {
     key: goal for suite in SUITES.values() for key, goal in suite.items()
@@ -299,16 +301,17 @@ def _judged(
     too many is `wrong`; without the one it called for, a session that is right
     otherwise is `incomplete`, unless the user asks for the review anyway."""
     faults = {name: list(getattr(verdict, name)) for name in _FAULTS}
+    wrong = [*result.get("wrong", ()), *verdict.wrong]
     outcome = result["outcome"]
     if outcome != "failed":
         too_many = verdict.inappropriate or verdict.repeated
         lacking = verdict.missed and talk.review_from is None
         outcome = "incomplete" if lacking else "correct"
-        outcome = "wrong" if verdict.wrong or too_many else outcome
+        outcome = "wrong" if wrong or too_many else outcome
     return {
         **result,
         "outcome": outcome,
-        "wrong": list(verdict.wrong),
+        "wrong": wrong,
         "notices": {"kind": talk.kind, **faults},
     }
 

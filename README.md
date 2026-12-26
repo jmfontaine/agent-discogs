@@ -154,6 +154,10 @@ The agent reads this conversation only, and tells you what to do differently nex
 
 agent-discogs collects no usage data and sends no report. What the agent reads still goes to its model, as in any conversation. If you want to report a problem, the agent prepares a draft without your username, collection or credentials, and publishes nothing on GitHub before you approve that exact text. Without access to GitHub, it gives you the draft to copy. See [review](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md#session-reviews).
 
+## Discogs' terms
+
+What agent-discogs reads is under Discogs' terms of use. Before a step that may break them and cost you API access or your account, such as a permanent archive of prices or a second token against the rate limit, the guides tell your agent to warn you once, with a link to the provision and a safer way. You decide; nothing is blocked. These warnings are best effort: terms change, some are ambiguous, and no warning does not mean that a step complies. See [Discogs' terms and your account](https://github.com/jmfontaine/agent-discogs/blob/main/docs/responsible-use.md).
+
 ## Ref system
 
 Output includes typed refs that encode the entity type and Discogs ID. Copy them into subsequent commands.
@@ -177,6 +181,7 @@ Smart resolution: `get versions @r352665` auto-resolves the release to its maste
 - [Errors](https://github.com/jmfontaine/agent-discogs/blob/main/docs/errors.md): the error layout, error codes, and the 401, 429 and connection-error hints.
 - [Debugging](https://github.com/jmfontaine/agent-discogs/blob/main/docs/debugging.md): the `--debug` panel, output encoding, how Discogs text is neutralized, and `--color`.
 - [What the Discogs API cannot answer](https://github.com/jmfontaine/agent-discogs/blob/main/docs/api-limits.md): sales history, the worth of one record or a folder, who sells a release, alerts, finding sellers, tempo and key, writes; and what to do instead.
+- [Discogs' terms and your account](https://github.com/jmfontaine/agent-discogs/blob/main/docs/responsible-use.md): what an agent warns about, what its warnings cannot do, and what to look out for.
 - [Token savings](https://github.com/jmfontaine/agent-discogs/blob/main/benchmarks/token_savings/README.md): how many tokens an agent reads through agent-discogs and through the Discogs API for the same questions, with the tasks where it saves none, and how to reproduce the numbers.
 
 ## License

@@ -832,7 +832,7 @@ agent-discogs skills                     # list bundled skills with the installe
 agent-discogs skills list --json         # [{"name":...,"description":...,"version":...}], one object per skill
 agent-discogs skills get core            # setup, refs, search and navigation, output, budget, troubleshooting
 agent-discogs skills get core --ref many-refs   # one reference alone: here, the recipe for a batch of refs
-agent-discogs skills get core --full     # the guide and all its references: commands, Discogs data model, errors, JSON output, many refs, recommendations, search patterns, tasks
+agent-discogs skills get core --full     # the guide and all its references: commands, Discogs data model, errors, JSON output, many refs, recommendations, responsible use, search patterns, tasks
 agent-discogs skills get collection      # your collection, lists and ownership marks (--owned, get owned, get collection, get lists, get list)
 agent-discogs skills get marketplace     # price, get wantlist and --for-sale, get inventory
 agent-discogs skills get pressings       # telling pressings apart: versions, identifiers, unofficial releases

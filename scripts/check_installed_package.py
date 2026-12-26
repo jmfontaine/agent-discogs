@@ -36,6 +36,7 @@ REFERENCES = {
         "json-output.md",
         "many-refs.md",
         "recommendations.md",
+        "responsible-use.md",
         "search-patterns.md",
         "tasks.md",
     ),

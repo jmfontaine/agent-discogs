@@ -27,7 +27,7 @@ _BRIEF_LIMIT_DEFAULT = 20_000
 # The collection and marketplace skills hold the most Tasks entries, which
 # --full prints too.
 _FULL_LIMIT = {
-    "core": 87_000,
+    "core": 92_000,
     "collection": 50_000,
     "marketplace": 45_000,
     "tracks": 26_000,
@@ -180,7 +180,7 @@ class TestSkillsCommand:
         assert text_error(result) == (
             f"✗ Unknown reference '{ref}' in skill 'core'. Available: commands, "
             "discogs-domain, errors, json-output, many-refs, recommendations, "
-            "search-patterns, tasks\n"
+            "responsible-use, search-patterns, tasks\n"
         )
 
     @pytest.mark.parametrize("ref", ["many-refs", "nope"])
