@@ -176,6 +176,15 @@ class TestStats:
             read_stats(invocation, 1)
         assert len(api.sends) == sends
 
+    def test_an_unknown_currency_sends_nothing(self, api: _FakeAPI) -> None:
+        unknown: Any = "XXX"
+        with (
+            Invocation() as invocation,
+            pytest.raises(ValueError, match="unknown currency 'XXX'"),
+        ):
+            read_stats(invocation, 1, currency=unknown)
+        assert api.sends == []
+
 
 class TestPrice:
     @pytest.mark.parametrize(
