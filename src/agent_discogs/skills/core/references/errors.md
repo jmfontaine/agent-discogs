@@ -2,6 +2,8 @@
 
 A failed command exits 1. In text, its error is a `✗` line with a hint on stderr; with several refs, a failing ref's `✗` block takes its place among the others on stdout, and under `--cached` a `get wantlist --for-sale` want whose stats are not cached is a row ending `· ✗ Not cached: ...`. Under `--json` the error is a document on stdout.
 
+Errors and `--debug` logs replace active credentials repeated by Discogs or a proxy with `(hidden)`. Check for private data such as usernames and searches before sharing a trace.
+
 ## Error codes
 
 With `--json`, errors are a JSON document on stdout and exit code 1: `{"error":{"code":"not_found","message":"Master @m... not found.","hint":"Try: agent-discogs search \"<title>\"","retryable":false,"status":404}}`. Branch on `error.code`: `not_found`, `seller_settings_required`, `auth_required`, `forbidden`, `rate_limited`, `cache_miss` (only under `--cached`), `cache_error` (the local cache is unusable; `path`, if any, names the database), `keychain_error` (the token `auth login` stores; relay it to the user), `api_error`, `connection_error`, `bad_response` ([below](#bad_response)), `collection_changed` (rerun with `--fresh`), `invalid_argument`, `unexpected` (the message names the exception class).

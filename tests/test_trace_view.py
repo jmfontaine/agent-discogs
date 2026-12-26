@@ -12,6 +12,7 @@ import pytest
 from discogs_sdk import RateLimit, RequestEvent
 
 from agent_discogs import trace_view
+from agent_discogs.client import Invocation
 from agent_discogs.trace import ScanNote, Trace
 from agent_discogs.trace_view import (
     LOW_BUDGET,
@@ -229,7 +230,7 @@ class TestReport:
         monkeypatch.setattr("sys.stderr", io.StringIO())
         logger = logging.getLogger("discogs_sdk")
         level = logger.level
-        report = trace_view.Report(Trace(), debug=True)
+        report = trace_view.Report(Invocation(), debug=True)
         print("counted")
         assert sys.stdout is not target
         with pytest.raises(ValueError, match="panel") if fails else nullcontext():

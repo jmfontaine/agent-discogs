@@ -11,8 +11,12 @@ import httpx2
 import pytest
 from click.testing import CliRunner, Result
 
+from agent_discogs import stored_token
 from agent_discogs.cli import cli
+from agent_discogs.client import Invocation
 from agent_discogs.commands import auth
+from agent_discogs.errors import OperationError, classify
+from agent_discogs.stored_token import StoredTokenError
 from tests.conftest import USER_AGENT, FakeKeychain, RealSdk, json_error, text_error
 
 _ENTERED = "s3cr3t-T0k3n"
@@ -101,6 +105,84 @@ class TestLogin:
                 "in use (token)."
             ),
         ]
+        assert self.keychain.calls == []
+
+    @pytest.mark.parametrize(
+        ("answer", "code", "status", "retryable", "delay"),
+        [
+            ("refused", "connection_error", None, True, None),
+            ("quoted", "connection_error", None, False, None),
+            ("proxy", "connection_error", None, False, None),
+            (401, "invalid_argument", None, None, None),
+            (403, "forbidden", 403, False, None),
+            (404, "not_found", 404, False, None),
+            (429, "rate_limited", 429, True, 30),
+            (500, "api_error", 500, True, None),
+            (200, "bad_response", None, True, None),
+        ],
+    )
+    def test_failed_login_keeps_no_request_or_response(
+        self,
+        answer: int | str,
+        code: str,
+        status: int | None,
+        retryable: bool | None,
+        delay: int | None,
+    ) -> None:
+        def _fail(request: httpx2.Request) -> httpx2.Response:
+            header = request.headers["Authorization"]
+            assert _ENTERED in header
+            if answer == "refused":
+                raise httpx2.ConnectError("Connection refused", request=request)
+            if answer == "quoted":
+                raise httpx2.LocalProtocolError(
+                    f"Illegal header value {header!r}", request=request
+                )
+            message = f"Gateway rejected {header} on route 3"
+            if answer == "proxy":
+                raise httpx2.ProxyError(message, request=request)
+            assert isinstance(answer, int)
+            if answer == 200:
+                return httpx2.Response(answer, text=message)
+            return httpx2.Response(
+                answer, json={"message": message}, headers={"Retry-After": "30"}
+            )
+
+        self.sdk.respond = _fail
+        expected = StoredTokenError if answer == 401 else OperationError
+        with Invocation() as invocation, pytest.raises(expected) as caught:
+            stored_token.store(invocation, _ENTERED)
+        error = caught.value
+        assert (error.__cause__, error.__context__) == (None, None)
+        assert _ENTERED not in f"{error} {error!r} {vars(error)!r}"
+        failure = classify(invocation, error)
+        assert (
+            failure.code,
+            failure.status,
+            failure.retryable,
+            failure.retry_after,
+        ) == (
+            code,
+            status,
+            retryable,
+            delay,
+        )
+        if delay:
+            budget = invocation.trace.budget()
+            assert budget is not None
+            assert budget["retry_after"] == delay
+
+        for flags in ([], ["--debug"]):
+            result = CliRunner().invoke(cli, [*flags, "auth", "login"], input=_ENTERED)
+            assert result.exit_code == 1
+            assert result.stdout == ""
+            _hides_the_token(result)
+            if answer in ("proxy", 500):
+                message = "Gateway rejected Discogs token=(hidden) on route 3"
+                assert message in result.stderr
+            if flags:
+                assert "[sdk]" in result.stderr
+        assert self.sdk.sends == ["/oauth/identity"] * 3
         assert self.keychain.calls == []
 
     def test_a_keychain_that_refuses_the_token(self) -> None:
@@ -331,6 +413,27 @@ class TestWhoami:
     def _set(self, env: dict[str, str]) -> None:
         for name, value in env.items():
             self.monkeypatch.setenv(name, value)
+
+    @pytest.mark.parametrize(
+        "env", [_TOKEN, _OAUTH, {}], ids=["token", "oauth", "stored"]
+    )
+    def test_echoed_credentials_are_hidden_from_the_log_and_json(
+        self, env: dict[str, str]
+    ) -> None:
+        self.keychain.stored = _STORED_TOKEN
+        self._set(env)
+        values = list(env.values()) or [_STORED_TOKEN]
+
+        def _proxy(request: httpx2.Request) -> httpx2.Response:
+            raise httpx2.ProxyError(
+                f"proxy: {'/'.join(values)} denied", request=request
+            )
+
+        self.sdk.respond = _proxy
+        result = self._whoami("--debug", json_output=True)
+        message = "proxy: " + "/".join(["(hidden)"] * len(values)) + " denied"
+        assert json_error(result)["message"] == f"Connection error: {message}"
+        assert message in result.stderr
 
     def _whoami(self, *flags: str, json_output: bool = False) -> Result:
         """Run it, checking that neither stream shows a credential."""

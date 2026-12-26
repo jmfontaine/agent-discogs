@@ -357,7 +357,7 @@ _GLOBAL_OPTIONS = {
     "--debug",
     is_flag=True,
     envvar="AGENT_DISCOGS_DEBUG",
-    help="Print request trace and timings to stderr.",
+    help="Print request trace and timings to stderr, hiding active credentials.",
 )
 @click.option(
     "--budget-json",
@@ -410,7 +410,7 @@ def cli(
     if budget_json:
         ctx.call_on_close(functools.partial(_print_budget, invocation.trace))
     ctx.obj = ctx.with_resource(invocation)
-    ctx.call_on_close(Report(invocation.trace, debug=debug).finish)
+    ctx.call_on_close(Report(invocation, debug=debug).finish)
     if ctx.invoked_subcommand is None:
         click.echo(ctx.get_help())
 

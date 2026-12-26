@@ -2,6 +2,8 @@
 
 ## Layout
 
+If Discogs or a proxy repeats an active credential in an error, the CLI replaces it with `(hidden)` before shortening the message. This applies to every command, including `auth login`, and to JSON, saved errors and the [`--debug` log](debugging.md).
+
 The CLI maps API errors to recovery-oriented messages with suggested next steps:
 
 ```

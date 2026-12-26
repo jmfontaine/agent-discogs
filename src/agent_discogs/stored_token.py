@@ -1,22 +1,20 @@
 """Storing a Discogs token in the macOS Keychain, and removing it, for `auth
 login`, `auth logout` and any other caller.
 
-A token is stored only once Discogs accepted it, and no result, no
-`StoredTokenError` and no `KeychainError` holds it. A request that failed raises
-the SDK's own error, which may lead to the request and the token it carried: report
-it through `errors.classify()`, which drops the request and hides a header value
-the transport quotes, though not a token that Discogs or a proxy repeats in its own
-message. Asking a person for the token belongs to the caller."""
+A token is stored only once Discogs accepted it. A refusal raises a
+`StoredTokenError`. Other failures raise an `OperationError` holding only
+the classified, redacted failure, never the original request, response or
+exception chain. Asking a person for the token belongs to the caller."""
 
 from __future__ import annotations
 
-import contextlib
 import re
 from typing import TYPE_CHECKING, Literal
 
 from discogs_sdk import AuthenticationError, resolve_auth_mode
 
 from agent_discogs import keychain
+from agent_discogs.errors import OperationError, classify
 
 if TYPE_CHECKING:
     from discogs_sdk import AuthMode
@@ -66,24 +64,26 @@ def store(invocation: Invocation, entered: str) -> str:
     """Store the token `entered`, without the whitespace around it, and return
     the username Discogs says it belongs to: one request (`GET
     /oauth/identity`), never answered from the cache. A refusal is a
-    `StoredTokenError`, a failed request its own error, and a Keychain that
-    refuses the token a `KeychainError`: nothing is stored in any of them."""
+    `StoredTokenError`, a failed request or write an `OperationError`.
+    Neither stores anything."""
     check(invocation)
     token = entered.strip()
     if not token:
         raise StoredTokenError("empty")
     if not _TOKEN.fullmatch(token):
         raise StoredTokenError("malformed")
-    username = None
-    with (
-        contextlib.suppress(AuthenticationError),
-        invocation.token_client(token) as discogs,
-    ):
-        username = discogs.user.identity().username
-    if username is None:  # raised here, so it is not chained to the SDK's error
-        raise StoredTokenError("rejected")
-    keychain.write(token)
-    return username
+    try:
+        with invocation.token_client(token) as discogs:
+            username = discogs.user.identity().username
+        keychain.write(token)
+    except AuthenticationError:
+        error: Exception = StoredTokenError("rejected")
+    except Exception as exc:  # noqa: BLE001 - no raw error may carry the token out
+        error = OperationError(classify(invocation, exc))
+    else:
+        return username
+    # Even `raise ... from None` would retain the original in __context__.
+    raise error
 
 
 def remove() -> bool:

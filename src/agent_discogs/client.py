@@ -159,6 +159,22 @@ class Invocation:
             )
         return self._credentials
 
+    def redact(self, text: str) -> str:
+        """Hide the credentials in use, without resolving them to report an
+        error. A failed Keychain read must not cause another one, and login
+        must hide the entered token, not the one in the environment."""
+        found = self._credentials
+        if not text or found is None or found.mode == "none":
+            return text
+        token = found.stored_token or found.token
+        if token:
+            return text.replace(token, "(hidden)")
+        # An app key or OAuth token can be a prefix of another credential.
+        values = (getattr(found, name) for name in _ARGUMENTS[found.mode])
+        for value in sorted(filter(None, values), key=len, reverse=True):
+            text = text.replace(value, "(hidden)")
+        return text
+
     def client(self) -> Discogs:
         """The Discogs SDK client, built on the first call, inside the cache
         scope.

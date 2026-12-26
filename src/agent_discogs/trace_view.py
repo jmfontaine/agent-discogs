@@ -16,6 +16,7 @@ from agent_discogs import sanitize, style
 from agent_discogs.config import CACHE_TTL_LABEL, UNKNOWN_CACHE_DIR, cache_dir
 
 if TYPE_CHECKING:
+    from agent_discogs.client import Invocation
     from agent_discogs.trace import Trace
 
 # Remaining requests at which the footer warns: a sixth of the authenticated
@@ -53,8 +54,12 @@ class _CountingWriter:
 class _SdkFormatter(logging.Formatter):
     """An SDK log line, without a credential a failed request quotes."""
 
+    def __init__(self, invocation: Invocation) -> None:
+        super().__init__("[sdk] %(message)s")
+        self._invocation = invocation
+
     def format(self, record: logging.LogRecord) -> str:
-        return sanitize.hide_header(super().format(record))
+        return sanitize.hide_header(self._invocation.redact(super().format(record)))
 
 
 def render_footer(trace: Trace, *, color: bool = False) -> str | None:
@@ -186,8 +191,8 @@ class Report:
     what reaches stdout and prints the SDK's log lines, from the moment it is
     created until `finish()`."""
 
-    def __init__(self, trace: Trace, *, debug: bool) -> None:
-        self._trace = trace
+    def __init__(self, invocation: Invocation, *, debug: bool) -> None:
+        self._invocation = invocation
         self._started = time.perf_counter()
         self._stdout: _CountingWriter | None = None
         self._log_handler: logging.Handler | None = None
@@ -197,7 +202,7 @@ class Report:
             sys.stdout = self._stdout  # type: ignore[assignment]
             handler = logging.StreamHandler(sys.stderr)
             handler.setLevel(logging.DEBUG)
-            handler.setFormatter(_SdkFormatter("[sdk] %(message)s"))
+            handler.setFormatter(_SdkFormatter(invocation))
             logger = logging.getLogger(_SDK_LOGGER)
             self._log_level = logger.level
             logger.setLevel(logging.DEBUG)
@@ -212,19 +217,19 @@ class Report:
             if self._stdout is not None:
                 sys.stdout = self._stdout.target
             color = style.enabled(sys.stderr)
-            footer = render_footer(self._trace, color=color)
+            footer = render_footer(self._invocation.trace, color=color)
             if footer:
                 print(footer, file=sys.stderr)
             if self._stdout is not None:
                 elapsed_ms = (time.perf_counter() - self._started) * 1000
                 panel = render_panel(
-                    self._trace,
+                    self._invocation.trace,
                     cache_dir=cache_dir(),
                     elapsed_ms=elapsed_ms,
                     stdout=self._stdout,
                     color=color,
                 )
-                print(panel, file=sys.stderr)
+                print(self._invocation.redact(panel), file=sys.stderr)
         finally:
             if self._log_handler is not None:
                 logger = logging.getLogger(_SDK_LOGGER)
