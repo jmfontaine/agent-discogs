@@ -23,8 +23,10 @@ command or by a test that opens its own `with Invocation()`. The
 releases and the master of one, whose requests a test can make fail
 (`test_releases.py` and `test_cli_release.py`). The
 `_Collection`/`_Harness` pair (used by the four `test_cli_collection*.py`
-modules) and the `_Account`/`_AccountHarness` pair (`test_cli_owned.py` and
-`test_cli_get_owned.py`) are the shared data and runners built on `_FakeAPI`.
+modules) and the `_Account`/`_AccountHarness` pair (`test_cli_owned.py`,
+`test_cli_get_owned.py` and `test_searches.py`) are the shared data and runners
+built on `_FakeAPI`; `_AddedCatalogue` answers it with releases by the date they
+were added (`test_cli_added_since.py` and `test_searches.py`).
 
 The `session` fixture runs one session of the agent evaluation (`evals/`) with a
 scripted model, for the two modules that test it.
@@ -58,6 +60,7 @@ import re
 import shlex
 import sys
 from collections.abc import Callable, Iterator, Mapping
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal
@@ -285,8 +288,8 @@ def serve_page(monkeypatch: pytest.MonkeyPatch) -> ServePage:
             "commands.get_inventory",
             "commands.get_releases",
             "commands.get_wantlist",
-            "commands.search",
             "pagination",
+            "searches",
         ):
             monkeypatch.setattr(f"agent_discogs.{module}.fetch_page", _fetch)
 
@@ -568,6 +571,59 @@ class _Catalogue:
         return {"pagination": pagination, key: rows}
 
 
+_NEWEST_ADDED = datetime(2026, 10, 1, 12, tzinfo=timezone(timedelta(hours=-7)))
+
+
+class _AddedCatalogue:
+    """`rows` releases behind a date-sorted release search, five a page, and
+    a `/releases/<id>` record for each. Release `i` was added `i` days before
+    2026-10-01 (newest first), so `--added-since 2026-09-25` keeps ids 0-6;
+    the ids in `unofficial` carry the "Unofficial Release" description, and
+    with `shuffled` release 3 claims a later date than release 2."""
+
+    def __init__(
+        self,
+        rows: int = 12,
+        *,
+        unofficial: frozenset[int] = frozenset(),
+        shuffled: bool = False,
+        hour: int = 12,
+    ) -> None:
+        self.rows, self.unofficial, self.shuffled = rows, unofficial, shuffled
+        self.newest = _NEWEST_ADDED.replace(hour=hour)
+
+    def __call__(self, path: str, params: dict[str, str]) -> object:
+        if path == "/database/search":
+            page, per = int(params.get("page", "1")), 5
+            ids = range((page - 1) * per, min(page * per, self.rows))
+            pages = -(-self.rows // per)
+            urls = {"next": "https://api.discogs.com/next"} if page < pages else {}
+            pagination = {"page": page, "pages": pages, "items": self.rows}
+            results = [{"id": i, "type": "release", "title": f"T{i}"} for i in ids]
+            return {"pagination": {**pagination, "urls": urls}, "results": results}
+        release_id = int(path.rsplit("/", 1)[1])
+        days_back = 1 if self.shuffled and release_id == 3 else release_id
+        added = (self.newest - timedelta(days=days_back)).isoformat()
+        descriptions = ["Album"]
+        if release_id in self.unofficial:
+            descriptions.append("Unofficial Release")
+        return {
+            "id": release_id,
+            "title": f"T{release_id}",
+            "artists": [
+                {"id": 9, "name": "Band", "join": "&"},
+                {"id": 7, "name": "Guest", "join": ""},
+            ],
+            "year": 2026,
+            "master_id": 300 + release_id,
+            "country": "US",
+            "labels": [{"id": 8, "name": "Lab", "catno": f"C{release_id}"}],
+            "formats": [{"name": "CD", "qty": "1", "descriptions": descriptions}],
+            "date_added": added,
+            "uri": f"https://www.discogs.com/release/{release_id}",
+        }
+
+
 def _tracks_fake(recorder: Callable[[], None]) -> SimpleNamespace:
     """A client serving `tracks @r123` whose lookup also runs `recorder`, the
     way the real client's `on_request` hook fires inside the SDK call."""
@@ -794,7 +850,8 @@ _TECHNO_REFS = [f"@r{1000 + n}" for n in _TECHNO]
 
 
 # The account `--owned`, `--wanted` and `get owned` read (`_Account`) and its
-# harness, shared by test_cli_owned.py and test_cli_get_owned.py.
+# harness, shared by test_cli_owned.py, test_cli_get_owned.py and
+# test_searches.py.
 class _Account:
     """Discogs as the token's user `me` sees it. Every listing holds releases
     1-5 (an artist's release 4 is a master; versions 2 and 3 are tagged

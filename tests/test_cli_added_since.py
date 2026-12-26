@@ -5,67 +5,13 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
 from click.testing import CliRunner, Result
 
 from agent_discogs import cli
-from tests.conftest import _FakeAPI, json_error
-
-_NEWEST_ADDED = datetime(2026, 10, 1, 12, tzinfo=timezone(timedelta(hours=-7)))
-
-
-class _AddedCatalogue:
-    """`rows` releases behind a date-sorted release search, five a page, and
-    a `/releases/<id>` record for each. Release `i` was added `i` days before
-    2026-10-01 (newest first), so `--added-since 2026-09-25` keeps ids 0-6;
-    the ids in `unofficial` carry the "Unofficial Release" description, and
-    with `shuffled` release 3 claims a later date than release 2."""
-
-    def __init__(
-        self,
-        rows: int = 12,
-        *,
-        unofficial: frozenset[int] = frozenset(),
-        shuffled: bool = False,
-        hour: int = 12,
-    ) -> None:
-        self.rows, self.unofficial, self.shuffled = rows, unofficial, shuffled
-        self.newest = _NEWEST_ADDED.replace(hour=hour)
-
-    def __call__(self, path: str, params: dict[str, str]) -> object:
-        if path == "/database/search":
-            page, per = int(params.get("page", "1")), 5
-            ids = range((page - 1) * per, min(page * per, self.rows))
-            pages = -(-self.rows // per)
-            urls = {"next": "https://api.discogs.com/next"} if page < pages else {}
-            pagination = {"page": page, "pages": pages, "items": self.rows}
-            results = [{"id": i, "type": "release", "title": f"T{i}"} for i in ids]
-            return {"pagination": {**pagination, "urls": urls}, "results": results}
-        release_id = int(path.rsplit("/", 1)[1])
-        days_back = 1 if self.shuffled and release_id == 3 else release_id
-        added = (self.newest - timedelta(days=days_back)).isoformat()
-        descriptions = ["Album"]
-        if release_id in self.unofficial:
-            descriptions.append("Unofficial Release")
-        return {
-            "id": release_id,
-            "title": f"T{release_id}",
-            "artists": [
-                {"id": 9, "name": "Band", "join": "&"},
-                {"id": 7, "name": "Guest", "join": ""},
-            ],
-            "year": 2026,
-            "master_id": 300 + release_id,
-            "country": "US",
-            "labels": [{"id": 8, "name": "Lab", "catno": f"C{release_id}"}],
-            "formats": [{"name": "CD", "qty": "1", "descriptions": descriptions}],
-            "date_added": added,
-            "uri": f"https://www.discogs.com/release/{release_id}",
-        }
-
+from tests.conftest import _AddedCatalogue, _FakeAPI, json_error
 
 _ADDED = ["search", "release", "--artist", "Band", "--added-since", "2026-09-25"]
 
@@ -225,6 +171,22 @@ class TestAddedSince:
         assert (len(document["results"]), document["total"]) == (3, 7)
         text, _ = self._run(*argv)
         assert "(3 of 7 results, newest first)" in text.stdout.splitlines()[0]
+
+    def test_a_default_limit_is_checked_but_cuts_no_row(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A program that runs the CLI may set defaults (click's default_map)."""
+        api = self._api(monkeypatch)
+        argv = [*_ADDED, "--release-type", "all", "--json"]
+        for limit in (0, 101):
+            defaults = {"search": {"limit": limit}}
+            bad = CliRunner().invoke(cli, argv, default_map=defaults)
+            assert "--limit must be between" in json_error(bad)["message"]
+        assert api.sends == []
+        defaults = {"search": {"limit": 3, "format_": "CD"}}
+        found = CliRunner().invoke(cli, argv, default_map=defaults)
+        assert len(json.loads(found.stdout)["results"]) == 7
+        assert api.sends[0][1]["format"] == "CD"
 
     def test_rendering_failure_is_inside_the_boundary(
         self, monkeypatch: pytest.MonkeyPatch

@@ -301,7 +301,7 @@ class TestSearchCommand:
         def _boom(*_a: object, **_kw: object) -> None:
             raise AssertionError("API call made before flag validation")
 
-        self._monkeypatch.setattr("agent_discogs.commands.search.fetch_page", _boom)
+        self._monkeypatch.setattr("agent_discogs.searches.fetch_page", _boom)
         self._monkeypatch.setattr("agent_discogs.pagination.fetch_page", _boom)
 
     def test_search_page_rejected_on_filtered_path(self) -> None:
@@ -320,6 +320,33 @@ class TestSearchCommand:
         self._forbid_fetch()
         result = CliRunner().invoke(cli, ["search", "test", "--after", "garbage"])
         assert text_error(result).startswith("✗ Invalid --after cursor")
+
+    @pytest.mark.parametrize(
+        ("argv", "message"),
+        [
+            # What is searched for, before --full.
+            ("release --limit 0 --full", "No search query or filters provided."),
+            ("artist --credit x --limit 0 --full", "--credit matches the credits"),
+            ("release x --limit 0 --added-since 2026-09-25 --desc", "--limit must be"),
+            ("release x --added-since 2026-09-25 --page 2 --desc --full", "--added-s"),
+            ("x --desc --full", "--desc needs --sort date_added."),
+            ("x --sort date_added --full", "--sort works only on release searches"),
+            # How it is read, after --full.
+            ("x --page 2 --full", "--full requires --json."),
+            ("master x --page 2 --owned", "--page is not available"),
+            ("artist x --after 2:0 --owned", "--after only continues"),
+            ("master x --wanted --owned --max-requests 0", "--owned marks release"),
+            ("artist x --max-requests 0", "--max-requests caps a client-side"),
+            ("x --after nope --max-requests 0", "--max-requests must be 1 or more"),
+            ("x --after nope --owned", "Invalid --after cursor"),
+        ],
+    )
+    def test_the_first_of_several_mistakes_is_reported(
+        self, argv: str, message: str
+    ) -> None:
+        self._forbid_fetch()
+        result = CliRunner().invoke(cli, ["search", *argv.split()])
+        assert text_error(result).startswith(f"✗ {message}")
 
     def test_search_server_side_pagination(self) -> None:
         """--release-type all pages server-side with --page and no ≤ bound."""
@@ -417,9 +444,7 @@ class TestSearchCommand:
             item = SearchResult(id=1, type="artist", title="Test")
             return PageResult(items=[item], page=1, total_items=1, total_pages=1)
 
-        self._monkeypatch.setattr(
-            "agent_discogs.commands.search.fetch_page", _capture_fetch
-        )
+        self._monkeypatch.setattr("agent_discogs.searches.fetch_page", _capture_fetch)
         result = CliRunner().invoke(cli, ["search", "artist", "test"])
         assert result.exit_code == 0
         # Direct path uses per_page=limit (5), not a scan's full 100-row page

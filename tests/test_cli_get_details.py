@@ -342,7 +342,7 @@ class TestUnknownDates:
         def page(*_a: object, **_kw: object) -> PageResult:
             return PageResult(items=[item], page=1, total_items=1, total_pages=1)
 
-        monkeypatch.setattr("agent_discogs.commands.search.fetch_page", page)
+        monkeypatch.setattr("agent_discogs.searches.fetch_page", page)
         monkeypatch.setattr("agent_discogs.pagination.fetch_page", page)
 
     def test_year_zero_is_omitted_from_text(self) -> None:
