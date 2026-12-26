@@ -22,10 +22,8 @@ from agent_discogs.json_output import dumps
 from tests.conftest import _FakeAPI
 
 
-def _mock_api(
-    monkeypatch: pytest.MonkeyPatch, module: str, routes: dict[str, object]
-) -> None:
-    """Point `module`'s `get_client` at a real SDK client whose transport
+def _mock_api(monkeypatch: pytest.MonkeyPatch, routes: dict[str, object]) -> None:
+    """Make every invocation use a real SDK client whose transport
     answers from `routes`, so the command sees the SDK's own models instead of
     fakes. A route maps a URL path to a JSON body, or to `(status, body)` with
     a text or JSON body; any other path is a 404. No retries, so a 5xx fails
@@ -44,7 +42,7 @@ def _mock_api(
         max_retries=0,
         http_client=httpx2.Client(transport=httpx2.MockTransport(handler)),
     )
-    monkeypatch.setattr(f"agent_discogs.commands.{module}.get_client", lambda: client)
+    monkeypatch.setattr("agent_discogs.client._build", lambda _invocation: client)
 
 
 class TestUnknownSearchTypes:
@@ -68,7 +66,7 @@ class TestUnknownSearchTypes:
         self._monkeypatch = monkeypatch
         page = {"page": 1, "pages": 1, "items": len(self.ROWS), "per_page": 50}
         body = {"pagination": page, "results": list(self.ROWS)}
-        _mock_api(monkeypatch, "search", {"/database/search": body})
+        _mock_api(monkeypatch, {"/database/search": body})
 
     def test_text_rows(self) -> None:
         result = CliRunner().invoke(cli, ["search", "nin"])
@@ -151,8 +149,7 @@ class TestNonUtf8Stdout:
                 "results": [{**release, "type": "release"}],
             },
         }
-        _mock_api(monkeypatch, "get", routes)
-        _mock_api(monkeypatch, "search", routes)
+        _mock_api(monkeypatch, routes)
 
     @pytest.mark.parametrize(
         ("charset", "shown"),
@@ -219,8 +216,7 @@ class TestJsonEncoding:
                 "results": [{**release, "type": "release"}],
             },
         }
-        _mock_api(monkeypatch, "get", routes)
-        _mock_api(monkeypatch, "search", routes)
+        _mock_api(monkeypatch, routes)
 
     ARGVS = (
         ("get", "release", "--json", "-v", "@r1"),
@@ -366,8 +362,7 @@ class TestControlCharacters:
                 "results": [{**release, "type": "release"}],
             },
         }
-        _mock_api(monkeypatch, "get", routes)
-        _mock_api(monkeypatch, "search", routes)
+        _mock_api(monkeypatch, routes)
 
     def _assert_no_raw(self, text: str) -> None:
         for ch in self.RAW:

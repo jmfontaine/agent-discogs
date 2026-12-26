@@ -144,7 +144,7 @@ def test_doc_ref_is_known_and_prose_agrees(
 @pytest.mark.skipif(not os.environ.get("DISCOGS_TOKEN"), reason="needs DISCOGS_TOKEN")
 @pytest.mark.parametrize(("ref", "expected"), sorted(KNOWN_REFS.items()))
 def test_doc_ref_resolves_to_named_entity(ref: str, expected: tuple[str, str]) -> None:
-    # Not get_client(): its on-disk cache would answer a recent lookup without
+    # Not an Invocation: its on-disk cache would answer a recent lookup without
     # asking the API, and would read and write the developer's real cache dir.
     events: list[RequestEvent] = []
     entity_type, entity_id = parse_ref(ref)

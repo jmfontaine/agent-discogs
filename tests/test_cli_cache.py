@@ -26,8 +26,8 @@ from tests.conftest import (
 class TestCacheCommand:
     def test_cache_clear(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
-            "agent_discogs.commands.cache.cache_client",
-            lambda: fake(clear_cache=lambda: None),
+            "agent_discogs.client._build",
+            lambda _invocation: fake(clear_cache=lambda: None),
         )
         result = CliRunner().invoke(cli, ["cache", "clear"])
         assert result.exit_code == 0
@@ -58,14 +58,16 @@ class _CacheScope:
 class TestCacheFlags:
     @pytest.fixture(autouse=True)
     def _scoped_client(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The real get_client() over a fake client, so the pending scope
-        is entered the way a real run enters it."""
+        """A real invocation over a fake client, so the cache scope is entered
+        the way a real run enters it."""
         self.log: list[str] = []
         self.scoped = _tracks_fake(lambda: self.log.append("request"))
         self.scoped.cache_only = _CacheScope(self.log, "cache_only")
         self.scoped.no_cache = _CacheScope(self.log, "no_cache")
         self.scoped.close = lambda: None
-        monkeypatch.setattr("agent_discogs.client._build", lambda: self.scoped)
+        monkeypatch.setattr(
+            "agent_discogs.client._build", lambda _invocation: self.scoped
+        )
 
     def test_both_flags_is_a_usage_error(self) -> None:
         result = CliRunner().invoke(cli, ["--cached", "--fresh", "status"])

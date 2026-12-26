@@ -5,9 +5,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from discogs_sdk import CurrencyCode, Discogs
+from discogs_sdk import CurrencyCode
 
 from agent_discogs import account
+from agent_discogs.client import Invocation
 from agent_discogs.commands.get_common import amount, fresh, price_error
 from agent_discogs.commands.get_help import NounHelp
 from agent_discogs.errors import classify, error_document
@@ -90,7 +91,7 @@ def wantlist_error(
 
 
 def get_wantlist(
-    client: Discogs,
+    invocation: Invocation,
     *,
     page: int | None,
     limit: int,
@@ -105,9 +106,9 @@ def get_wantlist(
     keeps the wants for sale, one stats request each. Returns the text or
     JSON document, and whether a want's stats were a `--cached` miss."""
     # The username, before the listing, so --max-requests counts it first.
-    user = account.user(client)
+    user = account.user(invocation)
     if for_sale:
-        check = ForSale(client, max_price=max_price, currency=currency)
+        check = ForSale(invocation.client(), max_price=max_price, currency=currency)
         result = fetch_filtered_page(
             user.wantlist.list,
             limit=limit,
@@ -126,7 +127,7 @@ def get_wantlist(
         for row, want in zip(document["results"], result.items, strict=True):
             if want.id in misses:
                 context = f"Want {make_ref('release', want.id)}"
-                row["error"] = error_document(misses[want.id], context)
+                row["error"] = error_document(invocation, misses[want.id], context)
             elif want.id in markets:
                 row["market"] = project_market(markets[want.id])
         return document, bool(misses)
@@ -144,7 +145,7 @@ def get_wantlist(
     filters = {"max-price": shown, "currency": currency}
     text = format_wantlist(
         result.items,
-        account.username(client),
+        account.username(invocation),
         result.page,
         result.total_items,
         footer_cmd,
@@ -153,6 +154,6 @@ def get_wantlist(
         stop=result.stop,
         header_resent=fresh(),
         markets=markets,
-        misses={rid: classify(exc).message for rid, exc in misses.items()},
+        misses={rid: classify(invocation, exc).message for rid, exc in misses.items()},
     )
     return text, bool(misses)

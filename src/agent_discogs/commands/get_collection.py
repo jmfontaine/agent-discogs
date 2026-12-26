@@ -7,9 +7,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from discogs_sdk import Discogs
-
 from agent_discogs import account, trace
+from agent_discogs.client import Invocation
 from agent_discogs.collection import (
     ALL_FOLDER,
     CollectionRead,
@@ -190,10 +189,10 @@ def collection_error(
     return None
 
 
-def get_collection_value(client: Discogs, mode: Mode) -> Any:
+def get_collection_value(invocation: Invocation, mode: Mode) -> Any:
     """`get collection --value`: the collection's value in the user's
     currency. `--full` prints the record as Discogs sent it, unparsed."""
-    found = valuation(client)
+    found = valuation(invocation)
     if mode.full:
         return {"currency": found.currency, "value": full_dump(found.record)}
     amounts = found.amounts()
@@ -221,7 +220,7 @@ class _CollectionStart:
 
 
 def _prepare_collection(
-    client: Discogs,
+    invocation: Invocation,
     *,
     folder: str | None,
     names: bool,
@@ -238,12 +237,16 @@ def _prepare_collection(
     row to name and no folder to resolve, and the folder id is None, as
     nothing will be read.
     """
-    user = account.user(client)
+    user = account.user(invocation)
     if _cap_spent(max_requests):
         return _CollectionStart(user, {}, None, None)
-    found = folder_names(user) if names or folder is not None else {}
+    found = folder_names(invocation, user) if names or folder is not None else {}
     read_folder = ALL_FOLDER if folder is None else folder_id(found, folder)
-    custom = custom_fields(user) if fields and not _cap_spent(max_requests) else None
+    custom = (
+        custom_fields(invocation, user)
+        if fields and not _cap_spent(max_requests)
+        else None
+    )
     return _CollectionStart(user, found, read_folder, custom)
 
 
@@ -265,7 +268,7 @@ def _read_collection(
 
 
 def get_collection(
-    client: Discogs,
+    invocation: Invocation,
     *,
     page: int | None,
     limit: int,
@@ -284,7 +287,7 @@ def get_collection(
     # --full names folders by id, so it reads the list only to resolve
     # --folder; the fields list follows it, also counted by --max-requests.
     start = _prepare_collection(
-        client,
+        invocation,
         folder=folder,
         names=not mode.full,
         fields=fields,
@@ -329,7 +332,7 @@ def get_collection(
     shown = {"folder": folder, **filters} if folder is not None else filters
     return format_collection(
         result.items,
-        account.username(client),
+        account.username(invocation),
         result.page,
         result.total_items,
         footer_cmd,
@@ -343,7 +346,7 @@ def get_collection(
 
 
 def get_collection_counts(
-    client: Discogs,
+    invocation: Invocation,
     *,
     key: str,
     top: int | None,
@@ -359,7 +362,7 @@ def get_collection_counts(
     gives the counts of the part read, flagged incomplete."""
     # Nothing printed names a folder: the list is read only for --folder.
     start = _prepare_collection(
-        client, folder=folder, names=False, fields=False, max_requests=max_requests
+        invocation, folder=folder, names=False, fields=False, max_requests=max_requests
     )
     kept, read = _read_collection(start, filters, max_requests=max_requests)
     counts = count_records(kept, key)
@@ -377,12 +380,12 @@ def get_collection_counts(
         }
     shown = {"folder": folder, **filters} if folder is not None else filters
     return format_collection_counts(
-        account.username(client), key, counts, read, filters=shown, top=top
+        account.username(invocation), key, counts, read, filters=shown, top=top
     )
 
 
 def get_collection_groups(
-    client: Discogs,
+    invocation: Invocation,
     *,
     view: Literal["distinct", "duplicates"],
     kind: str,
@@ -401,7 +404,7 @@ def get_collection_groups(
     # As the listing: --full names folders by id, and --fields reads the
     # fields list after the folder list, both counted by --max-requests.
     start = _prepare_collection(
-        client,
+        invocation,
         folder=folder,
         names=not mode.full,
         fields=fields,
@@ -434,7 +437,7 @@ def get_collection_groups(
     shown = {"folder": folder, **filters} if folder is not None else filters
     render = format_collection_distinct if distinct else format_collection_duplicates
     return render(
-        account.username(client),
+        account.username(invocation),
         kind,
         found,
         read,
@@ -445,7 +448,7 @@ def get_collection_groups(
 
 
 def get_collection_random(
-    client: Discogs,
+    invocation: Invocation,
     *,
     count: int,
     filters: dict[str, str],
@@ -462,7 +465,7 @@ def get_collection_random(
     # As the listing: --full names folders by id, and --fields reads the
     # fields list after the folder list, both counted by --max-requests.
     start = _prepare_collection(
-        client,
+        invocation,
         folder=folder,
         names=not mode.full,
         fields=fields,
@@ -491,7 +494,7 @@ def get_collection_random(
         return document
     shown = {"folder": folder, **filters} if folder is not None else filters
     return format_collection_random(
-        account.username(client),
+        account.username(invocation),
         picked,
         count,
         population,

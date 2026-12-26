@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import functools
 import sys
 from typing import Any
 
 import click
 
-from agent_discogs import client, style, trace
+from agent_discogs import style, trace
+from agent_discogs.client import CacheScope, Invocation
 from agent_discogs.commands.auth import auth
 from agent_discogs.commands.cache import cache
 from agent_discogs.commands.completion import completion
@@ -215,9 +215,11 @@ class AliasGroup(click.Group):
         except BrokenPipeError:
             raise
         # Last-resort boundary: any escaped exception becomes agent-readable text
-        # instead of a traceback.
+        # instead of a traceback. The group callback has opened the invocation by
+        # then: before that, it raises usage errors only.
         except Exception as e:  # noqa: BLE001
-            print(format_error(e, color=style.enabled(sys.stderr)), file=sys.stderr)
+            text = format_error(ctx.obj, e, color=style.enabled(sys.stderr))
+            print(text, file=sys.stderr)
             sys.exit(1)
 
 
@@ -390,19 +392,18 @@ def cli(
         msg = "--cached and --fresh are mutually exclusive."
         raise click.UsageError(msg)
     # Close callbacks run last registered first: registered before begin(), the
-    # closer runs after finish() has printed, so the --debug panel measures
-    # the cache before closing checkpoints its WAL away. The budget summary,
-    # registered first, prints last, after the footer and the panel.
+    # invocation closes after finish() has printed, so the --debug panel
+    # measures the cache before closing checkpoints its WAL away. The budget
+    # summary, registered first, prints last, after the footer and the panel.
+    # Commands get the invocation with `click.pass_obj`. Opening it builds no
+    # client: the subcommand has not validated its flags yet.
     if budget_json:
         ctx.call_on_close(_print_budget)
-    ctx.call_on_close(functools.partial(client.close_client, ctx))
+    scope: CacheScope | None = "cache_only" if cached else None
+    if fresh:
+        scope = "no_cache"
+    ctx.obj = ctx.with_resource(Invocation(cache_scope=scope, paced=wait))
     trace.begin(ctx, debug=debug)
-    if cached:
-        client.request_cache_scope(ctx, "cache_only")
-    elif fresh:
-        client.request_cache_scope(ctx, "no_cache")
-    if wait:
-        client.request_pacing(ctx)
     if ctx.invoked_subcommand is None:
         click.echo(ctx.get_help())
 

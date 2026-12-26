@@ -1,5 +1,5 @@
-"""Tests for the client `get_client()` builds: what it sends, reports and caches,
-and how long it lives."""
+"""Tests for an `Invocation`'s client: what it sends, reports and caches, and
+how long it lives."""
 
 from __future__ import annotations
 
@@ -14,14 +14,13 @@ from discogs_sdk import AuthMode, Discogs, DiscogsAPIError
 
 import agent_discogs.client as client_module
 from agent_discogs import cli, trace
-from agent_discogs.client import credentials, get_client
+from agent_discogs.client import Invocation
 from agent_discogs.config import CACHE_TTL
 from tests.conftest import (
     USER_AGENT,
     FakeKeychain,
     RealSdk,
     _tracks_fake,
-    invocation,
 )
 
 _ALBUM = {"id": 1, "title": "Album"}
@@ -30,8 +29,9 @@ _CONSUMER = {"DISCOGS_CONSUMER_KEY": "k", "DISCOGS_CONSUMER_SECRET": "s"}
 _ACCESS = {"DISCOGS_ACCESS_TOKEN": "a", "DISCOGS_ACCESS_TOKEN_SECRET": "b"}
 
 
-class TestGetClient:
-    """`get_client()` with the real `Discogs` class; only HTTP is faked."""
+class TestClient:
+    """`Invocation.client()` with the real `Discogs` class; only HTTP is
+    faked."""
 
     @pytest.fixture(autouse=True)
     def _real_client(
@@ -42,31 +42,31 @@ class TestGetClient:
         self.status = 200
         real_sdk.respond = lambda _request: httpx2.Response(self.status, json=_ALBUM)
         monkeypatch.setattr(trace, "_trace", trace.Trace())
-        with invocation():
+        with Invocation() as self.invocation:
             yield
 
     def _events(self) -> list[tuple[str, int | None]]:
         return [(e.source, e.status_code) for e in trace._trace.events]
 
     def test_one_client_per_invocation(self) -> None:
-        first = get_client()
-        assert get_client() is first
-        with invocation():
-            assert get_client() is not first
+        first = self.invocation.client()
+        assert self.invocation.client() is first
+        with Invocation() as other:
+            assert other.client() is not first
 
     def test_building_it_opens_no_cache(self) -> None:
-        get_client()
+        self.invocation.client()
         assert not self.cache_dir.exists()
         assert self.sdk.sends == []
 
     def test_repeat_request_is_served_from_the_cache_dir(self) -> None:
-        assert get_client().releases.get(1).title == "Album"
-        assert get_client().releases.get(1).title == "Album"
+        assert self.invocation.client().releases.get(1).title == "Album"
+        assert self.invocation.client().releases.get(1).title == "Album"
         assert self.sdk.sends == ["/releases/1"]
         assert (self.cache_dir / "cache.db").is_file()
 
     def test_names_agent_discogs_in_the_user_agent(self) -> None:
-        assert get_client().releases.get(1).title == "Album"
+        assert self.invocation.client().releases.get(1).title == "Album"
         assert self.sdk.user_agents == [USER_AGENT]
 
     def test_serves_what_a_client_with_another_user_agent_cached(self) -> None:
@@ -77,18 +77,18 @@ class TestGetClient:
         ) as earlier:
             assert earlier.releases.get(1).title == "Album"
         assert self.sdk.user_agents[0] != USER_AGENT
-        assert get_client().releases.get(1).title == "Album"
+        assert self.invocation.client().releases.get(1).title == "Album"
         assert self.sdk.sends == ["/releases/1"]
 
     def test_every_request_reaches_the_trace(self) -> None:
         for _ in range(2):  # the attribute read is what sends the lookup
-            assert get_client().releases.get(1).title == "Album"
+            assert self.invocation.client().releases.get(1).title == "Album"
         assert self._events() == [("network", 200), ("cache", 200)]
         assert trace.sends() == 1
 
     def test_a_server_error_is_sent_once_without_sleeping(self) -> None:
         self.status = 503
-        release = get_client().releases.get(1)
+        release = self.invocation.client().releases.get(1)
         with pytest.raises(DiscogsAPIError) as failure:
             _ = release.title
         assert failure.value.status_code == 503
@@ -97,13 +97,8 @@ class TestGetClient:
         assert self.sdk.sleeps == []
 
 
-def test_needs_a_click_context() -> None:
-    with pytest.raises(RuntimeError, match="no active click context"):
-        get_client()
-
-
 class TestCredentials:
-    """Which credentials `credentials()` selects, and what selecting them
+    """Which credentials an invocation selects, and what selecting them
     costs."""
 
     @pytest.mark.parametrize("stored", [None, "stored-token"])
@@ -144,7 +139,7 @@ class TestCredentials:
             monkeypatch.setenv(name, value)
         if stored:
             fake_keychain.stored = stored
-        found = credentials()
+        found = Invocation().credentials()
         uses_stored = mode == "none" and stored is not None
         assert found.mode == ("token" if uses_stored else mode)
         assert found.stored_token == (stored if uses_stored else None)
@@ -206,8 +201,8 @@ class TestInvocationLifetime:
         """Append `close` to `self.log` when a built client is closed."""
         build = client_module._build
 
-        def _build() -> Discogs:
-            discogs = build()
+        def _build(invocation: Invocation) -> Discogs:
+            discogs = build(invocation)
             close = discogs.close
 
             def _close() -> None:
@@ -271,6 +266,36 @@ class TestInvocationLifetime:
         assert CliRunner().invoke(cli, ["status"]).exit_code == 0
         assert (self.sdk.clients, self.log) == ([], [])
 
+    @pytest.mark.parametrize(
+        ("argv", "exit_code", "stdout", "stderr"),
+        [
+            (["--help"], 0, "Commands:", ""),
+            (["completion", "zsh"], 0, "#compdef agent-discogs", ""),
+            (
+                ["get", "release", "@r1", "--full"],
+                1,
+                "",
+                "✗ --full requires --json.\n",
+            ),
+        ],
+        ids=["help", "completion", "rejected flag"],
+    )
+    def test_what_sends_nothing_reads_no_credentials(
+        self,
+        fake_keychain: FakeKeychain,
+        argv: list[str],
+        exit_code: int,
+        stdout: str,
+        stderr: str,
+    ) -> None:
+        self.monkeypatch.delenv("DISCOGS_TOKEN")
+        fake_keychain.stored = "stored-token"
+        result = CliRunner().invoke(cli, argv)
+        assert (result.exit_code, result.stderr) == (exit_code, stderr)
+        assert stdout in result.stdout
+        assert bool(result.stdout) is bool(stdout)
+        assert (fake_keychain.calls, self.sdk.clients) == ([], [])
+
     def test_closed_after_the_footer_and_panel(self) -> None:
         self._log_closes()
         self.monkeypatch.setattr(trace, "finish", lambda: self.log.append("finish"))
@@ -285,7 +310,7 @@ def test_a_failing_close_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> Non
     def _run(close: object) -> tuple[int, str, str]:
         client = _tracks_fake(lambda: None)
         client.close = close
-        monkeypatch.setattr(client_module, "_build", lambda: client)
+        monkeypatch.setattr(client_module, "_build", lambda _invocation: client)
         result = CliRunner().invoke(cli, ["tracks", "@r123"])
         return result.exit_code, result.stdout, result.stderr
 

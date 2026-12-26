@@ -1,5 +1,5 @@
-"""`--wait`: the SDK's opt-in pacing, over the client `get_client()` builds, on
-a clock the tests advance (a sleep advances it too)."""
+"""`--wait`: the SDK's opt-in pacing, over the client an invocation builds, on a
+clock the tests advance (a sleep advances it too)."""
 
 from __future__ import annotations
 

@@ -73,8 +73,8 @@ def _refuse(*_args: object, **_kwargs: object) -> None:
 def offline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Fails a test that builds a client or looks for credentials, and gives
     the cache directory, which nothing may create."""
-    for name in ("_build", "credentials"):
-        monkeypatch.setattr(f"agent_discogs.client.{name}", _refuse)
+    monkeypatch.setattr("agent_discogs.client._build", _refuse)
+    monkeypatch.setattr("agent_discogs.client.Invocation.credentials", _refuse)
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     return tmp_path / "cache"
 

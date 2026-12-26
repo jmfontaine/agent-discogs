@@ -9,8 +9,9 @@ import functools
 import shlex
 from typing import Any
 
-from discogs_sdk import CurrencyCode, Discogs
+from discogs_sdk import CurrencyCode
 
+from agent_discogs.client import Invocation
 from agent_discogs.collection import mark_rows_with, stat_copies, stat_wanted
 from agent_discogs.commands.get_common import fresh, price_error
 from agent_discogs.commands.get_help import NounHelp
@@ -162,7 +163,7 @@ def _header_resent(max_requests: int | None) -> bool:
 
 
 def _get_label_releases(
-    client: Discogs,
+    invocation: Invocation,
     entity_id: int,
     *,
     page: int | None,
@@ -181,7 +182,7 @@ def _get_label_releases(
     # A lazy proxy: reading .name sends the request, so only the text header
     # pays for it. It is read before the scan so that, under --max-requests,
     # the lookup the output needs counts first.
-    label = client.labels.get(entity_id)
+    label = invocation.client().labels.get(entity_id)
     label_name = "" if mode.json else label.name
     label_ref = make_ref("label", entity_id)
 
@@ -230,7 +231,7 @@ def _get_label_releases(
 
 
 def get_releases(
-    client: Discogs,
+    invocation: Invocation,
     entity_type: str,
     entity_id: int,
     *,
@@ -249,7 +250,7 @@ def get_releases(
     """An artist's releases, or with a label ref the label's catalogue."""
     if entity_type == "label":
         return _get_label_releases(
-            client,
+            invocation,
             entity_id,
             page=page,
             limit=limit,
@@ -263,7 +264,7 @@ def get_releases(
 
     # A lazy proxy: reading .name sends the request, so only the text header
     # pays for it (as for a label's catalogue), before the scan.
-    artist = client.artists.get(entity_id)
+    artist = invocation.client().artists.get(entity_id)
     artist_name = "" if mode.json else artist.name
     artist_ref = make_ref("artist", entity_id)
 
@@ -321,7 +322,7 @@ def _is_unofficial_version(version: Any) -> bool:
 
 
 def get_versions(
-    client: Discogs,
+    invocation: Invocation,
     entity_type: str,
     entity_id: int,
     ref_string: str,
@@ -352,7 +353,7 @@ def get_versions(
     # endpoint. Either way the title is read only for the text header: free on
     # the fetched release, one lazy-proxy request for a master ref.
     if entity_type == "release":
-        release = client.releases.get(entity_id)
+        release = invocation.client().releases.get(entity_id)
         if not release.master_id:
             message = (
                 f"{ref_string} is a release with no master. "
@@ -368,7 +369,7 @@ def get_versions(
         master_id = release.master_id
         titled = release
     else:
-        titled = client.masters.get(master_id)
+        titled = invocation.client().masters.get(master_id)
 
     master_ref = make_ref("master", master_id)
     scan = versions_scan(release_type, by_format=bool(format))
@@ -384,7 +385,7 @@ def get_versions(
     # pages server-side with an exact total.
     server_unofficial = release_type == "unofficial" and not scan
     listing = functools.partial(
-        client.masters.get(master_id).versions.list,
+        invocation.client().masters.get(master_id).versions.list,
         country=country,
         format=UNOFFICIAL if server_unofficial else format,
         label=label,
@@ -405,7 +406,7 @@ def get_versions(
     # the scan's own 429.
     read = (
         read_markets(
-            client,
+            invocation,
             result.items,
             currency=currency,
             listing_stop=result.stop,
@@ -420,7 +421,7 @@ def get_versions(
             result, project_master_version, owned=owned, wanted=wanted, mode=mode
         )
         if read is not None:
-            _mark_markets(document, result.items, read)
+            _mark_markets(invocation, document, result.items, read)
         return document, missed
 
     footer_cmd = next_page_cmd(
@@ -455,19 +456,24 @@ def get_versions(
         owned=owned,
         wanted=wanted,
         market=read,
-        misses={rid: classify(exc).message for rid, exc in misses.items()},
+        misses={rid: classify(invocation, exc).message for rid, exc in misses.items()},
     )
     return text, missed
 
 
-def _mark_markets(document: dict[str, Any], items: list[Any], read: MarketRead) -> None:
+def _mark_markets(
+    invocation: Invocation,
+    document: dict[str, Any],
+    items: list[Any],
+    read: MarketRead,
+) -> None:
     """Give each row of a `get versions --market` document (projected or
     `--full`) its `market` object, `null` when not checked, or the `error` of
     its `--cached` miss; and the document its `market_read` object."""
     for row, version in zip(document["results"], items, strict=True):
         if version.id in read.misses:
             context = f"Market {make_ref('release', version.id)}"
-            row["error"] = error_document(read.misses[version.id], context)
+            row["error"] = error_document(invocation, read.misses[version.id], context)
         elif version.id in read.markets:
             row["market"] = project_market(
                 read.markets[version.id], blocked=version.id in read.blocked

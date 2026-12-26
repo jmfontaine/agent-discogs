@@ -6,8 +6,9 @@ from __future__ import annotations
 import functools
 from typing import Any
 
-from discogs_sdk import CurrencyCode, Discogs, NotFoundError
+from discogs_sdk import CurrencyCode, NotFoundError
 
+from agent_discogs.client import Invocation
 from agent_discogs.collection import mark_rows, ownership_of
 from agent_discogs.commands.get_common import amount, fresh, price_error
 from agent_discogs.commands.get_help import NounHelp
@@ -123,7 +124,7 @@ def inventory_cap_error(*, scans: bool, owned: bool) -> str | None:
 
 
 def get_inventory(
-    client: Discogs,
+    invocation: Invocation,
     username: str,
     *,
     page: int | None,
@@ -146,7 +147,9 @@ def get_inventory(
     when that read stops short; against an empty wantlist read whole it reads
     the first page alone, for the totals. `condition` and `sleeve` are grade
     names (`GRADES` keys); `max_price` comes with its `currency`."""
-    wants = read_wantlist(client, max_requests=max_requests) if in_wantlist else None
+    wants = (
+        read_wantlist(invocation, max_requests=max_requests) if in_wantlist else None
+    )
     # inventory_error lets through both or neither.
     cap = None if max_price is None or currency is None else (max_price, currency)
     check = Filter(
@@ -157,7 +160,8 @@ def get_inventory(
         wanted=None if wants is None else wants.ids,
     )
     listing = functools.partial(
-        client.users.get(username).inventory.list, **sort_params(sort, desc)
+        invocation.client().users.get(username).inventory.list,
+        **sort_params(sort, desc),
     )
     # Only the inventory pages are read here (`Filter` sends nothing), so a
     # 404 is the seller's.
@@ -179,7 +183,7 @@ def get_inventory(
         raise UnknownSellerError from exc
 
     ownership = (
-        ownership_of(client, result, max_requests=max_requests) if owned else None
+        ownership_of(invocation, result, max_requests=max_requests) if owned else None
     )
     if mode.json:
         document = mode.page(result, project_listing)

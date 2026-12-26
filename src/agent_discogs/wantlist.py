@@ -24,6 +24,8 @@ from agent_discogs.pagination import ScanStop, rate_limited_stop
 if TYPE_CHECKING:
     from discogs_sdk import CurrencyCode, Discogs, Price
 
+    from agent_discogs.client import Invocation
+
 
 @dataclass(frozen=True)
 class Market:
@@ -79,7 +81,7 @@ class MarketRead:
 
 
 def read_markets(
-    client: Discogs,
+    invocation: Invocation,
     rows: list[Any],
     *,
     currency: CurrencyCode | None,
@@ -93,6 +95,7 @@ def read_markets(
     if listing_stop is not None and listing_stop.reason == "rate_limited":
         return MarketRead(len(rows), stop=listing_stop, unsent=True)
     read = MarketRead(len(rows))
+    client = invocation.client()
     for row in rows:
         stats = client.releases.get(row.id).marketplace_stats.get(curr_abbr=currency)
         try:

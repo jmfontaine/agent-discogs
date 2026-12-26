@@ -281,7 +281,7 @@ class TestInclude:
     def test_rejected_before_a_client_is_built(
         self, monkeypatch: pytest.MonkeyPatch, argv: list[str], message: str
     ) -> None:
-        def unbuilt() -> None:
+        def unbuilt(_invocation: object) -> None:
             pytest.fail("a client was built")
 
         monkeypatch.setattr(client_module, "_build", unbuilt)

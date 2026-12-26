@@ -13,16 +13,10 @@ import math
 import re
 from typing import TYPE_CHECKING, Any
 
-import click
-
-from agent_discogs.client import auth_mode
-
 if TYPE_CHECKING:
-    from discogs_sdk import AuthMode, Discogs
+    from discogs_sdk import AuthMode
 
-# ctx.meta key (shared by every context of one invocation) for the username,
-# looked up once even when `--fresh` sends every request again.
-_USERNAME = "agent_discogs.username"
+    from agent_discogs.client import Invocation
 
 
 class UserRequiredError(Exception):
@@ -36,10 +30,10 @@ class UserRequiredError(Exception):
         self.mode = mode
 
 
-def require_user(feature: str) -> None:
+def require_user(invocation: Invocation, feature: str) -> None:
     """Raise `UserRequiredError` unless the credentials belong to a user: a
     token or OAuth. Sends nothing, so it runs before any request."""
-    mode = auth_mode()
+    mode = invocation.credentials().mode
     if mode not in ("token", "oauth"):
         raise UserRequiredError(feature, mode)
 
@@ -55,28 +49,29 @@ class UnknownFormatError(Exception):
         self.field = field
 
 
-def username(client: Discogs) -> str:
+def username(invocation: Invocation) -> str:
     """The username behind the credentials (`GET /oauth/identity`, cached
     like any request), looked up at most once per invocation. A lookup that
     failed fails every later call the same way, without asking again: with
-    several refs, one 429 on it answers for all of them."""
-    meta = click.get_current_context().meta
-    if _USERNAME not in meta:
+    several refs, one 429 on it answers for all of them. A client that cannot
+    be built is no such lookup: the next call tries to build it again."""
+    if invocation.username is None:
+        client = invocation.client()
         try:
-            meta[_USERNAME] = client.user.identity().username
+            invocation.username = client.user.identity().username
         except Exception as exc:
-            meta[_USERNAME] = exc
+            invocation.username = exc
             raise
-    found = meta[_USERNAME]
+    found = invocation.username
     if isinstance(found, Exception):
         raise found
     return found
 
 
-def user(client: Discogs) -> Any:
+def user(invocation: Invocation) -> Any:
     """The SDK's handle on the user behind the credentials, for their
     collection, lists and wantlist: the username lookup, nothing more."""
-    return client.users.get(username(client))
+    return invocation.client().users.get(username(invocation))
 
 
 _CURRENCY_CODE = re.compile(r"[A-Z]{3}")

@@ -28,13 +28,15 @@ from agent_discogs.account import (
     UnknownFormatError,
     UserRequiredError,
 )
-from agent_discogs.client import NoCacheLocationError, auth_mode, credentials
+from agent_discogs.client import NoCacheLocationError
 from agent_discogs.collection import CollectionChangedError
 from agent_discogs.inventory import UnknownSellerError
 from agent_discogs.json_output import dumps
 
 if TYPE_CHECKING:
     from discogs_sdk import AuthMode, RateLimit
+
+    from agent_discogs.client import Credentials, Invocation
 
 
 # In the `--json` help of every command that sends requests.
@@ -231,10 +233,9 @@ _REJECTED: dict[AuthMode, tuple[str, str]] = {
 }
 
 
-def _auth_failed() -> ErrorInfo:
-    """A 401, explained in terms of the credentials the client sent. They are
+def _auth_failed(found: Credentials) -> ErrorInfo:
+    """A 401, explained in terms of the credentials the client sent: `found`,
     the invocation's `credentials()`, the ones `status` reports."""
-    found = credentials()
     if found.stored_token is not None:
         return ErrorInfo(
             "auth_required",
@@ -262,11 +263,10 @@ def _auth_failed() -> ErrorInfo:
     )
 
 
-def _rate_budget(rl: RateLimit | None) -> str:
+def _rate_budget(rl: RateLimit | None, mode: AuthMode) -> str:
     """The per-minute limit that applies. Without credentials the retry would
     be rejected (401), so the hint says to set a token; with credentials it
     states the limit Discogs reported (or the 60 it allows when it sent none)."""
-    mode = auth_mode()
     if mode == "none":
         return (
             "No credentials are set, and Discogs rejects every request without "
@@ -308,9 +308,12 @@ _SELLER_NOT_FOUND = (
 )
 
 
-def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
+def classify(
+    invocation: Invocation, exc: Exception, context: str | None = None
+) -> ErrorInfo:
     """Map an exception to an ErrorInfo. `context` names the thing that
-    failed, e.g. "Release @r847868", and is used in not-found messages.
+    failed, e.g. "Release @r847868", and is used in not-found messages. The
+    advice for a 401 and a 429 follows the `invocation`'s credentials.
 
     The order matters: `bad_response` (a 2xx the SDK cannot read, most of
     whose causes are `ValueError`s) is decided before the `ValueError` ->
@@ -361,7 +364,7 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
         )
 
     if isinstance(exc, AuthenticationError):
-        return _auth_failed()
+        return _auth_failed(invocation.credentials())
 
     if isinstance(exc, ForbiddenError):
         return ErrorInfo(
@@ -384,6 +387,7 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
             else f"Retry in {retry_after}s."
         )
         rl = exc.ratelimit
+        mode = invocation.credentials().mode
         message = (
             "Rate limit exceeded."
             if rl is None
@@ -392,9 +396,9 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
         return ErrorInfo(
             "rate_limited",
             message,
-            f"{wait} {_rate_budget(rl)}",
+            f"{wait} {_rate_budget(rl, mode)}",
             # Without credentials the retry gets a 401 (`_rate_budget()`).
-            retryable=auth_mode() != "none",
+            retryable=mode != "none",
             retry_after=retry_after,
             status=429,
             limit=None if rl is None else rl.limit,
@@ -508,12 +512,16 @@ def classify(exc: Exception, context: str | None = None) -> ErrorInfo:
 
 
 def format_error(
-    exc: Exception, context: str | None = None, *, color: bool = False
+    invocation: Invocation,
+    exc: Exception,
+    context: str | None = None,
+    *,
+    color: bool = False,
 ) -> str:
     """Text rendering: `✗ message`, hint indented on the next line. Both are
     neutralized: a message can quote a ref, a URL, or other outside text.
     `color` paints the `✗` only; the message can quote Discogs text."""
-    info = classify(exc, context)
+    info = classify(invocation, exc, context)
     mark = style.paint("✗", "error", color=color)
     text = f"{mark} {sanitize.line(info.message)}"
     if info.hint:
@@ -521,28 +529,40 @@ def format_error(
     return text
 
 
-def error_document(exc: Exception, context: str | None = None) -> dict[str, Any]:
+def error_document(
+    invocation: Invocation, exc: Exception, context: str | None = None
+) -> dict[str, Any]:
     """`{"code": ..., "message": ..., "hint": ...}` with unknown (None) fields
     omitted, so agents can test `error.code` and read `error.retry_after`
     without null checks on every field; a False `retryable` and a 0 stay."""
-    return {k: v for k, v in asdict(classify(exc, context)).items() if v is not None}
+    info = classify(invocation, exc, context)
+    return {k: v for k, v in asdict(info).items() if v is not None}
 
 
-def format_error_json(exc: Exception, context: str | None = None) -> str:
+def format_error_json(
+    invocation: Invocation, exc: Exception, context: str | None = None
+) -> str:
     """JSON rendering: `{"error": {"code": ..., "message": ..., "hint": ...}}`."""
-    return dumps({"error": error_document(exc, context)})
+    return dumps({"error": error_document(invocation, exc, context)})
 
 
-def fail(exc: Exception, context: str | None = None, *, json_output: bool) -> NoReturn:
+def fail(
+    invocation: Invocation,
+    exc: Exception,
+    context: str | None = None,
+    *,
+    json_output: bool,
+) -> NoReturn:
     """Report the error the way the caller asked for and exit 1.
 
     Text goes to stderr; the JSON envelope goes to stdout so a `--json` caller
     always gets one JSON document on stdout, success or failure.
     """
     if json_output:
-        print(format_error_json(exc, context))
+        print(format_error_json(invocation, exc, context))
     else:
         print(
-            format_error(exc, context, color=style.enabled(sys.stderr)), file=sys.stderr
+            format_error(invocation, exc, context, color=style.enabled(sys.stderr)),
+            file=sys.stderr,
         )
     sys.exit(1)

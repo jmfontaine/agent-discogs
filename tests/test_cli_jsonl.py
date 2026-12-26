@@ -276,10 +276,10 @@ class TestRecords:
     def test_a_ctrl_c_before_the_first_lookup_leaves_every_ref_undone(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        def interrupted() -> None:
+        def interrupted(_invocation: object) -> None:
             raise KeyboardInterrupt
 
-        monkeypatch.setattr("agent_discogs.commands.get.get_client", interrupted)
+        monkeypatch.setattr("agent_discogs.client._build", interrupted)
         result = _run("tracks", "@r1", "@r2", "--jsonl")
         assert result.exit_code == 130
         assert _records(result) == [
@@ -291,10 +291,10 @@ class TestRecords:
     def test_a_client_error_is_the_command_envelope(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        def broken() -> None:
+        def broken(_invocation: object) -> None:
             raise ValueError("no client")
 
-        monkeypatch.setattr("agent_discogs.commands.get.get_client", broken)
+        monkeypatch.setattr("agent_discogs.client._build", broken)
         result = _run("tracks", "@r1", "@r2", "--jsonl")
         assert json_error(result)["message"] == "no client"
 
