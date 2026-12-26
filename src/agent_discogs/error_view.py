@@ -7,6 +7,7 @@ never an exception."""
 
 from __future__ import annotations
 
+import shlex
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -367,6 +368,11 @@ def _wording(failure: Failure) -> tuple[str, str | None]:  # one per code
         case "invalid_argument":
             if failure.ref_problem is not None:
                 return _wrong_ref(failure.ref_problem), None
+            # A blank title would suggest an empty search, which fails.
+            if failure.title and failure.title.strip():
+                command = ["agent-discogs", "search", "--", "master", failure.title]
+                detail += " Try searching for the master directly: "
+                detail += shlex.join(command)
             return detail, None
         case "keychain_error":
             return _keychain_error(failure)

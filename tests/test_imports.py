@@ -18,6 +18,7 @@ SHARED = (
     "batch",
     "client",
     "collection",
+    "discography",
     "entities",
     "errors",
     "inventory",

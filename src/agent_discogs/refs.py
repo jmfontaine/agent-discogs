@@ -137,6 +137,26 @@ class RefError(ValueError):
         self.problem = problem
 
 
+class NoMasterError(ValueError):
+    """The release `ref` names is linked to no master, so it cannot stand for
+    one. `title` is the release's own, to search for the master by."""
+
+    def __init__(self, ref: str, title: str) -> None:
+        super().__init__(
+            f"{ref} is a release with no master. "
+            "This release isn't linked to a master release."
+        )
+        self.title = title
+
+
+def check_target(target: Target, lookup: str) -> None:
+    """Raise `RefError` when `lookup` does not take the type of `target`, one
+    made by hand or resolved for another lookup."""
+    if target.type not in LOOKUPS[lookup]:
+        found = (target.type, target.id)
+        raise RefError(RefProblem(target.ref, lookup, found=found))
+
+
 def resolve(ref: str, lookup: str) -> Target:
     """What `ref` names for `lookup` (a `LOOKUPS` key), without a request.
 
