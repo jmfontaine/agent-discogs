@@ -609,6 +609,7 @@ def search(
         if needs_release_filter:
             keep = _is_unofficial if release_type == "unofficial" else _is_official
             result = fetch_filtered_page(
+                invocation.trace,
                 listing,
                 limit=limit,
                 keep=keep,

@@ -17,7 +17,7 @@ from discogs_sdk import Discogs, DiscogsError, RateLimitError
 from discogs_sdk import PageResult as SdkPageResult
 from pydantic import BaseModel
 
-from agent_discogs import sanitize, trace
+from agent_discogs import sanitize
 from agent_discogs.json_output import dumps, page_document
 from agent_discogs.pagination import (
     DropRepeats,
@@ -30,6 +30,8 @@ from agent_discogs.pagination import (
     parse_cursor,
     without_repeats,
 )
+from agent_discogs.trace import ScanNote, Trace
+from tests.conftest import request_event
 
 
 class TestPageResult:
@@ -212,26 +214,33 @@ def _listing_of(result: SdkPageResult[_FakeModel]) -> Any:
 class _PagedListing:
     """A fake SDK listing method over `total` rows (ids 0..total-1). Called with
     `page`/`per_page`, it names that page, and `fetch()` returns it, or raises
-    a 429 for the pages in `throttle`. `calls` lists the pages fetched and
-    `per_pages` the page sizes asked for."""
+    a 429 for the pages in `throttle`. `calls` lists the pages fetched,
+    `per_pages` the page sizes asked for, and `trace` counts each page as a
+    send, as the invocation's does."""
 
     def __init__(self, total: int, *, throttle: tuple[int, ...] = ()) -> None:
         self.total = total
         self.throttle = throttle
         self.calls: list[int] = []
         self.per_pages: list[int] = []
+        self.trace = Trace()
 
     def __call__(self, *, page: int, per_page: int) -> SimpleNamespace:
         def fetch() -> SdkPageResult[_FakeModel]:
             if page in self.throttle:
+                url = f"https://api.discogs.com/rows?page={page}"
+                self.trace.record(request_event(url=url, status_code=429))
                 raise RateLimitError(
                     "slow",
                     status_code=429,
                     response_body={},
                     retry_after="12.5",
                     retry_after_seconds=12.5,
+                    method="GET",
+                    url=url,
                 )
             self.calls.append(page)
+            self.trace.record(request_event())
             self.per_pages.append(per_page)
             start = (page - 1) * per_page
             end = min(start + per_page, self.total)
@@ -257,6 +266,7 @@ def _scan(
     totals_only: bool = False,
 ) -> PageResult:
     return fetch_filtered_page(
+        getattr(listing, "trace", Trace()),
         listing,
         limit=limit,
         keep=keep,
@@ -335,11 +345,10 @@ class TestFetchFilteredPage:
         assert listing.per_pages == [100, 100, 100]
 
     def test_max_requests_stops_and_resumes_without_gaps(
-        self, monkeypatch: pytest.MonkeyPatch
+        self,
     ) -> None:
         """The cap counts the command's sends; here every page read is one."""
         listing = _PagedListing(1000)
-        monkeypatch.setattr(trace, "sends", lambda: len(listing.calls))
         keep = lambda i: i.id % 200 == 50  # noqa: E731  # pages 1, 3, 5, 7, 9
 
         first = _scan(listing, limit=5, keep=keep, cursor=None, max_requests=3)
@@ -351,6 +360,7 @@ class TestFetchFilteredPage:
         assert (first.total_items, first.total_pages) == (1000, 10)
 
         listing.calls.clear()
+        listing.trace = Trace()  # the next command's
         second = _scan(listing, limit=5, keep=keep, cursor="2:300", max_requests=3)
         assert listing.calls == [4, 5, 6]
         assert [i.id for i in second.items] == [450]
@@ -362,15 +372,14 @@ class TestFetchFilteredPage:
     )
     def test_budget_spent_before_the_scan(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         cursor: str | None,
         page: int,
         continuation: str,
     ) -> None:
         """Header lookups used the whole budget: nothing is read, nothing is
         known about the listing, and the cursor starts where this scan would."""
-        monkeypatch.setattr(trace, "sends", lambda: 1)
         listing = _PagedListing(1000)
+        listing.trace.record(request_event())
         result = _scan(
             listing, limit=5, keep=lambda _: True, cursor=cursor, max_requests=1
         )
@@ -398,33 +407,36 @@ class TestFetchFilteredPage:
         assert [i.id for i in result.items] == [0, 100, 200]
         assert result.stop == ScanStop("rate_limited", retry_after=13)  # 12.5 up
         assert result.next_cursor == "2:300"
+        budget = listing.trace.budget()
+        assert budget is not None
+        assert (budget["requests"], budget["rate_limited"]) == (4, 1)
+        assert budget["retry_after"] == 13
 
     def test_rate_limit_on_the_first_page_raises(self) -> None:
         listing = _PagedListing(1000, throttle=(2,))
         with pytest.raises(RateLimitError):
             _scan(listing, limit=5, keep=lambda _: True, cursor="1:100")
 
-    def test_records_a_scan_note(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        notes: list[trace.ScanNote] = []
-        monkeypatch.setattr(trace, "note_scan", notes.append)
-
-        _scan(_PagedListing(30), limit=5, keep=lambda i: i.id >= 10, cursor=None)
-        assert notes == [trace.ScanNote(api_calls=1, rows=30, kept=5, stop=None)]
+    def test_records_a_scan_note(
+        self,
+    ) -> None:
+        listing = _PagedListing(30)
+        _scan(listing, limit=5, keep=lambda i: i.id >= 10, cursor=None)
+        assert listing.trace.scans == [
+            ScanNote(api_calls=1, rows=30, kept=5, stop=None)
+        ]
 
         listing = _PagedListing(600)
-        monkeypatch.setattr(trace, "sends", lambda: len(listing.calls))
         _scan(listing, limit=5, keep=lambda i: i.id == 599, cursor=None, max_requests=2)
-        assert notes[-1] == trace.ScanNote(
-            api_calls=2, rows=200, kept=0, stop="max_requests"
-        )
+        assert listing.trace.scans == [
+            ScanNote(api_calls=2, rows=200, kept=0, stop="max_requests")
+        ]
 
     def test_totals_only_reads_one_page_and_keeps_nothing(
-        self, monkeypatch: pytest.MonkeyPatch
+        self,
     ) -> None:
         """A scan whose `keep` can match no row reads the page it would start
         on for the totals, then ends complete."""
-        notes: list[trace.ScanNote] = []
-        monkeypatch.setattr(trace, "note_scan", notes.append)
         listing = _PagedListing(1000)
         result = _scan(
             listing, limit=5, keep=lambda _: True, cursor="4:250", totals_only=True
@@ -435,14 +447,16 @@ class TestFetchFilteredPage:
         assert (result.page, result.total_items, result.total_pages) == (4, 1000, 10)
         assert result.stop is None
         assert result.next_cursor is None
-        assert notes == [trace.ScanNote(api_calls=1, rows=100, kept=0, stop=None)]
+        assert listing.trace.scans == [
+            ScanNote(api_calls=1, rows=100, kept=0, stop=None)
+        ]
 
     @pytest.mark.parametrize(("max_requests", "calls"), [(1, []), (2, [1])])
     def test_totals_only_checks_the_cap_before_its_page(
-        self, monkeypatch: pytest.MonkeyPatch, max_requests: int, calls: list[int]
+        self, max_requests: int, calls: list[int]
     ) -> None:
-        monkeypatch.setattr(trace, "sends", lambda: 1)
         listing = _PagedListing(1000)
+        listing.trace.record(request_event())
         result = _scan(
             listing,
             limit=5,
@@ -463,17 +477,19 @@ class _Pages:
     """A fake SDK listing method whose page N holds the row ids `pages[N]`
     under the total `totals[N]` (the number of ids of all pages by default):
     a list that changed between pages, as cached pages of two moments show
-    it. `calls` lists the pages fetched."""
+    it. `calls` lists the pages fetched and `trace` counts them as sends."""
 
     def __init__(
         self, pages: list[list[int]], totals: dict[int, int] | None = None
     ) -> None:
         self.pages, self.totals = pages, totals or {}
         self.calls: list[int] = []
+        self.trace = Trace()
 
     def __call__(self, *, page: int, per_page: int) -> SimpleNamespace:
         def fetch() -> SdkPageResult[_FakeModel]:
             self.calls.append(page)
+            self.trace.record(request_event())
             total = self.totals.get(page, sum(map(len, self.pages)))
             return SdkPageResult(
                 items=[_FakeModel(id=i, name=f"row{i}") for i in self.pages[page - 1]],
@@ -489,6 +505,7 @@ class _Pages:
 
 def _whole(listing: Any, *, max_requests: int | None = None) -> PageResult:
     return fetch_filtered_page(
+        listing.trace,
         listing,
         limit=None,
         keep=keep_all,
@@ -548,26 +565,30 @@ class TestWholeListChecks:
     def test_rows_without_an_identity_are_not_compared(self) -> None:
         listing: Any = _PagedListing(150)
         result = fetch_filtered_page(
-            listing, limit=None, keep=keep_all, identity=lambda _row: None
+            listing.trace,
+            listing,
+            limit=None,
+            keep=keep_all,
+            identity=lambda _row: None,
         )
         assert len(result.items) == 150
         assert result.stop is None
 
-    def test_a_cap_is_no_change(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_a_cap_is_no_change(
+        self,
+    ) -> None:
         listing = _Pages([list(range(100)), list(range(100, 150))])
-        monkeypatch.setattr(trace, "sends", lambda: len(listing.calls))
         result = _whole(listing, max_requests=1)
         assert len(result.items) == 100
         assert result.stop == ScanStop("max_requests", max_requests=1)
 
     def test_records_the_stop_in_the_scan_note(
-        self, monkeypatch: pytest.MonkeyPatch
+        self,
     ) -> None:
-        notes: list[trace.ScanNote] = []
-        monkeypatch.setattr(trace, "note_scan", notes.append)
-        _whole(_Pages([list(range(100)), [0, 1]], totals={1: 102, 2: 102}))
-        assert notes == [
-            trace.ScanNote(api_calls=2, rows=102, kept=100, stop="listing_changed")
+        listing = _Pages([list(range(100)), [0, 1]], totals={1: 102, 2: 102})
+        _whole(listing)
+        assert listing.trace.scans == [
+            ScanNote(api_calls=2, rows=102, kept=100, stop="listing_changed")
         ]
 
 

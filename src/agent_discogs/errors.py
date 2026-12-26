@@ -22,7 +22,7 @@ from discogs_sdk import (
     RateLimitError,
 )
 
-from agent_discogs import keychain, sanitize, style, trace
+from agent_discogs import keychain, sanitize, style
 from agent_discogs.account import (
     CURRENCY_FIELD,
     UnknownFormatError,
@@ -313,7 +313,8 @@ def classify(
 ) -> ErrorInfo:
     """Map an exception to an ErrorInfo. `context` names the thing that
     failed, e.g. "Release @r847868", and is used in not-found messages. The
-    advice for a 401 and a 429 follows the `invocation`'s credentials.
+    advice for a 401 and a 429 follows the `invocation`'s credentials, and its
+    trace records the 429.
 
     The order matters: `bad_response` (a 2xx the SDK cannot read, most of
     whose causes are `ValueError`s) is decided before the `ValueError` ->
@@ -378,7 +379,7 @@ def classify(
         # The SDK parses Retry-After (seconds or an HTTP date). Round a fraction
         # up, so the hint never suggests retrying before the server asked; 0 is
         # a real answer, not a missing one.
-        trace.note_rate_limit(exc)
+        invocation.trace.note_rate_limit(exc)
         seconds = exc.retry_after_seconds
         retry_after = None if seconds is None else math.ceil(seconds)
         wait = (

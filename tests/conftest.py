@@ -53,15 +53,16 @@ import sys
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
+import click
 import httpx2
 import pytest
 from click.testing import CliRunner, Result
-from discogs_sdk import Discogs
+from discogs_sdk import Discogs, MemoryCache, RateLimit, RequestEvent
 
 import agent_discogs.client as client_module
-from agent_discogs import cli, keychain, trace
+from agent_discogs import cli, keychain
 from agent_discogs.client import Invocation
 from agent_discogs.pagination import PageResult
 from evals.agent import Usage
@@ -410,12 +411,41 @@ def real_sdk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[RealSd
     http.close()
 
 
+def request_event(
+    *,
+    source: Literal["network", "cache", "miss", "refused"] = "network",
+    ratelimit: RateLimit | None = None,
+    url: str = "https://api.discogs.com/releases/847868",
+    status_code: int | None = 200,
+    elapsed_ms: float = 12.0,
+    attempts: int = 1,
+) -> RequestEvent:
+    """The event the SDK reports for one request."""
+    return RequestEvent(
+        method="GET",
+        url=url,
+        status_code=status_code,
+        source=source,
+        elapsed_ms=elapsed_ms,
+        attempts=attempts,
+        stored=False,
+        ratelimit=ratelimit,
+    )
+
+
+def report_request(event: RequestEvent) -> None:
+    """What a stand-in for the SDK client calls to report `event` to the
+    running command, as the real client's `on_request` hook does."""
+    click.get_current_context().obj.trace.record(event)
+
+
 class _FakeAPI:
     """The real SDK client, with its in-memory cache and real `cache_only()` /
     `no_cache()`, over a mock transport: `sends` lists every request that
     reached the network as `(path, query params)`. `respond(path, params)`
     returns the JSON body, or an `httpx2.Response` to send as is. Like the
-    CLI's own client, it never retries."""
+    CLI's own client, it never retries, and each invocation builds its own,
+    which reports to that invocation's trace; they share the one cache."""
 
     def __init__(
         self,
@@ -427,14 +457,18 @@ class _FakeAPI:
         http = httpx2.Client(transport=httpx2.MockTransport(self._handle))
         # The SDK caches nothing for an injected http_client without SDK
         # credentials, so the fake needs a token for cache flags to mean anything.
-        client = Discogs(
-            token="fake",  # noqa: S106  # placeholder, never reaches Discogs
-            cache=True,
-            http_client=http,
-            on_request=trace.record,
-            max_retries=0,
-        )
-        monkeypatch.setattr(client_module, "_build", lambda _invocation: client)
+        cache = MemoryCache(ttl=3600)
+
+        def _build(invocation: Invocation) -> Discogs:
+            return Discogs(
+                token="fake",  # noqa: S106  # placeholder, never reaches Discogs
+                cache=cache,
+                http_client=http,
+                on_request=invocation.trace.record,
+                max_retries=0,
+            )
+
+        monkeypatch.setattr(client_module, "_build", _build)
 
     def _handle(self, request: httpx2.Request) -> httpx2.Response:
         params = dict(request.url.params)

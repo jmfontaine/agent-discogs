@@ -15,8 +15,9 @@ from typing import TYPE_CHECKING, Any, Literal, Self
 
 from discogs_sdk import AuthMode, CacheError, Discogs, resolve_auth_mode
 
-from agent_discogs import keychain, trace
+from agent_discogs import keychain
 from agent_discogs.config import CACHE_TTL, cache_dir
+from agent_discogs.trace import Trace
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -83,6 +84,8 @@ class Invocation:
         # `ownership_of()` keeps no records, which `master_copies()` needs, so
         # an operation uses one of the two.
         self.ownership: Any = None
+        # What the client sent and what limited it, readable after closing.
+        self.trace: Trace = Trace()
         self._credentials: Credentials | None = None
         self._client: Discogs | None = None
         self._closed = False
@@ -172,7 +175,7 @@ class Invocation:
             token=token,
             max_retries=0,
             user_agent=_user_agent(),
-            on_request=trace.record,
+            on_request=self.trace.record,
         )
 
 
@@ -214,5 +217,5 @@ def _build(invocation: Invocation) -> Discogs:
         max_retries=0,
         pace_requests=invocation.paced,
         user_agent=_user_agent(),
-        on_request=trace.record,
+        on_request=invocation.trace.record,
     )

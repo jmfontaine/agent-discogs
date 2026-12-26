@@ -110,6 +110,7 @@ def get_wantlist(
     if for_sale:
         check = ForSale(invocation.client(), max_price=max_price, currency=currency)
         result = fetch_filtered_page(
+            invocation.trace,
             user.wantlist.list,
             limit=limit,
             keep=check,

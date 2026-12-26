@@ -11,7 +11,8 @@ from typing import Any, Literal
 import click
 from discogs_sdk import RateLimitError, RequestBudgetExhaustedError, SyncPage
 
-from agent_discogs import sanitize, trace
+from agent_discogs import sanitize
+from agent_discogs.trace import ScanNote, Trace
 
 DEFAULT_LIMIT = 5
 MAX_LIMIT = 100  # Discogs' largest per_page
@@ -274,10 +275,10 @@ def keep_all(_item: Any) -> bool:
     return True
 
 
-def rate_limited_stop(exc: RateLimitError) -> ScanStop:
+def rate_limited_stop(trace: Trace, exc: RateLimitError) -> ScanStop:
     """The stop for a 429, with Discogs' Retry-After in whole seconds, rounded
     up as the error envelope rounds it, so a retry is never suggested before
-    the server asked."""
+    the server asked. `trace` is the invocation's, which records the 429."""
     trace.note_rate_limit(exc)
     seconds = exc.retry_after_seconds
     return ScanStop(
@@ -321,6 +322,7 @@ def without_repeats(result: PageResult) -> PageResult:
 
 
 def fetch_filtered_page(
+    trace: Trace,
     listing: Listing,
     *,
     limit: int | None,
@@ -342,9 +344,10 @@ def fetch_filtered_page(
 
     It stops short, with a `stop` and a cursor to continue from, in two
     cases. `max_requests` caps the HTTP sends of the whole command, header
-    lookups included: once the trace counts that many, no further page is
-    asked for, so the page can be short or empty. A 429 after at least one
-    page returns the rows read so far; a 429 on the first page propagates.
+    lookups included: once `trace`, the invocation's, counts that many, no
+    further page is asked for, so the page can be short or empty. A 429 after
+    at least one page returns the rows read so far; a 429 on the first page
+    propagates.
     Under the SDK's own budget, which `get` opens around the nouns that take
     refs, `max_requests` stays None: the page the budget refuses stops the
     scan the same way, on any page, and a cached page is read however little
@@ -397,7 +400,7 @@ def fetch_filtered_page(
     # would be read and none of its rows checked.
     page_cost = 2 if keep_sends else 1
     while True:
-        if max_requests is not None and trace.sends() + page_cost > max_requests:
+        if max_requests is not None and trace.sends + page_cost > max_requests:
             stop = ScanStop("max_requests", max_requests=max_requests)
             break
         try:
@@ -405,7 +408,7 @@ def fetch_filtered_page(
         except RateLimitError as exc:
             if not api_calls:
                 raise
-            stop = rate_limited_stop(exc)
+            stop = rate_limited_stop(trace, exc)
             break
         except RequestBudgetExhaustedError as exc:
             stop = ScanStop("max_requests", max_requests=exc.limit)
@@ -432,17 +435,13 @@ def fetch_filtered_page(
                     seen.add(key)
                 distinct += 1
             kept = False
-            if (
-                keep_sends
-                and max_requests is not None
-                and trace.sends() >= max_requests
-            ):
+            if keep_sends and max_requests is not None and trace.sends >= max_requests:
                 stop = ScanStop("max_requests", max_requests=max_requests)
             else:
                 try:
                     kept = keep(item)
                 except RateLimitError as exc:  # only a `keep_sends` keep sends
-                    stop = rate_limited_stop(exc)
+                    stop = rate_limited_stop(trace, exc)
             if stop is not None:
                 offset = idx
                 break
@@ -475,7 +474,7 @@ def fetch_filtered_page(
         next_cursor = _cursor(page + 1 if api_calls else page, api_page, offset)
 
     reason = None if stop is None else stop.reason
-    trace.note_scan(trace.ScanNote(api_calls, rows, kept_rows, reason))
+    trace.note_scan(ScanNote(api_calls, rows, kept_rows, reason))
     return PageResult(
         items=collected,
         page=page,

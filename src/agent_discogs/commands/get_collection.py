@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from agent_discogs import account, trace
+from agent_discogs import account
 from agent_discogs.client import Invocation
 from agent_discogs.collection import (
     ALL_FOLDER,
@@ -201,9 +201,9 @@ def get_collection_value(invocation: Invocation, mode: Mode) -> Any:
     return format_collection_value(found.currency, amounts)
 
 
-def _cap_spent(max_requests: int | None) -> bool:
+def _cap_spent(invocation: Invocation, max_requests: int | None) -> bool:
     """Whether the command's sends have reached `--max-requests`."""
-    return max_requests is not None and trace.sends() >= max_requests
+    return max_requests is not None and invocation.trace.sends >= max_requests
 
 
 @dataclass(frozen=True)
@@ -238,20 +238,24 @@ def _prepare_collection(
     nothing will be read.
     """
     user = account.user(invocation)
-    if _cap_spent(max_requests):
+    if _cap_spent(invocation, max_requests):
         return _CollectionStart(user, {}, None, None)
     found = folder_names(invocation, user) if names or folder is not None else {}
     read_folder = ALL_FOLDER if folder is None else folder_id(found, folder)
     custom = (
         custom_fields(invocation, user)
-        if fields and not _cap_spent(max_requests)
+        if fields and not _cap_spent(invocation, max_requests)
         else None
     )
     return _CollectionStart(user, found, read_folder, custom)
 
 
 def _read_collection(
-    start: _CollectionStart, filters: dict[str, str], *, max_requests: int | None
+    invocation: Invocation,
+    start: _CollectionStart,
+    filters: dict[str, str],
+    *,
+    max_requests: int | None,
 ) -> tuple[list[Any], CollectionRead]:
     """The whole folder `start` names, read for a view of the collection
     (`--count-by`, `--distinct`, `--duplicates`, a filtered `--random`), and
@@ -262,7 +266,7 @@ def _read_collection(
         read = unread(ScanStop("max_requests", max_requests=max_requests))
     else:
         listing = records(start.user, folder=start.folder)
-        read = read_whole(listing, max_requests=max_requests)
+        read = read_whole(invocation.trace, listing, max_requests=max_requests)
     keep = record_filter(filters)
     return [record for record in read.records if keep is None or keep(record)], read
 
@@ -301,7 +305,12 @@ def get_collection(
         listing = records(start.user, folder=start.folder, sort=sort, desc=desc)
         if keep:
             result = fetch_filtered_page(
-                listing, limit=limit, keep=keep, cursor=after, max_requests=max_requests
+                invocation.trace,
+                listing,
+                limit=limit,
+                keep=keep,
+                cursor=after,
+                max_requests=max_requests,
             )
         else:
             result = fetch_page(listing, page=page or 1, per_page=limit)
@@ -364,7 +373,7 @@ def get_collection_counts(
     start = _prepare_collection(
         invocation, folder=folder, names=False, fields=False, max_requests=max_requests
     )
-    kept, read = _read_collection(start, filters, max_requests=max_requests)
+    kept, read = _read_collection(invocation, start, filters, max_requests=max_requests)
     counts = count_records(kept, key)
     if mode.json:
         return {
@@ -411,7 +420,7 @@ def get_collection_groups(
         max_requests=max_requests,
     )
     names, custom = start.names, start.fields
-    kept, read = _read_collection(start, filters, max_requests=max_requests)
+    kept, read = _read_collection(invocation, start, filters, max_requests=max_requests)
     distinct = view == "distinct"
     found = group_copies(kept, kind) if distinct else find_duplicates(kept, kind)
     if mode.json:
@@ -479,7 +488,9 @@ def get_collection_random(
         listing = records(start.user, folder=start.folder)
         population, picked = sample_records(listing, count)
     else:
-        kept, read = _read_collection(start, filters, max_requests=max_requests)
+        kept, read = _read_collection(
+            invocation, start, filters, max_requests=max_requests
+        )
         population = len(kept)
         picked = [kept[position] for position in draw(population, count)]
     if mode.json:
