@@ -16,7 +16,7 @@ import httpx2
 import pytest
 from click.testing import CliRunner
 
-from agent_discogs import cli
+from agent_discogs.cli import cli
 from agent_discogs.client import Invocation
 from tests.conftest import (
     FakeKeychain,

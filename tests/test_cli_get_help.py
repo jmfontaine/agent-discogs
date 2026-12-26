@@ -13,7 +13,7 @@ import click
 import pytest
 from click.testing import CliRunner
 
-from agent_discogs import cli
+from agent_discogs.cli import cli
 from agent_discogs.commands.get import (
     GET_NOUNS,
     NOUN_ALIASES,

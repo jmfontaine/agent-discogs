@@ -7,48 +7,62 @@ prompts, changes credentials or prints one.
 
 `login` and `logout` are for a person at a terminal, on macOS only, so they
 have no `--json`. `login` reads the token from a hidden prompt, or one line of
-stdin when stdin is not a terminal, checks it with one request (`GET
-/oauth/identity`, without the cache) and stores it only when Discogs accepts
-it. The token is never a command-line argument and never printed. `logout`
-removes the stored token; it does not revoke it at Discogs. Refusals are
-`ValueError`s raised before any request, reported by `fail()` as
-`invalid_argument`. `login` refuses to run under `--cached` first of all: its
-check must reach Discogs, and its client has no cache, so the flag could not
-keep its promise to send nothing."""
+stdin when stdin is not a terminal, and gives it to `stored_token.store()`,
+which stores it only when Discogs accepts it. The token is never a command-line
+argument and never printed. `logout` removes the stored token; it does not
+revoke it at Discogs. `_refusal()` words what `stored_token` refuses, which
+`fail()` reports as `invalid_argument`. `login` checks that a token could be
+stored before it asks for one."""
 
 from __future__ import annotations
 
-import re
 import sys
+from typing import TYPE_CHECKING
 
 import click
-from discogs_sdk import AuthenticationError, resolve_auth_mode
 
-from agent_discogs import account, keychain, sanitize
+from agent_discogs import account, keychain, sanitize, stored_token
 from agent_discogs.client import Invocation
 from agent_discogs.error_view import JSON_ERROR_HELP, fail
 from agent_discogs.formatting import format_whoami
 from agent_discogs.json_output import dumps
+from agent_discogs.stored_token import StoredTokenError
 from agent_discogs.style import off_for_json
 
-_TOKEN = re.compile(r"[!-~]+")  # printable ASCII, no space
+if TYPE_CHECKING:
+    from agent_discogs.stored_token import TokenProblem
 
 
-def _require_keychain(command: str) -> None:
-    if not keychain.available():
-        raise ValueError(
-            f"{command} uses the {keychain.NAME}, which this system does not have. "
-            "Set the token in the environment instead: export DISCOGS_TOKEN=<token> "
-            "(discogs.com/settings/developers)."
-        )
-
-
-def _refuse_cached() -> None:
-    if click.get_current_context().find_root().params.get("cached"):
-        raise ValueError(
-            "auth login must check the token with Discogs, so it cannot run "
-            "under --cached. Run it without --cached."
-        )
+def _refusal(problem: TokenProblem, command: str) -> ValueError:
+    """What `command` says about `problem`. It never quotes the token."""
+    match problem:
+        case "cache_only":
+            message = (
+                f"{command} must check the token with Discogs, so it cannot run "
+                "under --cached. Run it without --cached."
+            )
+        case "no_keychain":
+            message = (
+                f"{command} uses the {keychain.NAME}, which this system does not "
+                "have. Set the token in the environment instead: export "
+                "DISCOGS_TOKEN=<token> (discogs.com/settings/developers)."
+            )
+        case "empty":
+            message = (
+                f"No token on stdin: pipe one in, or run agent-discogs {command} "
+                "at a terminal to be asked for it."
+            )
+        case "malformed":
+            message = (
+                "That is not a Discogs token: it holds a space, a control "
+                "character or a non-ASCII character. Nothing was stored."
+            )
+        case "rejected":
+            message = (
+                "Discogs rejected this token, so nothing was stored. Check it, "
+                "or generate a new one at discogs.com/settings/developers."
+            )
+    return ValueError(message)
 
 
 def _interactive() -> bool:
@@ -57,50 +71,22 @@ def _interactive() -> bool:
 
 
 def _read_token() -> str:
-    """The token the user entered, checked for shape only. The message of a
-    refusal never quotes it."""
-    if _interactive():
-        click.echo(
-            "Generate a token at https://www.discogs.com/settings/developers, "
-            "then paste it here.",
-            err=True,
-        )
-        entered: str = click.prompt(
-            "Discogs token (input hidden)", hide_input=True, err=True
-        )
-    else:
-        entered = sys.stdin.readline()
-    token = entered.strip()
-    if not token:
-        raise ValueError(
-            "No token on stdin: pipe one in, or run agent-discogs auth login "
-            "at a terminal to be asked for it."
-        )
-    if not _TOKEN.fullmatch(token):
-        raise ValueError(
-            "That is not a Discogs token: it holds a space, a control "
-            "character or a non-ASCII character. Nothing was stored."
-        )
-    return token
-
-
-def _username(invocation: Invocation, token: str) -> str:
-    """The user Discogs says the token belongs to (one request, uncached)."""
-    with invocation.token_client(token) as discogs:
-        try:
-            return discogs.user.identity().username
-        except AuthenticationError:
-            raise ValueError(
-                "Discogs rejected this token, so nothing was stored. Check it, "
-                "or generate a new one at discogs.com/settings/developers."
-            ) from None
+    """What the user entered, as they entered it."""
+    if not _interactive():
+        return sys.stdin.readline()
+    click.echo(
+        "Generate a token at https://www.discogs.com/settings/developers, "
+        "then paste it here.",
+        err=True,
+    )
+    return click.prompt("Discogs token (input hidden)", hide_input=True, err=True)
 
 
 def _environment_note(ending: str) -> None:
     """Say when the shell's `DISCOGS_*` variables select credentials, which
     win over the stored token."""
-    mode = resolve_auth_mode()
-    if mode != "none":
+    mode = stored_token.overriding_mode()
+    if mode is not None:
         print(f"Note: this shell's DISCOGS_* variables ({mode}) {ending}")
 
 
@@ -129,20 +115,17 @@ def whoami(invocation: Invocation, json_output: bool) -> None:
     cache for up to six hours: put --fresh before the command to ask Discogs
     again."""
     try:
-        account.require_user(invocation, "identity")
-        username = account.username(invocation)
-        found = invocation.credentials()
-        stored = found.stored_token is not None
+        found = account.identify(invocation)
         output = (
             dumps(
                 {
-                    "username": username,
-                    "auth_mode": found.mode,
-                    "source": "keychain" if stored else "environment",
+                    "username": found.username,
+                    "auth_mode": found.auth_mode,
+                    "source": "keychain" if found.stored else "environment",
                 }
             )
             if json_output
-            else format_whoami(username, found.mode, stored=stored)
+            else format_whoami(found.username, found.auth_mode, stored=found.stored)
         )
     # classify() maps every exception to a coded error: credentials that name
     # no user are auth_required, a failed lookup its own code.
@@ -159,16 +142,15 @@ def login(invocation: Invocation) -> None:
     For a person at a terminal. It checks the token with Discogs first, so
     it refuses to run under --cached."""
     try:
-        _refuse_cached()
-        _require_keychain("auth login")
-        token = _read_token()
-        username = _username(invocation, token)
-        keychain.write(token)
+        stored_token.check(invocation)
+        username = stored_token.store(invocation, _read_token())
     except click.Abort:
         raise
-    # classify() maps every exception to a coded error: a refusal is
-    # invalid_argument, a failed request its own code, and a Keychain that
-    # refuses the token keychain_error. Nothing is stored in any of them.
+    except StoredTokenError as e:
+        fail(invocation, _refusal(e.problem, "auth login"), json_output=False)
+    # classify() maps every exception to a coded error: a failed request its own
+    # code, and a Keychain that refuses the token keychain_error. Nothing is
+    # stored in any of them.
     except Exception as e:  # noqa: BLE001
         fail(invocation, e, json_output=False)
     print(
@@ -184,8 +166,9 @@ def logout(invocation: Invocation) -> None:
 
     For a person at a terminal."""
     try:
-        _require_keychain("auth logout")
-        removed = keychain.delete()
+        removed = stored_token.remove()
+    except StoredTokenError as e:
+        fail(invocation, _refusal(e.problem, "auth logout"), json_output=False)
     except Exception as e:  # noqa: BLE001
         fail(invocation, e, json_output=False)
     if removed:

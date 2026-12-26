@@ -1,36 +1,47 @@
-"""The package's import graph: shared configuration sits in a leaf module and
-no module imports another that imports it back, even from inside a function."""
+"""The package's import graph: which modules belong to the CLI, that no other
+module depends on them or on what they need, that the leaf modules import none,
+and that no module imports another that imports it back, even from inside a
+function.
+
+The last tests run the shared modules in a new process, where click cannot be
+imported, since the test process has loaded the CLI already."""
 
 from __future__ import annotations
 
 import ast
+import subprocess
+import sys
 from graphlib import TopologicalSorter
 from pathlib import Path
+
+import pytest
 
 import agent_discogs
 
 PACKAGE = "agent_discogs"
 ROOT = Path(agent_discogs.__file__).parent
 
-# The modules any caller may use, the CLI or not.
-SHARED = (
-    "account",
-    "batch",
-    "client",
-    "collection",
-    "collection_reads",
-    "discography",
-    "entities",
-    "errors",
-    "inventory",
-    "marketplace",
-    "pagination",
-    "refs",
-    "releases",
-    "searches",
-    "trace",
-    "wantlist",
+# The CLI: the entry points, the commands, and what words, colors and prints
+# their output. Every other module is shared, a new one included: any caller may
+# use it, the CLI or not.
+CLI = (
+    "__main__",
+    "cli",
+    "commands",
+    "error_view",
+    "formatting",
+    "json_output",
+    "runfile",
+    "style",
+    "trace_view",
 )
+
+# The modules that import nothing from the package.
+LEAVES = ("config", "keychain", "spans")
+
+# What a shared module may import besides the standard library and the package:
+# neither click nor the SDK of any other interface, such as MCP.
+SHARED_DEPENDENCIES = {"discogs_sdk", "pydantic"}
 
 
 def _module_name(path: Path) -> str:
@@ -68,8 +79,9 @@ def _import_graph() -> dict[str, set[str]]:
     }
 
 
-def test_config_imports_nothing_from_the_package() -> None:
-    assert _import_graph()[f"{PACKAGE}.config"] == set()
+@pytest.mark.parametrize("name", LEAVES)
+def test_a_leaf_module_imports_nothing_from_the_package(name: str) -> None:
+    assert _import_graph()[f"{PACKAGE}.{name}"] == set()
 
 
 def test_rows_imports_nothing_from_the_package_but_refs() -> None:
@@ -81,26 +93,121 @@ def test_projections_does_not_import_formatting() -> None:
     assert f"{PACKAGE}.formatting" not in _import_graph()[f"{PACKAGE}.projections"]
 
 
+def _is_cli(module: str) -> bool:
+    return module.removeprefix(f"{PACKAGE}.").partition(".")[0] in CLI
+
+
+def _shared() -> list[str]:
+    return sorted(name for name in _import_graph() if not _is_cli(name))
+
+
+def _dependencies(path: Path) -> set[str]:
+    """The top-level packages `path` imports from outside the standard library
+    and this package, at any depth in the file, `TYPE_CHECKING` included."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            found.update(alias.name.partition(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            found.add((node.module or "").partition(".")[0])
+    return found - sys.stdlib_module_names - {PACKAGE}
+
+
+def test_every_cli_module_exists() -> None:
+    # A renamed module would leave the list, and become shared, unnoticed.
+    modules = {name.split(".")[1] for name in _import_graph() if "." in name}
+    assert set(CLI) <= modules
+
+
+def test_the_package_root_imports_nothing() -> None:
+    # Importing any module runs it first, so what it loads, everyone loads.
+    root = ast.parse((ROOT / "__init__.py").read_text(encoding="utf-8"))
+    found = [n for n in ast.walk(root) if isinstance(n, ast.Import | ast.ImportFrom)]
+    assert found == []
+
+
 def test_shared_modules_do_not_import_the_cli() -> None:
+    """Shared modules import only shared ones, so none reaches the CLI through
+    another either."""
     graph = _import_graph()
-    cli = {name for name in graph if name.startswith(f"{PACKAGE}.commands")}
-    cli |= {f"{PACKAGE}.{name}" for name in ("error_view", "style", "trace_view")}
-    cli.add(PACKAGE)
-    for name in SHARED:
-        assert not graph[f"{PACKAGE}.{name}"] & cli, name
+    reached = {name: {m for m in graph[name] if _is_cli(m)} for name in _shared()}
+    assert {name: found for name, found in reached.items() if found} == {}
 
 
-def test_shared_modules_do_not_import_click() -> None:
-    """They run for any caller, so they never look for a click context."""
-    for name in SHARED:
-        tree = ast.parse((ROOT / f"{name}.py").read_text(encoding="utf-8"))
-        imported = {
-            (alias.name if isinstance(node, ast.Import) else node.module or "")
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Import | ast.ImportFrom)
-            for alias in node.names
-        }
-        assert "click" not in {found.partition(".")[0] for found in imported}, name
+def test_shared_modules_import_no_interface() -> None:
+    """They run for any caller, so they never look for a click context, nor for
+    another interface's."""
+    paths = {_module_name(path): path for path in ROOT.rglob("*.py")}
+    extra = {n: _dependencies(paths[n]) - SHARED_DEPENDENCIES for n in _shared()}
+    assert {name: found for name, found in extra.items() if found} == {}
+
+
+def _run_without_click(script: str, tmp_path: Path) -> None:
+    """Run `script` in a new process that cannot import click or MCP, then check
+    that it loaded no module of the CLI."""
+    program = f"""
+import sys
+sys.modules["click"] = sys.modules["mcp"] = None
+{script}
+loaded = {{m.split(".")[1] for m in sys.modules if m.startswith("{PACKAGE}.")}}
+assert not loaded & {set(CLI)!r}, loaded
+"""
+    env = {"DISCOGS_TOKEN": "t0k3n", "XDG_CACHE_HOME": str(tmp_path)}
+    result = subprocess.run(  # noqa: S603  # this file's own scripts
+        [sys.executable, "-I", "-c", program],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert (result.returncode, result.stderr) == (0, "")
+
+
+def test_shared_modules_load_without_click(tmp_path: Path) -> None:
+    names = _shared()
+    assert f"{PACKAGE}.searches" in names
+    _run_without_click("\n".join(f"import {name}" for name in names), tmp_path)
+
+
+def test_operations_run_without_click(tmp_path: Path) -> None:
+    """One operation of each kind, over a mock transport: guides, status, the
+    account, a stored token, a lookup and its projection, the cache."""
+    script = """
+import functools
+import httpx2
+from discogs_sdk import Discogs
+from agent_discogs import (
+    account, client, errors, guides, keychain, maintenance, projections, releases,
+    stored_token,
+)
+
+def respond(request):
+    if request.url.path == "/oauth/identity":
+        return httpx2.Response(200, json={"id": 1, "username": "vinyl_fan"})
+    body = {"id": 1, "title": "Sides", "notes": "By [a3857]"}
+    return httpx2.Response(200, json=body)
+
+http = httpx2.Client(transport=httpx2.MockTransport(respond))
+client.Discogs = functools.partial(Discogs, http_client=http)
+written = []
+keychain.available = lambda: True
+keychain.write = written.append
+
+assert guides.read_guide("core").startswith("---\\nname: core\\n")
+with client.Invocation() as invocation:
+    assert maintenance.read_status(invocation).auth_mode == "token"
+    assert account.identify(invocation).username == "vinyl_fan"
+    found = releases.read_release(invocation, 1)
+    shown = projections.project_release(found.release, include=("notes",))
+    assert shown["notes"] == "By @a3857"
+    failure = errors.classify(invocation, ValueError("no"))
+    assert failure.code == "invalid_argument"
+    maintenance.clear_cache(invocation)
+with client.Invocation() as invocation:
+    assert stored_token.store(invocation, "n3w") == "vinyl_fan"
+assert written == ["n3w"]
+"""
+    _run_without_click(script, tmp_path)
 
 
 def test_package_has_no_import_cycle() -> None:

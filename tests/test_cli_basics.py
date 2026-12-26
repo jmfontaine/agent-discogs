@@ -15,7 +15,7 @@ import click
 import pytest
 from click.testing import CliRunner
 
-from agent_discogs import cli, main
+from agent_discogs.cli import cli, main
 from tests.conftest import (
     FakeKeychain,
     UseClient,
@@ -578,14 +578,14 @@ class TestMainEntry:
     def test_main_invokes_cli(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """main() delegates to cli()."""
         calls: list[object] = []
-        monkeypatch.setattr("agent_discogs.cli", lambda *a, **kw: calls.append(1))
+        monkeypatch.setattr("agent_discogs.cli.cli", lambda *a, **kw: calls.append(1))
         main()
         assert len(calls) == 1
 
     def test_dunder_main(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """`python -m agent_discogs` runs main()."""
         calls: list[object] = []
-        monkeypatch.setattr("agent_discogs.main", lambda: calls.append(1))
+        monkeypatch.setattr("agent_discogs.cli.main", lambda: calls.append(1))
         runpy.run_module("agent_discogs", run_name="__main__")
         assert calls == [1]
 

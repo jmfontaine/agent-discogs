@@ -17,7 +17,7 @@ from discogs_sdk import (
 )
 from discogs_sdk.models import Artist, Label, LabelRelease
 
-from agent_discogs import cli
+from agent_discogs.cli import cli
 from agent_discogs.commands.get import NOUN_SPECIFIC_OPTIONS, GetOptions
 from agent_discogs.commands.get import get as get_command
 from agent_discogs.pagination import PageResult

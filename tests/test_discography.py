@@ -13,9 +13,9 @@ import pytest
 from click.testing import CliRunner
 from discogs_sdk import NotFoundError
 
-from agent_discogs import cli
 from agent_discogs.account import UserRequiredError
 from agent_discogs.batch import Answer, Outcome, run_batch
+from agent_discogs.cli import cli
 from agent_discogs.client import Invocation
 from agent_discogs.collection import stat_copies, stat_wanted
 from agent_discogs.discography import (

@@ -9,11 +9,13 @@ on:
       - src/agent_discogs/client.py
       - src/agent_discogs/commands/auth.py
       - src/agent_discogs/keychain.py
+      - src/agent_discogs/stored_token.py
       - tests/conftest.py
       - tests/test_account.py
       - tests/test_cli_auth.py
       - tests/test_client.py
       - tests/test_keychain*.py
+      - tests/test_stored_token.py
   pull_request:
     branches: [main]
     paths: *keychain_paths

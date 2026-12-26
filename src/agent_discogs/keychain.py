@@ -104,9 +104,9 @@ def read() -> str | None:
 
 
 def write(token: str) -> None:
-    """Store `token`, replacing any stored one (`-U`). Only `auth login` calls
-    it, after its own `available()` check; a person is at the keyboard, so
-    there is no timeout."""
+    """Store `token`, replacing any stored one (`-U`). Only
+    `stored_token.store()` calls it, after its own `available()` check; the
+    person who entered the token is at the keyboard, so there is no timeout."""
     payload = token.encode().hex()
     result = _security(
         STORE,

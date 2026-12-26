@@ -13,7 +13,7 @@ from click.testing import CliRunner
 from discogs_sdk import AuthMode, Discogs, DiscogsAPIError
 
 import agent_discogs.client as client_module
-from agent_discogs import cli
+from agent_discogs.cli import cli
 from agent_discogs.client import Invocation
 from agent_discogs.config import CACHE_TTL
 from agent_discogs.trace_view import Report

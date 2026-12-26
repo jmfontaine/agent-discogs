@@ -17,9 +17,10 @@ import pytest
 from click.testing import CliRunner
 from discogs_sdk import RateLimitError
 
-from agent_discogs import account, cli
+from agent_discogs import account
 from agent_discogs.account import UserRequiredError
 from agent_discogs.batch import Answer, run_batch
+from agent_discogs.cli import cli
 from agent_discogs.client import Invocation
 from agent_discogs.collection import (
     CollectionChangedError,

@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from agent_discogs.refs import PREFIX_TO_TYPE, make_ref
-from agent_discogs.style import ATTRS, Attr, Span, Styled
+from agent_discogs.spans import ATTRS, Attr, Span, Styled
 
 # A view line's part: text (which may hold Discogs values), a `Span` of CLI
 # framing, or a `Styled` run of Discogs text under its markup's attributes.

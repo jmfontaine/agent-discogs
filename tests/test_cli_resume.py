@@ -20,7 +20,7 @@ import pytest
 from click.testing import CliRunner, Result
 
 import agent_discogs.client as client_module
-from agent_discogs import cli
+from agent_discogs.cli import cli
 from tests.conftest import REPO_ROOT, _FakeAPI, json_error, text_error
 
 

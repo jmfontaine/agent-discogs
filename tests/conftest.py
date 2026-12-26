@@ -72,7 +72,8 @@ from click.testing import CliRunner, Result
 from discogs_sdk import Discogs, MemoryCache, RateLimit, RequestEvent
 
 import agent_discogs.client as client_module
-from agent_discogs import cli, keychain
+from agent_discogs import keychain
+from agent_discogs.cli import cli
 from agent_discogs.client import Invocation
 from agent_discogs.pagination import PageResult
 from evals.agent import Usage

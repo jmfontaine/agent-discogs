@@ -19,6 +19,7 @@ from collections.abc import Callable, Generator, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from importlib.metadata import distribution
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import httpx2
@@ -40,6 +41,9 @@ from benchmarks.token_savings.score import (
 HERE = Path(__file__).resolve().parent
 # The only credential either path may send. It reaches no transcript.
 PLACEHOLDER = "benchmark-placeholder"
+# The command group. The pinned release defines it in the package root, where
+# this checkout has the module that defines it.
+_CLI: Any = getattr(cli, "cli", cli)
 _LIMIT = 60  # requests a minute, as Discogs' headers report it
 
 Count = Callable[[str], int]
@@ -133,7 +137,7 @@ def _isolated() -> Generator[None]:
 
 def _run_cli(command: str) -> tuple[str, str, int]:
     """The stdout, stderr and exit code of an `agent-discogs` command."""
-    result = CliRunner().invoke(cli, tasks.cli_argv(command))
+    result = CliRunner().invoke(_CLI, tasks.cli_argv(command))
     return result.stdout, result.stderr, result.exit_code
 
 

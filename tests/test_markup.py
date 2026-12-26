@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from agent_discogs.markup import Part, parse, plain, profile, split_lines, truncate
-from agent_discogs.style import Attr, Span, Styled
+from agent_discogs.spans import Attr, Span, Styled
 
 
 def ref(text: str) -> Span:

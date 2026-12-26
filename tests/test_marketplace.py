@@ -13,8 +13,8 @@ import pytest
 from click.testing import CliRunner
 from discogs_sdk import NotFoundError, RateLimitError
 
-from agent_discogs import cli
 from agent_discogs.account import UserRequiredError
+from agent_discogs.cli import cli
 from agent_discogs.client import Invocation
 from agent_discogs.entities import read_artist
 from agent_discogs.errors import Entity, classify

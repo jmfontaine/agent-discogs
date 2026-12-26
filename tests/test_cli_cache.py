@@ -12,7 +12,7 @@ from discogs_sdk import (
     CacheMissError,
 )
 
-from agent_discogs import cli
+from agent_discogs.cli import cli
 from tests.conftest import (
     RealSdk,
     _tracks_fake,

@@ -17,7 +17,8 @@ from discogs_sdk import (
     Discogs,
 )
 
-from agent_discogs import cli, sanitize, style
+from agent_discogs import sanitize, style
+from agent_discogs.cli import cli
 from agent_discogs.json_output import dumps
 from tests.conftest import _FakeAPI
 

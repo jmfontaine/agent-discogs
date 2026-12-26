@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from click.testing import CliRunner
 
-from agent_discogs import cli
+from agent_discogs.cli import cli
 from agent_discogs.client import Invocation
 from agent_discogs.formatting import format_release
 from agent_discogs.json_output import full_dump

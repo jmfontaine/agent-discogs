@@ -9,30 +9,26 @@ are decided separately. A `--json` command is for a program, so it is never
 colored, on either stream.
 
 Only the CLI's own framing takes a color, never a Discogs value: a view
-marks framing with a `Span` and paints it after `sanitize.line()`, so data
+marks framing with a `spans.Span` and paints it after `sanitize.line()`, so data
 can neither carry an escape code nor be painted like framing. Discogs text
 takes only the attributes its own markup asks for (`[b]`, `[i]`, `[u]`,
-`[s]`), as a `Styled` run painted the same way (`markup`).
+`[s]`), as a `spans.Styled` run painted the same way (`markup`).
 """
 
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Literal, NamedTuple
+from typing import TYPE_CHECKING, Literal
 
 import click
+
+from agent_discogs.spans import Attr, Style
 
 if TYPE_CHECKING:
     from typing import TextIO
 
 Mode = Literal["auto", "always", "never"]
 MODES: tuple[Mode, ...] = ("auto", "always", "never")
-
-Style = Literal["ref", "label", "error", "warning", "dim"]
-# Text attributes, the only styling Discogs data gets: never a color, which
-# stays reserved for framing. In the order they are painted.
-Attr = Literal["bold", "italic", "underline", "strike"]
-ATTRS: tuple[Attr, ...] = ("bold", "italic", "underline", "strike")
 
 # The palette, in one place: the SGR parameters of each style.
 _SGR: dict[Style | Attr, str] = {
@@ -51,21 +47,6 @@ _RESET = "\x1b[0m"
 # ctx.meta is shared by a command's whole context chain, and is fresh for each
 # invocation, so the setting cannot outlive the command that chose it.
 _META_KEY = "agent_discogs.color"
-
-
-class Span(NamedTuple):
-    """CLI framing for a view to paint: never a Discogs value."""
-
-    text: str
-    style: Style
-
-
-class Styled(NamedTuple):
-    """Discogs text under the attributes its markup asked for, in `ATTRS`
-    order: never a color."""
-
-    text: str
-    attrs: tuple[Attr, ...]
 
 
 def configure(ctx: click.Context, mode: Mode) -> None:

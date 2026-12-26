@@ -1,8 +1,8 @@
 """Cache command handler.
 
-`clear_cache()` runs inside the command's error boundary: success prints
-`Cache cleared.` (`{"cleared": true}` under `--json`) only when it returns,
-and a purge or open failure (`CacheError`) exits 1 with `cache_error`, as
+`maintenance.clear_cache()` runs inside the command's error boundary: success
+prints `Cache cleared.` (`{"cleared": true}` under `--json`) only when it
+returns, and a purge or open failure (`CacheError`) exits 1 with `cache_error`, as
 text or the JSON envelope. A cache with no location fails the same way, even
 under `--fresh` (`Invocation.cache_client()`). The CLI deletes no database
 itself, and this command attaches no logging handler (under `--debug`,
@@ -15,6 +15,7 @@ import click
 from agent_discogs.client import Invocation
 from agent_discogs.error_view import fail
 from agent_discogs.json_output import dump
+from agent_discogs.maintenance import clear_cache
 from agent_discogs.style import off_for_json
 
 
@@ -31,7 +32,7 @@ def cache(invocation: Invocation, json_output: bool) -> None:
     clear needs the cache's location, even under --fresh: with no home
     directory, set XDG_CACHE_HOME to an absolute path."""
     try:
-        invocation.cache_client().clear_cache()
+        clear_cache(invocation)
     # classify() maps every exception to a coded error: a purge or an open that
     # fails raises CacheError (cache_error), and the database is left as it was.
     except Exception as e:  # noqa: BLE001
