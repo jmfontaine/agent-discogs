@@ -4,8 +4,9 @@ login`, `auth logout` and any other caller.
 A token is stored only once Discogs accepted it, and no result, no
 `StoredTokenError` and no `KeychainError` holds it. A request that failed raises
 the SDK's own error, which may lead to the request and the token it carried: report
-it through `errors.classify()`, which keeps neither. Asking a person for the token
-belongs to the caller."""
+it through `errors.classify()`, which drops the request and hides a header value
+the transport quotes, though not a token that Discogs or a proxy repeats in its own
+message. Asking a person for the token belongs to the caller."""
 
 from __future__ import annotations
 
