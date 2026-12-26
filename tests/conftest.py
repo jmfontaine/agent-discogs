@@ -19,6 +19,9 @@ sends); each invocation closes it, which leaves its injected transport and
 cache usable. `real_sdk` lets an `Invocation` build the client itself, so
 request events, retries, models and the on-disk cache can be asserted, by a
 command or by a test that opens its own `with Invocation()`. The
+`release_catalogue` fixture answers `real_sdk` from a `ReleaseCatalogue`, two
+releases and the master of one, whose requests a test can make fail
+(`test_releases.py` and `test_cli_release.py`). The
 `_Collection`/`_Harness` pair (used by the four `test_cli_collection*.py`
 modules) and the `_Account`/`_AccountHarness` pair (`test_cli_owned.py` and
 `test_cli_get_owned.py`) are the shared data and runners built on `_FakeAPI`.
