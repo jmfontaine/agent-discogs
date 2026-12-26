@@ -9,6 +9,7 @@ caller can do the same with `with Invocation() as invocation:`."""
 from __future__ import annotations
 
 import contextlib
+import os
 from dataclasses import dataclass, field
 from importlib.metadata import version
 from typing import TYPE_CHECKING, Any, Literal, Self
@@ -42,11 +43,31 @@ class NoCacheLocationError(CacheError):
 
 @dataclass(frozen=True)
 class Credentials:
-    """The credentials requests carry: the SDK's auth mode, and the token
-    stored in the Keychain when that token is what they carry."""
+    """The credentials requests carry: the SDK's auth mode, with the token
+    stored in the Keychain when that token is what they carry, or else the
+    values of that mode, named as the `Discogs()` arguments."""
 
     mode: AuthMode
     stored_token: str | None = field(default=None, repr=False)
+    token: str | None = field(default=None, repr=False)
+    consumer_key: str | None = field(default=None, repr=False)
+    consumer_secret: str | None = field(default=None, repr=False)
+    access_token: str | None = field(default=None, repr=False)
+    access_token_secret: str | None = field(default=None, repr=False)
+
+
+# The `Discogs()` arguments of each auth mode; `DISCOGS_<NAME>` holds each one.
+_ARGUMENTS: dict[AuthMode, tuple[str, ...]] = {
+    "none": (),
+    "token": ("token",),
+    "consumer": ("consumer_key", "consumer_secret"),
+    "oauth": (
+        "consumer_key",
+        "consumer_secret",
+        "access_token",
+        "access_token_secret",
+    ),
+}
 
 
 class Invocation:
@@ -116,16 +137,22 @@ class Invocation:
         """The credentials `client()` uses: the environment's, else the token
         `auth login` stored in the Keychain (read only when the environment
         selects none, so `DISCOGS_*` variables always win). The SDK's
-        `resolve_auth_mode()` reads the variables, so no client is built here.
+        `resolve_auth_mode()` picks the mode, so no client is built here.
 
-        Looked up once. A `KeychainError` is not remembered, so the next call
-        tries the Keychain again.
+        Looked up once, values included, so a variable that changes later never
+        changes the account of this invocation. A `KeychainError` is not
+        remembered, so the next call tries the Keychain again.
         """
         if self._credentials is None:
             mode = resolve_auth_mode()
             token = keychain.read() if mode == "none" else None
+            environment = {
+                name: os.environ[f"DISCOGS_{name.upper()}"] for name in _ARGUMENTS[mode]
+            }
             self._credentials = (
-                Credentials("token", token) if token else Credentials(mode)
+                Credentials("token", token)
+                if token
+                else Credentials(mode, **environment)
             )
         return self._credentials
 
@@ -167,7 +194,7 @@ class Invocation:
 
         That token becomes the invocation's credentials, so an error about its
         request (a 429's hint) describes it, and never reads the Keychain."""
-        self._credentials = Credentials("token")
+        self._credentials = Credentials("token", token=token)
         return Discogs(
             token=token,
             max_retries=0,
@@ -194,10 +221,10 @@ def _build(invocation: Invocation) -> Discogs:
     # failure is reported at once, so one request is one send and the footer
     # counts what was spent. Nor does it sleep, unless --wait asked the SDK to
     # pace: a response that leaves no allowance, or a 429, then delays the
-    # next send, and still nothing is sent twice. Credentials come from the
-    # environment, resolved by the SDK, else from the Keychain: an explicit
-    # token beats every variable, so credentials() passes the stored one only
-    # when the environment selects none. Never check one variable yourself.
+    # next send, and still nothing is sent twice. Credentials are the
+    # values credentials() found, passed explicitly, which beats every variable:
+    # the SDK would read the environment again, and it may have changed. Never
+    # check one variable yourself.
     # Tests patch this function to inject a client.
     # Without a cache location, only a --fresh read can run, on a client with
     # no cache. One lookup decides both, so they never disagree.
@@ -206,8 +233,13 @@ def _build(invocation: Invocation) -> Discogs:
         scope, manages = invocation.cache_scope, invocation.manages_cache
         if manages or scope != "no_cache":
             raise NoCacheLocationError(fresh_helps=scope is None and not manages)
-    return Discogs(
-        token=invocation.credentials().stored_token,
+    found = invocation.credentials()
+    discogs = Discogs(
+        token=found.stored_token or found.token,
+        consumer_key=found.consumer_key,
+        consumer_secret=found.consumer_secret,
+        access_token=found.access_token,
+        access_token_secret=found.access_token_secret,
         cache=location is not None,
         cache_dir=location,
         cache_ttl=CACHE_TTL,
@@ -216,3 +248,10 @@ def _build(invocation: Invocation) -> Discogs:
         user_agent=_user_agent(),
         on_request=trace.record,
     )
+    if discogs.auth_mode != found.mode:
+        # Nothing can tell the SDK to use no credentials, so it took variables
+        # set since credentials() found none.
+        _close_quietly(discogs)
+        msg = "the credentials changed after the invocation looked them up"
+        raise RuntimeError(msg)
+    return discogs
