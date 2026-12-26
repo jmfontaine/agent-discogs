@@ -6,7 +6,7 @@ makes of its results."""
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -34,9 +34,12 @@ from tests.conftest import (
     _AccountHarness,
     _AddedCatalogue,
     _Catalogue,
+    _continuation,
     _empty_listing,
     _FakeAPI,
     _too_many,
+    json_error,
+    text_error,
 )
 
 _SEARCH = "/database/search"
@@ -51,10 +54,10 @@ def _page(search: Search) -> SearchPage:
     return found
 
 
-def _added(**options: Any) -> AddedReleases:
+def _added(since: date = _SINCE, **options: Any) -> AddedReleases:
     with Invocation() as invocation:
         found = run_search(
-            invocation, Search(query="x", type="release", added_since=_SINCE, **options)
+            invocation, Search(query="x", type="release", added_since=since, **options)
         )
     assert isinstance(found, AddedReleases)
     return found
@@ -156,6 +159,25 @@ class TestPages:
         assert [row.id for row in rest.items] == [198, 199, 298, 299]
         assert (rest.stop, rest.next_cursor) == (None, None)
         assert [params["page"] for _, params in api.sends] == ["1", "2", "3"]
+
+    def test_the_text_view_sends_and_shows_the_same(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        api = _FakeAPI(monkeypatch, _Catalogue())
+        listing = _page(Search(query="x", limit=3, max_requests=1)).listing
+        sent = list(api.sends)
+
+        api = _FakeAPI(monkeypatch, _Catalogue())  # a cold cache again
+        argv = ["search", "x", "--limit=3", "--max-requests=1"]
+        result = CliRunner().invoke(cli, argv)
+        assert result.exit_code == 0, result.output
+        assert api.sends == sent
+        rows = [line for line in result.stdout.splitlines() if line.startswith("@")]
+        assert [row.split()[0] for row in rows] == [
+            f"@r{row.id}" for row in listing.items
+        ]
+        following = _continuation(result)
+        assert following[following.index("--after") + 1] == listing.next_cursor
 
 
 class TestMarks:
@@ -311,17 +333,75 @@ class TestAddedSince:
         assert [release.id for release in _added(**options).releases] == ids
         assert api.sends[0][1].get("format") == sent
 
+    @pytest.mark.parametrize(
+        ("since", "last"),
+        [
+            (date(2026, 9, 25), 6),
+            (datetime(2026, 9, 25, 19, tzinfo=UTC), 6),
+            (datetime(2026, 9, 25, 19, 1, tzinfo=UTC), 5),
+        ],
+    )
+    def test_an_aware_datetime_is_an_exact_cutoff(
+        self, monkeypatch: pytest.MonkeyPatch, since: date, last: int
+    ) -> None:
+        """Release 6 was added on 2026-09-25 at 19:00 UTC."""
+        _FakeAPI(monkeypatch, _AddedCatalogue())
+        found = _added(since)
+        assert [release.id for release in found.releases] == list(range(last + 1))
+        assert found.boundary is not None
+        assert found.boundary.id == last + 1
+
+    def test_a_naive_datetime_is_rejected(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        api = _FakeAPI(monkeypatch, _AddedCatalogue())
+        # The message is the SDK's own.
+        with pytest.raises(ValueError):  # noqa: PT011
+            _added(datetime(2026, 9, 25))  # noqa: DTZ001  # naive on purpose
+        assert api.sends == []
+
+    def test_an_enclosing_budget_leaves_the_window_incomplete(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        api = _FakeAPI(monkeypatch, _AddedCatalogue())
+        search = Search(query="x", type="release", added_since=_SINCE)
+        with Invocation() as invocation, invocation.client().request_budget(3):
+            found = run_search(invocation, search)
+        assert isinstance(found, AddedReleases)
+        assert [release.id for release in found.releases] == [0, 1]
+        assert (found.complete, found.boundary) == (False, None)
+        assert len(api.sends) == 3
+
     def test_a_failure_before_the_boundary_is_raised(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """The CLI fails after the same requests, and shows none of the
+        releases found before."""
         catalogue = _AddedCatalogue()
 
         def _respond(path: str, params: dict[str, str]) -> object:
             return _too_many() if path == "/releases/3" else catalogue(path, params)
 
-        _FakeAPI(monkeypatch, _respond)
+        api = _FakeAPI(monkeypatch, _respond)
         with pytest.raises(RateLimitError):
             _added()
+        sent = list(api.sends)
+        assert [path for path, _ in sent] == [
+            _SEARCH,
+            *(f"/releases/{i}" for i in range(4)),
+        ]
+
+        argv = ["search", "release", "x", "--added-since=2026-09-25"]
+        api = _FakeAPI(monkeypatch, _respond)  # a cold cache again
+        error = text_error(CliRunner().invoke(cli, argv))
+        assert error.startswith("✗ Rate limit exceeded.\n")
+        assert "Retry in 30s." in error
+        assert api.sends == sent
+
+        api = _FakeAPI(monkeypatch, _respond)
+        failure = json_error(CliRunner().invoke(cli, [*argv, "--json"]))
+        assert (failure["code"], failure["retry_after"]) == ("rate_limited", 30)
+        assert api.sends == sent
 
 
 class TestRejected:
@@ -359,6 +439,16 @@ class TestRejected:
             (Search(query="x", desc=True), "desc_without_sort", ("desc",)),
             (Search(query="x", sort="date_added"), "sort_type", ("sort", "type")),
             (Search(query="x", page=1), "page_of_scan", ("page", "release_type")),
+            (
+                Search(
+                    query="x",
+                    release_type="unofficial",
+                    filters=SearchFilters(format="LP"),
+                    page=1,
+                ),
+                "page_of_scan",
+                ("page", "release_type", "format"),
+            ),
             (
                 Search(query="x", release_type="unofficial", cursor="1:0"),
                 "cursor_without_scan",

@@ -183,10 +183,11 @@ class AddedReleases:
     """The looked-up releases of a search by date, newest first.
 
     `total` counts them before `limit` cut `releases`. `complete` is False
-    when `max_requests` stopped the scan. `boundary` is the first release
-    before the date among the results Discogs sent, which ended the scan:
-    neither a release type filtered here nor the limit applies to it, and a
-    scan that ran out of results or was stopped has none."""
+    when `max_requests`, or a `request_budget()` of the client opened around
+    the search, stopped the scan. `boundary` is the first release before the
+    date among the results Discogs sent, which ended the scan: neither a
+    release type filtered here nor the limit applies to it, and a scan that
+    ran out of results or was stopped has none."""
 
     releases: list[Any]
     total: int
@@ -265,7 +266,9 @@ def _check_reads(search: Search) -> None:
     """Raise unless the pages, marks and cap of `search` fit how it is read."""
     scans = _local_type(search) is not None
     if scans and search.page is not None:
-        raise InvalidSearchError("page_of_scan", "page", "release_type")
+        # Without the format filter, Discogs would page the unofficial ones.
+        by_format = ("format",) if search.release_type == "unofficial" else ()
+        raise InvalidSearchError("page_of_scan", "page", "release_type", *by_format)
     if not scans and search.cursor is not None:
         raise InvalidSearchError("cursor_without_scan", "cursor")
     marks = [name for name in ("owned", "wanted") if getattr(search, name)]
