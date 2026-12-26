@@ -136,6 +136,8 @@ report.fail_under = 100
 
 [tool.deadcode]
 ignore-names = [
+  "anv",                 # SearchFilters fields read through dataclasses.fields(), invisible to deadcode
+  "barcode",
   "_color_terminal",
   "_fake_api",
   "_fake_clock",
