@@ -4,29 +4,15 @@ the whole collection (`--count-by`, `--distinct`, `--duplicates`, `--random`,
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any, Literal
 
-from agent_discogs import account
 from agent_discogs.client import Invocation
-from agent_discogs.collection import (
-    ALL_FOLDER,
-    CollectionRead,
-    CustomField,
-    count_records,
-    custom_fields,
-    draw,
-    find_duplicates,
-    folder_id,
-    folder_names,
-    group_copies,
-    parse_artist_ref,
-    read_whole,
-    record_filter,
-    records,
-    sample_records,
-    unread,
-    valuation,
+from agent_discogs.collection import parse_artist_ref, valuation
+from agent_discogs.collection_reads import (
+    read_counts,
+    read_groups,
+    read_records,
+    read_sample,
 )
 from agent_discogs.commands.continuation import next_page_cmd
 from agent_discogs.commands.get_common import fresh, option_flag
@@ -40,13 +26,7 @@ from agent_discogs.formatting import (
     format_collection_value,
 )
 from agent_discogs.json_output import Mode, full_dump
-from agent_discogs.pagination import (
-    MAX_LIMIT,
-    ScanStop,
-    fetch_filtered_page,
-    fetch_page,
-    unscanned,
-)
+from agent_discogs.pagination import MAX_LIMIT
 from agent_discogs.projections import (
     drop_empty,
     project_distinct,
@@ -201,74 +181,13 @@ def get_collection_value(invocation: Invocation, mode: Mode) -> Any:
     return format_collection_value(found.currency, amounts)
 
 
-def _cap_spent(invocation: Invocation, max_requests: int | None) -> bool:
-    """Whether the command's sends have reached `--max-requests`."""
-    return max_requests is not None and invocation.trace.sends >= max_requests
+def _shown(folder: str | None, filters: dict[str, str]) -> dict[str, str]:
+    """What the header says the records were chosen by."""
+    return filters if folder is None else {"folder": folder, **filters}
 
 
-@dataclass(frozen=True)
-class _CollectionStart:
-    """What a `get collection` handler knows before it reads records: the
-    user, the folder list (`{}` when not read), the id of the folder to read
-    (None once the cap was spent after the username: nothing will be read)
-    and the custom fields (None when not read)."""
-
-    user: Any
-    names: dict[int, str]
-    folder: int | None
-    fields: dict[int, CustomField] | None
-
-
-def _prepare_collection(
-    invocation: Invocation,
-    *,
-    folder: str | None,
-    names: bool,
-    fields: bool,
-    max_requests: int | None,
-) -> _CollectionStart:
-    """The steps every `get collection` handler takes before its read.
-
-    The username, the folder list and the fields list go before the
-    records, the way a header does, so --max-requests counts them first.
-    The folder list is read to name each copy's folder (`names`) or to
-    resolve `folder`; the fields list with `fields`, after it, while the cap
-    allows. Once the cap is spent after the username, neither: there is no
-    row to name and no folder to resolve, and the folder id is None, as
-    nothing will be read.
-    """
-    user = account.user(invocation)
-    if _cap_spent(invocation, max_requests):
-        return _CollectionStart(user, {}, None, None)
-    found = folder_names(invocation, user) if names or folder is not None else {}
-    read_folder = ALL_FOLDER if folder is None else folder_id(found, folder)
-    custom = (
-        custom_fields(invocation, user)
-        if fields and not _cap_spent(invocation, max_requests)
-        else None
-    )
-    return _CollectionStart(user, found, read_folder, custom)
-
-
-def _read_collection(
-    invocation: Invocation,
-    start: _CollectionStart,
-    filters: dict[str, str],
-    *,
-    max_requests: int | None,
-) -> tuple[list[Any], CollectionRead]:
-    """The whole folder `start` names, read for a view of the collection
-    (`--count-by`, `--distinct`, `--duplicates`, a filtered `--random`), and
-    the records of it the filters keep. The filters apply after the read, which keeps
-    every record, so the scan's kept count is its rows fetched; nothing is
-    read once the cap was spent before it."""
-    if start.folder is None:
-        read = unread(ScanStop("max_requests", max_requests=max_requests))
-    else:
-        listing = records(start.user, folder=start.folder)
-        read = read_whole(invocation.trace, listing, max_requests=max_requests)
-    keep = record_filter(filters)
-    return [record for record in read.records if keep is None or keep(record)], read
+# Every handler asks for the folder names its rows print. --full names folders
+# by id, so it leaves the list out, unless --folder needs it.
 
 
 def get_collection(
@@ -286,36 +205,21 @@ def get_collection(
     mode: Mode,
 ) -> Any:
     """The user's collection, or with `folder` one folder of it, one row
-    per copy: server-side pages, or with a filter a client-side scan of
-    100-record pages. With `fields`, each row names the copy's notes."""
-    # --full names folders by id, so it reads the list only to resolve
-    # --folder; the fields list follows it, also counted by --max-requests.
-    start = _prepare_collection(
+    per copy. With `fields`, each row names the copy's notes."""
+    found = read_records(
         invocation,
+        page=page,
+        limit=limit,
+        after=after,
+        filters=filters,
         folder=folder,
+        sort=sort,
+        desc=desc,
         names=not mode.full,
         fields=fields,
         max_requests=max_requests,
     )
-    keep = record_filter(filters)
-    if start.folder is None:
-        # Only a scan takes --max-requests; it continues where it was asked.
-        result = unscanned(after, ScanStop("max_requests", max_requests=max_requests))
-    else:
-        listing = records(start.user, folder=start.folder, sort=sort, desc=desc)
-        if keep:
-            result = fetch_filtered_page(
-                invocation.trace,
-                listing,
-                limit=limit,
-                keep=keep,
-                cursor=after,
-                max_requests=max_requests,
-            )
-        else:
-            result = fetch_page(listing, page=page or 1, per_page=limit)
-    names, custom = start.names, start.fields
-
+    result, names, custom = found.page, found.folders, found.fields
     if mode.json:
         return mode.page(result, lambda record: project_record(record, names, custom))
 
@@ -338,16 +242,15 @@ def get_collection(
         desc=desc,
         max_requests=max_requests,
     )
-    shown = {"folder": folder, **filters} if folder is not None else filters
     return format_collection(
         result.items,
-        account.username(invocation),
+        found.username or "",
         result.page,
         result.total_items,
         footer_cmd,
         folders=names,
         fields=custom,
-        filters=shown,
+        filters=_shown(folder, filters),
         filtered=result.filtered,
         stop=result.stop,
         header_resent=fresh(),
@@ -365,16 +268,12 @@ def get_collection_counts(
     mode: Mode,
 ) -> Any:
     """`get collection --count-by`: how many records have each value of
-    `key`, from one read of the whole collection, or of `folder`, 100
-    records a request, unsorted (the pages `--owned` reads). Only the records
-    the filters keep are counted; a read `--max-requests` or a 429 stopped
-    gives the counts of the part read, flagged incomplete."""
-    # Nothing printed names a folder: the list is read only for --folder.
-    start = _prepare_collection(
-        invocation, folder=folder, names=False, fields=False, max_requests=max_requests
+    `key`, the `top` largest or all, flagged incomplete when the read of the
+    collection stopped short."""
+    found = read_counts(
+        invocation, key, filters=filters, folder=folder, max_requests=max_requests
     )
-    kept, read = _read_collection(invocation, start, filters, max_requests=max_requests)
-    counts = count_records(kept, key)
+    counts, read = found.counts, found.read
     if mode.json:
         return {
             "count_by": key,
@@ -387,9 +286,13 @@ def get_collection_counts(
             ],
             "collection": read.document(),
         }
-    shown = {"folder": folder, **filters} if folder is not None else filters
     return format_collection_counts(
-        account.username(invocation), key, counts, read, filters=shown, top=top
+        found.username or "",
+        key,
+        counts,
+        read,
+        filters=_shown(folder, filters),
+        top=top,
     )
 
 
@@ -405,24 +308,21 @@ def get_collection_groups(
     mode: Mode,
 ) -> Any:
     """`get collection --distinct` or `--duplicates` (`view`): every release,
-    or master (`kind`), once, or only those owned more than once, from one
-    read of the whole collection, or of `folder`, 100 records a request,
-    unsorted (the pages `--owned` reads). Only the records the filters keep
-    are grouped; a read `--max-requests` or a 429 stopped gives the groups of
-    the part read, flagged incomplete."""
-    # As the listing: --full names folders by id, and --fields reads the
-    # fields list after the folder list, both counted by --max-requests.
-    start = _prepare_collection(
+    or master (`kind`), once, or only those owned more than once, flagged
+    incomplete when the read of the collection stopped short."""
+    grouped = read_groups(
         invocation,
+        kind,
+        view=view,
+        filters=filters,
         folder=folder,
         names=not mode.full,
         fields=fields,
         max_requests=max_requests,
     )
-    names, custom = start.names, start.fields
-    kept, read = _read_collection(invocation, start, filters, max_requests=max_requests)
+    found, read = grouped.found, grouped.read
+    names, custom = grouped.folders, grouped.fields
     distinct = view == "distinct"
-    found = group_copies(kept, kind) if distinct else find_duplicates(kept, kind)
     if mode.json:
         document: dict[str, Any] = {view: kind}
         if mode.full:
@@ -443,16 +343,15 @@ def get_collection_groups(
             document["without_master"] = found.without_master
         document["collection"] = read.document()
         return document
-    shown = {"folder": folder, **filters} if folder is not None else filters
     render = format_collection_distinct if distinct else format_collection_duplicates
     return render(
-        account.username(invocation),
+        grouped.username or "",
         kind,
         found,
         read,
         folders=names,
         fields=custom,
-        filters=shown,
+        filters=_shown(folder, filters),
     )
 
 
@@ -467,50 +366,35 @@ def get_collection_random(
     mode: Mode,
 ) -> Any:
     """`get collection --random N`: N records drawn at random from the
-    collection, or `folder`, in collection order. Unfiltered, page 1 gives
-    the size and only the pages that hold a pick are read; with a filter the
-    whole folder is read (a cap or a 429 stopping it draws from the part
-    read) and the draw is taken from the records the filters keep."""
-    # As the listing: --full names folders by id, and --fields reads the
-    # fields list after the folder list, both counted by --max-requests.
-    start = _prepare_collection(
+    collection, or `folder`, in collection order. Only a filtered draw reads
+    the whole folder, so only it has a `collection` object."""
+    found = read_sample(
         invocation,
+        count,
+        filters=filters,
         folder=folder,
         names=not mode.full,
         fields=fields,
         max_requests=max_requests,
     )
-    names, custom = start.names, start.fields
-    read = None
-    # Only a filtered draw takes --max-requests, so an unfiltered one always
-    # has a folder to read.
-    if not filters and start.folder is not None:
-        listing = records(start.user, folder=start.folder)
-        population, picked = sample_records(listing, count)
-    else:
-        kept, read = _read_collection(
-            invocation, start, filters, max_requests=max_requests
-        )
-        population = len(kept)
-        picked = [kept[position] for position in draw(population, count)]
+    names, custom = found.folders, found.fields
     if mode.json:
         document: dict[str, Any] = {
-            "random": {"requested": count, "population": population},
-            "results": [full_dump(record) for record in picked]
+            "random": {"requested": count, "population": found.population},
+            "results": [full_dump(record) for record in found.records]
             if mode.full
-            else [project_record(record, names, custom) for record in picked],
+            else [project_record(record, names, custom) for record in found.records],
         }
-        if read is not None:
-            document["collection"] = read.document()
+        if found.read is not None:
+            document["collection"] = found.read.document()
         return document
-    shown = {"folder": folder, **filters} if folder is not None else filters
     return format_collection_random(
-        account.username(invocation),
-        picked,
+        found.username or "",
+        found.records,
         count,
-        population,
-        read,
+        found.population,
+        found.read,
         folders=names,
         fields=custom,
-        filters=shown,
+        filters=_shown(folder, filters),
     )

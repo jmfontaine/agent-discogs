@@ -32,6 +32,7 @@ from agent_discogs.client import NoCacheLocationError
 from agent_discogs.collection import CollectionChangedError
 from agent_discogs.inventory import UnknownSellerError
 from agent_discogs.keychain import KeychainError
+from agent_discogs.refs import NoMasterError, RefError, RefProblem
 
 if TYPE_CHECKING:
     from discogs_sdk import AuthMode
@@ -68,6 +69,10 @@ Reason = Literal[
     "unknown_format",
     # cache_error: there is no place to keep the cache.
     "no_location",
+    # invalid_argument: a ref the lookup does not take (`ref_problem`), or a
+    # release that stands for its master and has none (`title`).
+    "wrong_ref",
+    "no_master",
     # not_found: a seller's inventory, by a username Discogs does not know.
     "unknown_seller",
 ]
@@ -116,6 +121,10 @@ class Failure:
     feature: UserFeature | None = None
     # `unknown_format`: the field Discogs sent.
     field: str | None = None
+    # `wrong_ref`: what is wrong with the ref.
+    ref_problem: RefProblem | None = None
+    # `no_master`: the title of the release.
+    title: str | None = None
     # `cache_error` and `keychain_error`: what could not be done.
     operation: str | None = None
     # `cache_error`: the cache database, and whether the same operation works
@@ -370,6 +379,24 @@ def classify(
         )
     if isinstance(exc, CollectionChangedError):
         return Failure("collection_changed", entity=entity, detail=str(exc))
+
+    if isinstance(exc, RefError):
+        return Failure(
+            "invalid_argument",
+            reason="wrong_ref",
+            entity=entity,
+            detail=str(exc),
+            ref_problem=exc.problem,
+        )
+
+    if isinstance(exc, NoMasterError):
+        return Failure(
+            "invalid_argument",
+            reason="no_master",
+            entity=entity,
+            detail=str(exc),
+            title=exc.title,
+        )
 
     # UnicodeError is a ValueError too, but an encoding failure says nothing
     # about the caller's arguments.

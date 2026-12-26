@@ -1,8 +1,9 @@
 """Get command handler: option parsing, flag checks and dispatch by noun.
 
-The handlers of the single-entity nouns live here; `get collection`, `get
-wantlist`, `get inventory`, and `get releases` with `get versions` each have
-their own module, with the flag checks only they use."""
+The nouns that show a single entity are read by `entities` and `releases` and
+rendered here; `get collection`, `get wantlist`, `get inventory`, and `get
+releases` with `get versions` each have their own module, with the flag checks
+only they use. `batch.run_batch()` runs the refs, whatever the output format."""
 
 from __future__ import annotations
 
@@ -11,24 +12,24 @@ import dataclasses
 import functools
 import signal
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import click
 from click.core import ParameterSource
-from discogs_sdk import (
-    CurrencyCode,
-    RequestBudgetExhaustedError,
-)
+from discogs_sdk import CurrencyCode
 
 from agent_discogs import account, sanitize, style
-from agent_discogs.account import UserFeature, require_user
+from agent_discogs.account import CURRENCIES, UserFeature
+from agent_discogs.batch import Answer, Outcome, run_batch
 from agent_discogs.client import Invocation
 from agent_discogs.collection import (
     COPY_KINDS,
     COUNT_KEYS,
+    RECORD_SORTS,
+    MasterCopies,
     copies,
     master_copies,
 )
@@ -44,7 +45,6 @@ from agent_discogs.commands.get_collection import (
     get_collection_value,
 )
 from agent_discogs.commands.get_common import (
-    CURRENCIES,
     fresh,
     option_flag,
     parse_currency,
@@ -69,7 +69,6 @@ from agent_discogs.commands.get_releases import (
     get_versions,
     releases_error,
     versions_error,
-    versions_scan,
 )
 from agent_discogs.commands.get_wantlist import (
     WANTLIST_HELP,
@@ -77,14 +76,23 @@ from agent_discogs.commands.get_wantlist import (
     wantlist_error,
 )
 from agent_discogs.config import RELEASE_TYPES
+from agent_discogs.discography import RELEASE_SORTS, VERSION_SORTS, versions_scan
+from agent_discogs.entities import (
+    read_artist,
+    read_label,
+    read_list,
+    read_lists,
+    read_master,
+)
 from agent_discogs.error_view import (
     JSON_ERROR_HELP,
     describe,
     error_document,
     fail,
     format_error,
+    report,
 )
-from agent_discogs.errors import Entity, classify
+from agent_discogs.errors import Entity, Failure
 from agent_discogs.formatting import (
     format_artist,
     format_budget_stop,
@@ -101,12 +109,11 @@ from agent_discogs.formatting import (
     format_stats,
     format_tracklist,
 )
-from agent_discogs.inventory import GRADES, grade
+from agent_discogs.inventory import GRADES, INVENTORY_SORTS, grade
 from agent_discogs.json_output import Mode, dump, dump_line, full_dump
 from agent_discogs.pagination import (
     DEFAULT_LIMIT,
     ScanStop,
-    fetch_page,
     max_requests_error,
     paging_error,
     parse_cursor,
@@ -126,36 +133,12 @@ from agent_discogs.projections import (
     project_stats,
     project_tracklist,
 )
-from agent_discogs.refs import BARE_REF, make_ref, names_label, parse_ref
-from agent_discogs.releases import read_release
+from agent_discogs.refs import LOOKUPS, Target, make_ref, names_label
+from agent_discogs.releases import read_price, read_release, read_stats
 from agent_discogs.rows import iter_tracks
 from agent_discogs.runfile import Run, RunFileError, open_run
-from agent_discogs.wantlist import market_of
-
-# Which entity type each noun expects
-NOUN_EXPECTED_TYPE = {
-    "artist": "artist",
-    "credits": "release",
-    "identifiers": "release",
-    "label": "label",
-    "master": "master",
-    "owned": "release",
-    "price": "release",
-    "release": "release",
-    "releases": "artist",
-    "stats": "release",
-    "tracklist": "release",
-    "versions": "master",
-}
 
 NOUN_ALIASES = {"ids": "identifiers"}
-
-# Nouns that take another entity type besides the one they expect, named in
-# the error for any other: `get owned @m...` checks any pressing of a master.
-NOUN_ALSO_ACCEPTS = {"owned": "master"}
-
-# Nouns whose ref is a bare Discogs id of something with no ref prefix.
-ID_NOUNS = ("list",)
 
 # Nouns that take a Discogs username in place of a ref.
 USERNAME_NOUNS = ("inventory",)
@@ -167,9 +150,9 @@ REFLESS_NOUNS = ("collection", "lists", "wantlist")
 ONE_DOCUMENT_NOUNS = (*USERNAME_NOUNS, *REFLESS_NOUNS)
 _STREAMING = frozenset({"jsonl", "progress", "resume"})
 
+# The nouns that take refs are the lookups of `refs.LOOKUPS`.
 GET_NOUNS = [
-    *NOUN_EXPECTED_TYPE,
-    *ID_NOUNS,
+    *LOOKUPS,
     *USERNAME_NOUNS,
     *REFLESS_NOUNS,
     *NOUN_ALIASES,
@@ -192,81 +175,24 @@ def _complete_grade(
     return [c for c in GRADES.values() if c.startswith(incomplete.upper())]
 
 
-def _resolve_ref(ref_string: str, noun: str) -> tuple[str, int]:
-    """Parse a ref or raw ID, validating type against noun expectation.
-
-    Returns (entity_type, entity_id).
-    Raises ValueError with helpful message on mismatch.
-
-    When a raw numeric ID is given, parse_ref returns type "unknown".
-    We skip type validation in that case and trust the noun to determine
-    the entity type (e.g. "get release 367113" treats 367113 as a release).
-    This accommodates AI agents that pass raw Discogs IDs without our
-    typed-prefix convention.
-    """
-    if noun in ID_NOUNS:
-        if not ref_string.isdecimal():
-            raise ValueError(
-                f"get {noun} takes a {noun} id, a plain number such as 123 "
-                f"({ref_string!r} given): {noun}s have no ref prefix."
-            )
-        return noun, int(ref_string)
-
-    if BARE_REF.fullmatch(ref_string):
-        # A typed ref without its `@` (m3719): suggest the ref, never read
-        # the number as the noun's own id.
-        typed = f"@{ref_string}"
-        try:
-            _resolve_ref(typed, noun)
-        except ValueError as exc:
-            msg = f"{ref_string} is missing the @ of a ref, and {exc}"
-            raise ValueError(msg) from exc
-        raise ValueError(
-            f"{ref_string} is missing the @ of a ref: use {typed} with 'get {noun}'."
-        )
-
-    entity_type, entity_id = parse_ref(ref_string)
-
-    expected = NOUN_EXPECTED_TYPE.get(noun)
-    if entity_type == "unknown" or expected is None:
-        return entity_type, entity_id
-
-    also = NOUN_ALSO_ACCEPTS.get(noun)
-    if entity_type not in (expected, also):
-        # Smart resolution: versions with a release ref
-        if noun == "versions" and entity_type == "release":
-            return entity_type, entity_id
-        # A label has a catalogue too: `get releases @l647`.
-        if noun == "releases" and entity_type == "label":
-            return entity_type, entity_id
-
-        def _a(word: str) -> str:
-            return f"an {word}" if word[0] in "aeiou" else f"a {word}"
-
-        accepted = _a(expected) + ("" if also is None else f" or {_a(also)}")
-        kinds = expected + ("" if also is None else f" or {also}")
-        if entity_type == "master" and expected == "release":
-            # Never the master's number as a release id: its releases.
-            advice = (
-                f"List its releases with 'agent-discogs get versions "
-                f"{make_ref('master', entity_id)}' and pass one release ref."
-            )
-        else:
-            advice = f"Use {_a(kinds)} ref or ID with 'get {noun}'."
-        raise ValueError(f"{ref_string} is {_a(entity_type)}, not {accepted}. {advice}")
-
-    return entity_type, entity_id
-
-
-def _get_artist(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
-    artist = invocation.client().artists.get(entity_id)
-    if mode.json:
-        return mode.entity(artist, project_artist)
-    return format_artist(artist)
+# What reads, projects and formats each noun that shows an entity as it is.
+_ENTITIES: dict[
+    str,
+    tuple[
+        Callable[[Invocation, int], Any],
+        Callable[[Any], dict[str, Any]],
+        Callable[[Any], str],
+    ],
+] = {
+    "artist": (read_artist, project_artist, format_artist),
+    "label": (read_label, project_label, format_label),
+    "list": (read_list, project_list, format_list),
+    "master": (read_master, project_master, format_master),
+}
 
 
 def _get_credits(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
-    release = invocation.client().releases.get(entity_id)
+    release = read_release(invocation, entity_id).release
     if mode.full:
         return {
             "credits": [full_dump(c) for c in release.extra_artists or []],
@@ -288,7 +214,7 @@ def _get_credits(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
 
 
 def _get_identifiers(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
-    release = invocation.client().releases.get(entity_id)
+    release = read_release(invocation, entity_id).release
     if mode.full:
         return {"identifiers": [full_dump(i) for i in release.identifiers or []]}
     if mode.json:
@@ -301,47 +227,34 @@ def _get_identifiers(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
     return format_identifiers(release)
 
 
-def _get_label(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
-    label = invocation.client().labels.get(entity_id)
-    if mode.json:
-        return mode.entity(label, project_label)
-    return format_label(label)
-
-
-def _get_master(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
-    master = invocation.client().masters.get(entity_id)
-    if mode.json:
-        return mode.entity(master, project_master)
-    return format_master(master)
-
-
-def _get_owned(
-    invocation: Invocation, entity_type: str, entity_id: int, mode: Mode
-) -> Any:
+def _get_owned(invocation: Invocation, target: Target, mode: Mode) -> Answer[Any]:
     """The user's copies of one release, with their folder names, or of any
     release of a master. `--full` gives the collection instances, which name
     their folders by id, so it never asks for the folder list."""
-    if entity_type == "master":
-        return _get_owned_master(invocation, entity_id, mode)
-    found = copies(invocation, entity_id, folders=not mode.full)
-    if mode.full:
-        return {"instances": [full_dump(i) for i in found.instances]}
-    if mode.json:
-        return drop_empty(
-            {
-                "ref": make_ref("release", entity_id),
-                "owned": found.count,
-                "folders": found.folders,
-            }
+    if target.type == "master":
+        copies_read = master_copies(invocation, target.id, folders=not mode.full)
+        stop = copies_read.ownership.stop
+        return Answer(
+            _owned_master(target.id, copies_read, mode),
+            None if stop is None else stop.reason,
         )
-    return format_owned(entity_id, found)
+    found = copies(invocation, target.id, folders=not mode.full)
+    if mode.full:
+        return Answer({"instances": [full_dump(i) for i in found.instances]})
+    if mode.json:
+        document = {
+            "ref": make_ref("release", target.id),
+            "owned": found.count,
+            "folders": found.folders,
+        }
+        return Answer(drop_empty(document))
+    return Answer(format_owned(target.id, found))
 
 
-def _get_owned_master(invocation: Invocation, master_id: int, mode: Mode) -> Any:
-    """The user's copies of any release of a master, from one read of the
-    whole collection; every document carries the read's `collection` object,
-    and `owned` stays `null` when the part read holds no copy."""
-    found = master_copies(invocation, master_id, folders=not mode.full)
+def _owned_master(master_id: int, found: MasterCopies, mode: Mode) -> Any:
+    """The text or document of a master's copies; every document carries the
+    `collection` object of the read, and `owned` stays `null` when the part
+    read holds no copy."""
     collection = found.ownership.document()
     if mode.full:
         return {
@@ -369,21 +282,11 @@ def _get_owned_master(invocation: Invocation, master_id: int, mode: Mode) -> Any
     return format_owned_master(master_id, found)
 
 
-def _get_list(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
-    """One list, every item in one response."""
-    found = invocation.client().lists.get(entity_id)
-    if mode.json:
-        return mode.entity(found, project_list)
-    return format_list(found)
-
-
 def _get_lists(
     invocation: Invocation, *, page: int | None, limit: int, mode: Mode
 ) -> Any:
     """The user's own lists, private ones included, server-side pages."""
-    # The username, before the listing, as for the wantlist.
-    user = account.user(invocation)
-    result = fetch_page(user.lists.list, page=page or 1, per_page=limit)
+    result = read_lists(invocation, page=page or 1, limit=limit)
     if mode.json:
         return mode.page(result, project_list_summary)
     return format_lists(
@@ -396,17 +299,18 @@ def _get_lists(
 
 
 def _get_price(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
-    release = invocation.client().releases.get(entity_id)
-    price_suggestions = release.price_suggestions.get()
-    marketplace_stats = release.marketplace_stats.get()
+    """`--full` names the release by the ref given alone, so it never reads
+    it; the text, which starts with it, reads it first."""
+    details = None if mode.full else "last" if mode.json else "first"
+    found = read_price(invocation, entity_id, details=details)
     if mode.full:
         return {
-            **full_dump(price_suggestions),
-            "marketplace_stats": full_dump(marketplace_stats),
+            **full_dump(found.suggestions),
+            "marketplace_stats": full_dump(found.stats),
         }
     if mode.json:
-        return project_price(release, price_suggestions, marketplace_stats)
-    return format_price_guide(release, price_suggestions, marketplace_stats)
+        return project_price(found.release, found.suggestions, found.stats)
+    return format_price_guide(found.release, found.suggestions, found.stats)
 
 
 def _get_release(
@@ -446,25 +350,21 @@ def _get_release(
 def _get_stats(
     invocation: Invocation, entity_id: int, *, currency: CurrencyCode | None, mode: Mode
 ) -> Any:
-    """A release's community numbers, from its record, and its Marketplace
-    numbers, from its stats, which name the currency Discogs priced them in
-    (`currency`, sent as `curr_abbr`, else the account's). Two requests,
-    the release first: one that does not exist sends no stats request, and
-    a failure of either fails the ref rather than print half the numbers."""
-    release = invocation.client().releases.get(entity_id)
-    # Reading a field of a lazy proxy sends its request: the release first.
-    _ = release.title
-    stats = release.marketplace_stats.get(curr_abbr=currency)
-    market = market_of(stats)
+    """A release's community and Marketplace numbers (`read_stats()`)."""
+    found = read_stats(invocation, entity_id, currency=currency)
     if mode.full:
-        return {"release": full_dump(release), "marketplace_stats": full_dump(stats)}
+        return {
+            "release": full_dump(found.release),
+            "marketplace_stats": full_dump(found.stats),
+        }
     if mode.json:
-        return project_stats(release, market, blocked=bool(stats.blocked_from_sale))
-    return format_stats(release, market)
+        blocked = bool(found.stats.blocked_from_sale)
+        return project_stats(found.release, found.market, blocked=blocked)
+    return format_stats(found.release, found.market)
 
 
 def _get_tracklist(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
-    release = invocation.client().releases.get(entity_id)
+    release = read_release(invocation, entity_id).release
     if mode.full:
         return {"tracklist": [full_dump(t) for t in release.tracklist or []]}
     if mode.json:
@@ -473,19 +373,10 @@ def _get_tracklist(invocation: Invocation, entity_id: int, mode: Mode) -> Any:
 
 
 SORT_KEYS: dict[str, tuple[str, ...]] = {
-    "releases": ("year", "title", "format"),
-    "versions": ("released", "title", "format", "label", "catno", "country"),
-    "collection": (
-        "label",
-        "artist",
-        "title",
-        "catno",
-        "format",
-        "rating",
-        "added",
-        "year",
-    ),
-    "inventory": ("listed", "price", "item", "artist", "label", "catno"),
+    "releases": RELEASE_SORTS,
+    "versions": VERSION_SORTS,
+    "collection": RECORD_SORTS,
+    "inventory": INVENTORY_SORTS,
 }
 
 
@@ -717,7 +608,7 @@ class GetOptions:
     builds it once from what click hands over; the `tracks` and `price`
     shortcuts give it their one option, `--max-requests`. It
     travels as `options` through `_flag_error()`, `_dispatch()` and
-    `_run_one()`, while the noun handlers and validators keep narrow keyword
+    `_answer()`, while the noun handlers and validators keep narrow keyword
     signatures. A new flag is its click declaration, a field here (a test
     compares the two, names and defaults), an entry in `NOUN_OPTIONS` (a test
     checks that the table names every field but `explicit` and nothing else),
@@ -1054,19 +945,16 @@ def _mode(
     return Mode(json=json_output or jsonl, full=full, lines=jsonl)
 
 
-def _run_one(
-    invocation: Invocation, noun: str, ref: str, options: GetOptions, mode: Mode
-) -> tuple[Any, bool]:
-    """One noun for one ref: text, or the JSON document, and whether it
-    reports a failure of its own (a `get versions --market` row not cached)."""
-    entity_type, entity_id = _resolve_ref(ref, noun)
-
+def _answer(
+    invocation: Invocation, noun: str, target: Target, options: GetOptions, mode: Mode
+) -> Answer[Any]:
+    """One noun for one ref, the `read` of its batch: the text, or the JSON
+    document with why the read behind it stopped short. It is rendered here,
+    before the batch goes on, so that a failure to render it is the ref's own."""
     if noun == "versions":
         return get_versions(
             invocation,
-            entity_type,
-            entity_id,
-            ref,
+            target,
             page=options.page,
             limit=options.limit,
             country=options.country,
@@ -1084,38 +972,10 @@ def _run_one(
             max_requests=options.max_requests,
             mode=mode,
         )
-    if noun == "artist":
-        return _get_artist(invocation, entity_id, mode), False
-    if noun == "credits":
-        return _get_credits(invocation, entity_id, mode), False
-    if noun == "identifiers":
-        return _get_identifiers(invocation, entity_id, mode), False
-    if noun == "master":
-        return _get_master(invocation, entity_id, mode), False
-    if noun == "label":
-        return _get_label(invocation, entity_id, mode), False
-    if noun == "list":
-        return _get_list(invocation, entity_id, mode), False
-    if noun == "owned":
-        return _get_owned(invocation, entity_type, entity_id, mode), False
-    if noun == "price":
-        return _get_price(invocation, entity_id, mode), False
-    if noun == "release":
-        output = _get_release(
-            invocation,
-            entity_id,
-            verbose=options.verbose,
-            include=options.include,
-            compact=options.compact,
-            master_year=options.master_year,
-            mode=mode,
-        )
-        return output, False
     if noun == "releases":
-        output = get_releases(
+        return get_releases(
             invocation,
-            entity_type,
-            entity_id,
+            target,
             page=options.page,
             after=options.after,
             limit=options.limit,
@@ -1128,25 +988,57 @@ def _run_one(
             wanted=options.wanted,
             mode=mode,
         )
-        return output, False
-    if noun == "stats":
-        output = _get_stats(
-            invocation, entity_id, currency=options.currency_code, mode=mode
+    if noun in _ENTITIES:
+        read, project, render = _ENTITIES[noun]
+        entity = read(invocation, target.id)
+        output = mode.entity(entity, project) if mode.json else render(entity)
+    elif noun == "credits":
+        output = _get_credits(invocation, target.id, mode)
+    elif noun == "identifiers":
+        output = _get_identifiers(invocation, target.id, mode)
+    elif noun == "owned":
+        return _get_owned(invocation, target, mode)
+    elif noun == "price":
+        output = _get_price(invocation, target.id, mode)
+    elif noun == "release":
+        output = _get_release(
+            invocation,
+            target.id,
+            verbose=options.verbose,
+            include=options.include,
+            compact=options.compact,
+            master_year=options.master_year,
+            mode=mode,
         )
-        return output, False
-    return _get_tracklist(invocation, entity_id, mode), False
+    elif noun == "stats":
+        output = _get_stats(
+            invocation, target.id, currency=options.currency_code, mode=mode
+        )
+    else:
+        output = _get_tracklist(invocation, target.id, mode)
+    return Answer(output)
 
 
-def _budget(
-    invocation: Invocation, max_requests: int | None
-) -> contextlib.AbstractContextManager[object]:
-    """The `--max-requests` budget shared by every ref of the command: the
-    SDK counts each send against it and refuses the one past it
-    (`RequestBudgetExhaustedError`), so no request, a header or a shared
-    lookup included, can exceed it. Cache hits cost nothing."""
-    if max_requests is None:
-        return contextlib.nullcontext()
-    return invocation.client().request_budget(max_requests)
+def _run_refs(
+    invocation: Invocation,
+    noun: str,
+    inputs: Iterable[tuple[int, str]],
+    options: GetOptions,
+    mode: Mode,
+) -> contextlib.closing[Generator[Outcome[Any]]]:
+    """The batch of `inputs` (positions and refs), each answered by
+    `_answer()`. Raises what rejects the command as a whole; the caller
+    reports it (`fail()`)."""
+    return contextlib.closing(
+        run_batch(
+            invocation,
+            noun,
+            inputs,
+            lambda target: _answer(invocation, noun, target, options, mode),
+            max_requests=options.max_requests,
+            marks=_marks(options),
+        )
+    )
 
 
 def _budget_stop(position: int, ref: str) -> dict[str, Any]:
@@ -1156,59 +1048,24 @@ def _budget_stop(position: int, ref: str) -> dict[str, Any]:
     return {"position": position, "ref": ref, **stop}
 
 
-# The objects in which a ref noun's JSON document reports a read that
-# stopped short (`ScanStop.document()`), in the order they are read.
-_STOP_KEYS = {
-    "releases": ("pagination",),
-    "versions": ("pagination", "market_read"),
-    "owned": ("collection",),
-}
-
-
-def _stop_reason(noun: str, document: Any) -> str | None:
-    """Why the read behind a noun's JSON document stopped short, from the
-    objects the CLI itself adds (`_STOP_KEYS`), never from Discogs data.
-    Each of those nouns' documents is an object."""
-    for key in _STOP_KEYS.get(noun, ()):
-        value = document.get(key)
-        if isinstance(value, dict) and "stop_reason" in value:
-            return value["stop_reason"]
-    return None
-
-
-def _record(
-    invocation: Invocation,
-    noun: str,
-    ref: str,
-    position: int,
-    options: GetOptions,
-    mode: Mode,
-) -> tuple[dict[str, Any], bool]:
-    """The `--jsonl` record of one ref, and whether it fails the command:
-    `result` with the ref's `--json` document; `incomplete` with it when its
-    read stopped short (the document's own `stop_reason`, or `cache_miss`
-    for a `get versions --market` row not cached, which fails the command
-    as with `--json`), and without it when `--max-requests` ran out before
-    there was one; `error` with the error object of a `--json` list."""
-    record: dict[str, Any] = {"kind": "result", "position": position, "ref": ref}
-    try:
-        document, missed = _run_one(invocation, noun, ref, options, mode)
-    except RequestBudgetExhaustedError:
-        record.update(_budget_stop(position, ref), kind="incomplete")
-        return record, False
-    except Exception as e:  # noqa: BLE001
-        record.update(
-            kind="error",
-            error=error_document(classify(invocation, e, Entity(noun, ref))),
-        )
-        return record, True
-    stop = _stop_reason(noun, document) or ("cache_miss" if missed else None)
-    if stop is not None:
-        record.update(kind="incomplete", stop_reason=stop)
-    if invocation.trace.refused:
-        record.update(_budget_stop(position, ref), kind="incomplete")
-    record["result"] = document
-    return record, missed
+def _record(outcome: Outcome[Any]) -> dict[str, Any]:
+    """The `--jsonl` record of one ref: `result` with the ref's `--json`
+    document; `incomplete` with it when its read stopped short (the
+    document's own `stop_reason`, or `cache_miss` for a `get versions
+    --market` row not cached), and without it when `--max-requests` ran out
+    before there was one; `error` with the error object of a `--json` list."""
+    record: dict[str, Any] = {
+        "kind": outcome.kind,
+        "position": outcome.position,
+        "ref": outcome.ref,
+    }
+    if outcome.failure is not None:
+        return {**record, "error": error_document(outcome.failure)}
+    if outcome.stop_reason is not None:
+        record["stop_reason"] = outcome.stop_reason
+    if outcome.result is not None:
+        record["result"] = outcome.result
+    return record
 
 
 def _report(record: dict[str, Any], total: int) -> None:
@@ -1362,7 +1219,7 @@ def _stream_refs(
     """Each input's record (`_record()`), written and flushed as the ref
     ends, the previous one released before the next lookup, and whether a
     ref failed. The record of the ref at which `--max-requests` ran out is
-    the last one. An interruption (Ctrl-C), from the credential check on,
+    the last one. An interruption (Ctrl-C), from the user check on,
     writes an `incomplete` record with `stop_reason` `interrupted` for each
     input not done, then exits 130 as any interrupted command. A
     command-level error is `fail()`'s envelope, never a record, printed
@@ -1370,7 +1227,7 @@ def _stream_refs(
     each record before stdout has it, but for the interrupted ones. `total`
     counts the inputs of the whole command."""
     try:
-        _connect(invocation, noun, options)
+        batch = _run_refs(invocation, noun, pending, options, mode)
     except KeyboardInterrupt:
         _write_interrupted(pending)
         raise
@@ -1382,52 +1239,29 @@ def _stream_refs(
         if run is not None:
             with _interrupt_deferred():
                 run.begin()
-        with _budget(invocation, options.max_requests):
-            for position, ref in pending:
-                record, ref_failed = _record(
-                    invocation, noun, ref, position, options, mode
-                )
+        with batch as outcomes:
+            for outcome in outcomes:
+                record = _record(outcome)
                 with _interrupt_deferred():
                     dump_line(record, None if run is None else run.write)
                     # Nothing follows a budget stop, an interruption included.
-                    done = len(pending) if invocation.trace.refused else done + 1
-                failed = failed or ref_failed
+                    done = len(pending) if outcome.refused else done + 1
+                failed = failed or outcome.failed
                 if progress:
                     _report(record, total)
-                del record
-                if invocation.trace.refused:
-                    break
+                del outcome, record
     except KeyboardInterrupt:
         _write_interrupted(pending[done:])
         raise
     return failed
 
 
-# The nouns that read the user's own data.
-_USER_NOUNS: dict[str, UserFeature] = {
-    "collection": "collection",
-    "lists": "lists",
-    "owned": "owned_copies",
-    "wantlist": "wantlist",
-}
-
-
-def _connect(invocation: Invocation, noun: str, options: GetOptions) -> None:
-    """Build the client, once the credentials name a user when the noun or a
-    flag reads the user's own data. Either raises; the caller reports it
-    (`fail()`), inside its error boundary: the user check may read the
-    Keychain, which can fail (`keychain_error`), and `UserRequiredError` is
-    `auth_required`."""
-    feature = _USER_NOUNS.get(noun)
-    if feature is None and options.in_wantlist:
-        feature = "wantlist_filter"
-    elif feature is None and options.owned:
-        feature = "ownership_marks"
-    elif feature is None and options.wanted:
-        feature = "wanted_marks"
-    if feature:
-        require_user(invocation, feature)
-    invocation.client()
+def _marks(options: GetOptions) -> UserFeature | None:
+    """The user's own data a flag marks or filters the rows with, for the user
+    check that comes before any request (`account.connect()`)."""
+    if options.in_wantlist:
+        return "wantlist_filter"
+    return account.row_marks(owned=options.owned, wanted=options.wanted)
 
 
 def _dispatch(
@@ -1442,19 +1276,15 @@ def _dispatch(
 ) -> None:
     """Shared dispatch for get, tracks, and price: one or many refs.
 
-    Several refs run in sequence, each costing what its noun costs, so
-    "compare these pressings" is one command; there is no cap on their
-    number, and a ref repeated is looked up again (a cache hit when the first
-    was cached). A ref that fails, a 429 included, does not stop the later
-    ones, which still send their uncached requests. `--max-requests` running
-    out does: the ref it stopped at is the last one reported, by position,
-    and a stop alone is no failure. Output is one block per
-    ref in ref order, blank-line separated, on stdout: a failing ref
-    contributes its `✗` error block and the rest still run; JSON becomes a
-    list with `{"ref", "error"}` items for failures. Exit 1 if any ref
-    failed, or a `get versions --market` row was not cached. With one ref the
-    shape is unchanged, including the single-error path (`fail()`: stderr
-    text or a JSON envelope). `collection`, `lists` and `wantlist` take no ref and
+    Several refs run in sequence (`batch.run_batch()`), each costing what its
+    noun costs, so "compare these pressings" is one command; there is no cap
+    on their number. Output is one block per ref in ref order, blank-line
+    separated, on stdout: a failing ref contributes its `✗` error block and
+    the rest still run; JSON becomes a list with `{"ref", "error"}` items for
+    failures. Exit 1 if any ref failed, or a `get versions --market` row was
+    not cached. One ref prints its document alone, and its error as that of
+    the command (`report()`: stderr text or a JSON envelope).
+    `collection`, `lists` and `wantlist` take no ref and
     `inventory` one username; each prints one document, so none takes
     `--jsonl`, which `_stream()` serves with one record per ref, one ref
     included. A command-level error (a flag, the user, the client) is the
@@ -1466,8 +1296,11 @@ def _dispatch(
     if mode.lines:
         _stream(invocation, noun, refs, options, mode, progress=progress, resume=resume)
         return
+    if noun in LOOKUPS:
+        _print_refs(invocation, noun, refs, options, mode)
+        return
     try:
-        _connect(invocation, noun, options)
+        account.connect(invocation, noun, marks=_marks(options))
     # classify() maps every exception to a coded, recovery-oriented error, so
     # catching broadly is the point.
     except Exception as e:  # noqa: BLE001
@@ -1558,35 +1391,40 @@ def _dispatch(
             sys.exit(1)
         return
 
-    if noun == "inventory":
-        try:
-            output = get_inventory(
-                invocation,
-                refs[0],
-                page=options.page,
-                limit=options.limit,
-                after=options.after,
-                sort=options.sort,
-                desc=options.desc,
-                condition=options.condition_grade,
-                sleeve=options.sleeve_grade,
-                ships_from=options.ships_from,
-                max_price=options.max_price,
-                currency=options.currency_code,
-                in_wantlist=options.in_wantlist,
-                owned=options.owned,
-                max_requests=options.max_requests,
-                mode=mode,
-            )
-        except Exception as e:  # noqa: BLE001
-            fail(invocation, e, Entity(noun, refs[0]), json_output=mode.json)
-        if mode.json:
-            dump(output)
-        else:
-            print(output)
-        return
+    # `inventory`, the one noun that takes a username.
+    try:
+        output = get_inventory(
+            invocation,
+            refs[0],
+            page=options.page,
+            limit=options.limit,
+            after=options.after,
+            sort=options.sort,
+            desc=options.desc,
+            condition=options.condition_grade,
+            sleeve=options.sleeve_grade,
+            ships_from=options.ships_from,
+            max_price=options.max_price,
+            currency=options.currency_code,
+            in_wantlist=options.in_wantlist,
+            owned=options.owned,
+            max_requests=options.max_requests,
+            mode=mode,
+        )
+    except Exception as e:  # noqa: BLE001
+        fail(invocation, e, Entity(noun, refs[0]), json_output=mode.json)
+    if mode.json:
+        dump(output)
+    else:
+        print(output)
 
-    _print_refs(invocation, noun, refs, options, mode)
+
+def _failure_block(ref: str, failure: Failure, mode: Mode) -> Any:
+    """What stands for a failed ref among the other blocks."""
+    if mode.json:
+        return {"ref": ref, "error": error_document(failure)}
+    # On stdout, unlike the error of a command.
+    return format_error(failure, color=style.enabled(sys.stdout))
 
 
 def _print_refs(
@@ -1601,32 +1439,24 @@ def _print_refs(
     single = len(refs) == 1
     blocks: list[Any] = []  # one per ref, in order: text/document or error
     failed = False
-    with _budget(invocation, options.max_requests):
-        for position, ref in enumerate(refs, 1):
-            output: Any = None
-            try:
-                output, missed = _run_one(invocation, noun, ref, options, mode)
-                failed = failed or missed
-            except RequestBudgetExhaustedError:
-                pass  # reported below, as the stop of a partial listing is
-            except Exception as e:  # noqa: BLE001
+    try:
+        batch = _run_refs(invocation, noun, enumerate(refs, 1), options, mode)
+    except Exception as e:  # noqa: BLE001
+        fail(invocation, e, json_output=mode.json)
+    with batch as outcomes:
+        for outcome in outcomes:
+            position, ref = outcome.position, outcome.ref
+            output: Any = outcome.result
+            failed = failed or outcome.failed
+            if outcome.failure is not None:
                 if single:
-                    fail(invocation, e, Entity(noun, ref), json_output=mode.json)
-                failed = True
-                failure = classify(invocation, e, Entity(noun, ref))
-                output = (
-                    {"ref": ref, "error": error_document(failure)}
-                    if mode.json
-                    # The block goes to stdout with the others.
-                    else format_error(failure, color=style.enabled(sys.stdout))
-                )
-            stopped = invocation.trace.refused
-            if stopped and mode.json:
-                partial = output if isinstance(output, dict) else {}
-                output = {**partial, **_budget_stop(position, ref)}
+                    report(outcome.failure, json_output=mode.json)
+                output = _failure_block(ref, outcome.failure, mode)
+            if outcome.refused and mode.json:
+                output = {**(output or {}), **_budget_stop(position, ref)}
             if output is not None:
                 blocks.append(output)
-            if stopped and not mode.json and options.max_requests is not None:
+            if outcome.refused and not mode.json and options.max_requests is not None:
                 blocks.append(
                     format_budget_stop(
                         options.max_requests,
@@ -1637,8 +1467,6 @@ def _print_refs(
                         fresh=fresh(),
                     )
                 )
-            if stopped:
-                break
 
     if mode.json:
         dump(blocks[0] if single else blocks)
@@ -1722,7 +1550,7 @@ def _max_requests_option(by_noun: dict[str, str]) -> Any:
         cls=NounOption,
         help="; ".join([several, *(f"{n}: {where}" for n, where in by_noun.items())]),
         by_noun={
-            (*NOUN_EXPECTED_TYPE, *ID_NOUNS): several,
+            tuple(LOOKUPS): several,
             **{
                 noun: f"{cap} (cache hits are free; default: no cap); only {where}"
                 for noun, where in by_noun.items()

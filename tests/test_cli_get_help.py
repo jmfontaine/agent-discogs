@@ -399,7 +399,7 @@ def test_the_cli_enforces_each_rule(
         argv = ["get", noun, *shlex.split(command)]
         with monkeypatch.context() as patch:
             # Every check runs before the command asks for its client.
-            patch.setattr("agent_discogs.commands.get._connect", _refuse)
+            patch.setattr("agent_discogs.account.connect", _refuse)
             result = CliRunner().invoke(cli, argv)
         if "--json" in argv:
             assert json_error(result)["code"] == "invalid_argument", command

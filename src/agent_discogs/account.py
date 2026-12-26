@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import math
 import re
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, get_args
+
+from discogs_sdk import CurrencyCode, RequestBudgetExhaustedError
 
 if TYPE_CHECKING:
     from discogs_sdk import AuthMode
@@ -55,6 +57,36 @@ def require_user(invocation: Invocation, feature: UserFeature) -> None:
         raise UserRequiredError(feature, mode)
 
 
+# The lookups that read the user's own data whatever else they are asked.
+_USER_LOOKUPS: dict[str, UserFeature] = {
+    "collection": "collection",
+    "lists": "lists",
+    "owned": "owned_copies",
+    "wantlist": "wantlist",
+}
+
+
+def row_marks(*, owned: bool, wanted: bool) -> UserFeature | None:
+    """The user's own data rows are marked with, for `connect()`."""
+    if owned:
+        return "ownership_marks"
+    return "wanted_marks" if wanted else None
+
+
+def connect(
+    invocation: Invocation, lookup: str, *, marks: UserFeature | None = None
+) -> None:
+    """Get ready for `lookup`: build the client, once the credentials name a
+    user when the lookup, or what its rows are marked or filtered with
+    (`marks`), is the user's own data. Sends nothing; what it raises
+    (`UserRequiredError`, a `KeychainError`, a client that cannot be built)
+    rejects the operation whole, before its first request."""
+    feature = _USER_LOOKUPS.get(lookup, marks)
+    if feature is not None:
+        require_user(invocation, feature)
+    invocation.client()
+
+
 class UnknownFormatError(Exception):
     """Discogs sent `field` in a shape this CLI cannot read: an amount it
     cannot parse, or a profile without a currency code. Never the caller's
@@ -71,11 +103,14 @@ def username(invocation: Invocation) -> str:
     like any request), looked up at most once per invocation. A lookup that
     failed fails every later call the same way, without asking again: with
     several refs, one 429 on it answers for all of them. A client that cannot
-    be built is no such lookup: the next call tries to build it again."""
+    be built and a lookup a spent request budget refused are no such lookups:
+    neither was sent, so the next call tries again."""
     if invocation.username is None:
         client = invocation.client()
         try:
             invocation.username = client.user.identity().username
+        except RequestBudgetExhaustedError:
+            raise
         except Exception as exc:
             invocation.username = exc
             raise
@@ -89,6 +124,30 @@ def user(invocation: Invocation) -> Any:
     """The SDK's handle on the user behind the credentials, for their
     collection, lists and wantlist: the username lookup, nothing more."""
     return invocation.client().users.get(username(invocation))
+
+
+# The currencies Discogs prices the Marketplace in (`curr_abbr`).
+CURRENCIES: tuple[CurrencyCode, ...] = get_args(CurrencyCode)
+
+
+def check_currency(currency: str | None) -> None:
+    """Raise `ValueError`, before any request, for a currency Discogs gives no
+    prices in; None is the account's own."""
+    if currency is not None and currency not in CURRENCIES:
+        raise ValueError(f"unknown currency {currency!r}: use {', '.join(CURRENCIES)}")
+
+
+def check_price(max_price: float | None, currency: str | None) -> None:
+    """Raise `ValueError`, before any request, for a highest price that is no
+    amount in a `currency` the caller named: never the account's own, which
+    would change what the price means."""
+    check_currency(currency)
+    if max_price is None:
+        return
+    if currency is None:
+        raise ValueError("a highest price needs its currency")
+    if not (math.isfinite(max_price) and max_price >= 0):
+        raise ValueError(f"the highest price must be 0 or more ({max_price} given)")
 
 
 _CURRENCY_CODE = re.compile(r"[A-Z]{3}")

@@ -7,19 +7,15 @@ from typing import Any
 
 from discogs_sdk import CurrencyCode
 
-from agent_discogs import account
 from agent_discogs.client import Invocation
 from agent_discogs.commands.continuation import next_page_cmd
 from agent_discogs.commands.get_common import amount, fresh, price_error
 from agent_discogs.commands.get_help import NounHelp
 from agent_discogs.error_view import describe, error_document
-from agent_discogs.errors import Entity, classify
 from agent_discogs.formatting import format_wantlist
 from agent_discogs.json_output import Mode
-from agent_discogs.pagination import fetch_filtered_page, fetch_page
+from agent_discogs.marketplace import MIN_FOR_SALE_REQUESTS, read_wants
 from agent_discogs.projections import project_market, project_want
-from agent_discogs.refs import make_ref
-from agent_discogs.wantlist import ForSale
 
 # The help of the noun; its rules are what `wantlist_error()`, and the checks
 # `get`'s `_flag_error()` shares between the listings, enforce.
@@ -83,11 +79,11 @@ def wantlist_error(
     bad_price = price_error(max_price, currency)
     if bad_price:
         return bad_price
-    if max_requests is not None and max_requests < 3:  # noqa: PLR2004
+    if max_requests is not None and max_requests < MIN_FOR_SALE_REQUESTS:
         return (
-            f"--max-requests must be 3 or more with --for-sale ({max_requests} "
-            "given): the username, a wants page and one want's stats, which a "
-            "cold cache or --fresh sends on every run."
+            f"--max-requests must be {MIN_FOR_SALE_REQUESTS} or more with "
+            f"--for-sale ({max_requests} given): the username, a wants page and "
+            "one want's stats, which a cold cache or --fresh sends on every run."
         )
     return None
 
@@ -107,31 +103,23 @@ def get_wantlist(
     """The user's wantlist, server-side pages; with `--for-sale`, a scan that
     keeps the wants for sale, one stats request each. Returns the text or
     JSON document, and whether a want's stats were a `--cached` miss."""
-    # The username, before the listing, so --max-requests counts it first.
-    user = account.user(invocation)
-    if for_sale:
-        check = ForSale(invocation.client(), max_price=max_price, currency=currency)
-        result = fetch_filtered_page(
-            invocation.trace,
-            user.wantlist.list,
-            limit=limit,
-            keep=check,
-            cursor=after,
-            max_requests=max_requests,
-            keep_sends=True,
-        )
-        markets, misses = check.markets, check.misses
-    else:
-        result = fetch_page(user.wantlist.list, page=page or 1, per_page=limit)
-        markets, misses = {}, {}
+    found = read_wants(
+        invocation,
+        page=page,
+        limit=limit,
+        after=after,
+        for_sale=for_sale,
+        max_price=max_price,
+        currency=currency,
+        max_requests=max_requests,
+    )
+    result, markets, misses = found.page, found.markets, found.misses
 
     if mode.json:
         document = mode.page(result, project_want)
         for row, want in zip(document["results"], result.items, strict=True):
             if want.id in misses:
-                entity = Entity("want", make_ref("release", want.id))
-                failure = classify(invocation, misses[want.id], entity)
-                row["error"] = error_document(failure)
+                row["error"] = error_document(misses[want.id])
             elif want.id in markets:
                 row["market"] = project_market(markets[want.id])
         return document, bool(misses)
@@ -149,7 +137,7 @@ def get_wantlist(
     filters = {"max-price": shown, "currency": currency}
     text = format_wantlist(
         result.items,
-        account.username(invocation),
+        found.username or "",
         result.page,
         result.total_items,
         footer_cmd,
@@ -158,9 +146,6 @@ def get_wantlist(
         stop=result.stop,
         header_resent=fresh(),
         markets=markets,
-        misses={
-            rid: describe(classify(invocation, exc)).message
-            for rid, exc in misses.items()
-        },
+        misses={rid: describe(miss).message for rid, miss in misses.items()},
     )
     return text, bool(misses)

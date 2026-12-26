@@ -283,11 +283,10 @@ def serve_page(monkeypatch: pytest.MonkeyPatch) -> ServePage:
             return result
 
         for module in (
-            "commands.get",
-            "commands.get_collection",
-            "commands.get_inventory",
-            "commands.get_releases",
-            "commands.get_wantlist",
+            "collection_reads",
+            "discography",
+            "entities",
+            "marketplace",
             "pagination",
             "searches",
         ):

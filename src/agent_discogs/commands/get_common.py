@@ -6,13 +6,11 @@ from __future__ import annotations
 
 import math
 from decimal import Decimal
-from typing import get_args
 
 import click
 from discogs_sdk import CurrencyCode
 
-# The currencies Discogs prices the Marketplace in (`curr_abbr`).
-CURRENCIES: tuple[CurrencyCode, ...] = get_args(CurrencyCode)
+from agent_discogs.account import CURRENCIES
 
 
 def parse_currency(code: str) -> CurrencyCode | None:

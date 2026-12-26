@@ -6,7 +6,7 @@ it into the command the CLI prints."""
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
@@ -40,6 +40,44 @@ def max_requests_error(max_requests: int | None) -> str | None:
     if max_requests is not None and max_requests < 1:
         return f"--max-requests must be 1 or more ({max_requests} given)."
     return None
+
+
+def check_listing(
+    limit: int, page: int | None, after: str | None, *, scan: bool
+) -> None:
+    """Raise `ValueError`, before any request, for a page no listing has, or a
+    way to go on that this one does not: a `scan` (filtered client-side) goes
+    on from a cursor, any other listing by page number."""
+    if problem := paging_error(limit, page):
+        raise ValueError(problem)
+    if scan and page is not None:
+        raise ValueError(
+            "a listing filtered client-side continues from a cursor, not by page"
+        )
+    if not scan and after is not None:
+        raise ValueError(
+            "only a listing filtered client-side continues from a cursor: "
+            "this one goes by page"
+        )
+    parse_cursor(after)
+
+
+def check_filters(filters: Mapping[str, str | None]) -> None:
+    """Raise `ValueError`, before any request, for a blank filter: it would be
+    dropped (the SDK sends no empty parameter) or matched as typed, and either
+    way list something else."""
+    for name, value in filters.items():
+        if value is not None and not value.strip():
+            raise ValueError(f"the {name} to filter by is blank ({value!r})")
+
+
+def check_sort(sort: str | None, keys: tuple[str, ...], *, desc: bool) -> None:
+    """Raise `ValueError`, before any request, for an order Discogs would
+    ignore."""
+    if sort is None and desc:
+        raise ValueError("a descending order needs a sort key")
+    if sort is not None and sort not in keys:
+        raise ValueError(f"unknown sort key {sort!r}: use {', '.join(keys)}")
 
 
 def sort_params(sort: str | None, desc: bool) -> dict[str, str]:
@@ -367,7 +405,7 @@ def fetch_filtered_page(
                     seen.add(key)
                 distinct += 1
             kept = False
-            if keep_sends and max_requests is not None and trace.sends >= max_requests:
+            if keep_sends and trace.spent(max_requests):
                 stop = ScanStop("max_requests", max_requests=max_requests)
             else:
                 try:
