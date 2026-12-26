@@ -12,8 +12,13 @@ Before opening an issue, search [existing issues](https://github.com/jmfontaine/
 
 **Bug reports** should include:
 - Python version and agent-discogs version (`python --version`, `agent-discogs --version`)
-- The exact command you ran and its output
-- Full traceback or error message
+- The command you ran and its output
+- The error message or traceback
+
+Before posting, replace credentials and private data with examples. Check the command,
+output and traceback, including any saved errors. The CLI hides active credentials
+repeated in errors, but a [debug log](docs/debugging.md) still shows request paths
+and search terms.
 
 **Feature requests** — describe the problem you want to solve, not just the solution.
 For new Discogs API coverage, note which endpoints are involved.
