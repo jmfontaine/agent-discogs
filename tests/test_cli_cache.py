@@ -10,16 +10,17 @@ import pytest
 from click.testing import CliRunner
 from discogs_sdk import (
     CacheMissError,
-    RequestEvent,
 )
 
-from agent_discogs import cli, trace
+from agent_discogs import cli
 from tests.conftest import (
     RealSdk,
     _tracks_fake,
     fake,
     fake_model,
     no_home,
+    report_request,
+    request_event,
 )
 
 
@@ -114,18 +115,7 @@ class TestCacheFlags:
         def _get(release_id: int) -> object:
             if release_id == 1:
                 raise CacheMissError("GET", "https://api.discogs.com/releases/1")
-            trace.record(
-                RequestEvent(
-                    method="GET",
-                    url=f"https://api.discogs.com/releases/{release_id}",
-                    status_code=200,
-                    source="cache",
-                    elapsed_ms=0.2,
-                    attempts=0,
-                    stored=False,
-                    ratelimit=None,
-                )
-            )
+            report_request(request_event(source="cache", attempts=0))
             return fake(
                 id=release_id,
                 title=f"R{release_id}",

@@ -13,9 +13,10 @@ from click.testing import CliRunner
 from discogs_sdk import AuthMode, Discogs, DiscogsAPIError
 
 import agent_discogs.client as client_module
-from agent_discogs import cli, trace
+from agent_discogs import cli
 from agent_discogs.client import Invocation
 from agent_discogs.config import CACHE_TTL
+from agent_discogs.trace_view import Report
 from tests.conftest import (
     USER_AGENT,
     FakeKeychain,
@@ -34,19 +35,16 @@ class TestClient:
     faked."""
 
     @pytest.fixture(autouse=True)
-    def _real_client(
-        self, real_sdk: RealSdk, monkeypatch: pytest.MonkeyPatch
-    ) -> Iterator[None]:
+    def _real_client(self, real_sdk: RealSdk) -> Iterator[None]:
         self.sdk = real_sdk
         self.cache_dir = real_sdk.cache_home / "agent-discogs"
         self.status = 200
         real_sdk.respond = lambda _request: httpx2.Response(self.status, json=_ALBUM)
-        monkeypatch.setattr(trace, "_trace", trace.Trace())
         with Invocation() as self.invocation:
             yield
 
     def _events(self) -> list[tuple[str, int | None]]:
-        return [(e.source, e.status_code) for e in trace._trace.events]
+        return [(e.source, e.status_code) for e in self.invocation.trace.events]
 
     def test_one_client_per_invocation(self) -> None:
         first = self.invocation.client()
@@ -84,7 +82,7 @@ class TestClient:
         for _ in range(2):  # the attribute read is what sends the lookup
             assert self.invocation.client().releases.get(1).title == "Album"
         assert self._events() == [("network", 200), ("cache", 200)]
-        assert trace.sends() == 1
+        assert self.invocation.trace.sends == 1
 
     def test_a_server_error_is_sent_once_without_sleeping(self) -> None:
         self.status = 503
@@ -298,7 +296,9 @@ class TestInvocationLifetime:
 
     def test_closed_after_the_footer_and_panel(self) -> None:
         self._log_closes()
-        self.monkeypatch.setattr(trace, "finish", lambda: self.log.append("finish"))
+        self.monkeypatch.setattr(
+            Report, "finish", lambda _report: self.log.append("finish")
+        )
         result = CliRunner().invoke(cli, ["get", "release", "@r1"])
         assert result.exit_code == 0
         assert self.log == ["finish", "close"]

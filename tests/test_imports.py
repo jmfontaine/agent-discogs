@@ -64,7 +64,7 @@ def test_projections_does_not_import_formatting() -> None:
 def test_shared_modules_do_not_import_click() -> None:
     """What an `Invocation` is passed to runs for any caller, so it never
     looks for a click context."""
-    for name in ("account", "client", "collection", "inventory", "wantlist"):
+    for name in ("account", "client", "collection", "inventory", "trace", "wantlist"):
         tree = ast.parse((ROOT / f"{name}.py").read_text(encoding="utf-8"))
         imported = {
             (alias.name if isinstance(node, ast.Import) else node.module or "")

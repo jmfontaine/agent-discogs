@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from discogs_sdk import RateLimitError, RequestBudgetExhaustedError
 
-from agent_discogs import account, rows, trace
+from agent_discogs import account, rows
 from agent_discogs.config import UNOFFICIAL
 from agent_discogs.inventory import short_grade
 from agent_discogs.pagination import (
@@ -49,6 +49,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from agent_discogs.client import Invocation
+    from agent_discogs.trace import Trace
 
 # The folder every collection has, holding every record of the others.
 ALL_FOLDER = 0
@@ -499,17 +500,18 @@ def _read_ownership(
     """
     if listing_stop is not None and listing_stop.reason == "rate_limited":
         read = unread(listing_stop)
-    elif max_requests is not None and trace.sends() >= max_requests:
+    elif max_requests is not None and invocation.trace.sends >= max_requests:
         read = unread(ScanStop("max_requests", max_requests=max_requests))
     else:
         try:
             listing = records(account.user(invocation))
             if keep_records:
-                read = read_whole(listing, max_requests=max_requests)
+                read = read_whole(invocation.trace, listing, max_requests=max_requests)
             else:
                 # Read as `read_whole()` reads, holding no record past its page.
                 counts: Counter[int] = Counter()
                 result = fetch_filtered_page(
+                    invocation.trace,
                     listing,
                     limit=None,
                     keep=keep_all,
@@ -519,7 +521,7 @@ def _read_ownership(
                 )
                 return Ownership((), result.total_items, result.stop, counts)
         except RateLimitError as exc:
-            read = unread(rate_limited_stop(exc))
+            read = unread(rate_limited_stop(invocation.trace, exc))
     return Ownership.of(read)
 
 
@@ -529,7 +531,9 @@ def _copy(record: Any) -> int | None:
     return rows.field(record, "instance_id")
 
 
-def read_whole(listing: Listing, *, max_requests: int | None) -> CollectionRead:
+def read_whole(
+    trace: Trace, listing: Listing, *, max_requests: int | None
+) -> CollectionRead:
     """Every record of a folder's `listing`, 100 a request, unsorted, through
     the filtered-scan machinery: `max_requests` and a 429 after the first
     page stop it (the records read so far kept), and a 429 on the first page
@@ -537,6 +541,7 @@ def read_whole(listing: Listing, *, max_requests: int | None) -> CollectionRead:
     twice, a count short of the total) stop it with `listing_changed`, each
     copy counted once."""
     result = fetch_filtered_page(
+        trace,
         listing,
         limit=None,
         keep=keep_all,
@@ -767,7 +772,7 @@ def master_copies(
         except RequestBudgetExhaustedError:
             pass
         except RateLimitError as exc:
-            trace.note_rate_limit(exc)
+            invocation.trace.note_rate_limit(exc)
             invocation.folder_names = names
     releases = [
         (release_id, len(items), folders_of(names, items) if folders else [])

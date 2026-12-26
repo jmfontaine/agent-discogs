@@ -1,6 +1,6 @@
 """Tests for an `Invocation` opened by a caller that is no CLI command: what one
-operation looks up once, what the next one never inherits, and what closing it
-releases."""
+operation looks up once and counts, what the next one never inherits, and what
+closing it releases."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from discogs_sdk import (
 import agent_discogs.client as client_module
 from agent_discogs import account, collection
 from agent_discogs.client import Invocation
+from agent_discogs.errors import classify
 from agent_discogs.keychain import KeychainError
 from agent_discogs.pagination import PageResult
 from tests.conftest import FakeKeychain, RealSdk, fake
@@ -160,6 +161,68 @@ class TestLookups:
                 found = collection.master_copies(invocation, 9, folders=False)
                 assert len(found.records) == 2
         assert real_sdk.sends == [_IDENTITY, listing, listing]
+
+
+class TestAccounting:
+    """Each invocation counts the requests its own client sent, whatever
+    another one open at the same time sends."""
+
+    @pytest.mark.usefixtures("discogs")
+    def test_a_nested_operation_spends_none_of_the_outer_budget(
+        self, real_sdk: RealSdk
+    ) -> None:
+        with Invocation() as outer, outer.client().request_budget(2):
+            assert account.username(outer) == "ann"
+            with Invocation(cache_scope="no_cache") as inner:
+                collection.master_copies(inner, 9, folders=True)
+                assert inner.trace.sends == len(real_sdk.sends) - 1 == 3
+            assert outer.trace.sends == 1
+            # The last allowed send is not yet a refusal; the next request is.
+            real_sdk.sends.clear()
+            collection.master_copies(outer, 9, folders=False)
+            assert (outer.trace.sends, outer.trace.refused) == (2, False)
+            collection.master_copies(outer, 9, folders=True)
+            assert (outer.trace.sends, outer.trace.refused) == (2, True)
+        assert (inner.trace.sends, inner.trace.refused) == (3, False)
+        assert len(real_sdk.sends) == 1
+
+    @pytest.mark.usefixtures("discogs")
+    def test_a_cap_counts_the_sends_of_its_own_operation(
+        self, real_sdk: RealSdk
+    ) -> None:
+        with Invocation() as outer:
+            with Invocation(cache_scope="no_cache") as inner:
+                collection.master_copies(inner, 9, folders=True)
+            real_sdk.sends.clear()
+            owned = collection.ownership_of(outer, _page(1), max_requests=2)
+        assert owned is not None
+        assert owned.complete
+        assert real_sdk.sends == [_IDENTITY, "/users/ann/collection/folders/0/releases"]
+        assert outer.trace.sends == 2
+
+    def test_a_429_is_reported_by_the_operation_that_got_it(
+        self, discogs: Account
+    ) -> None:
+        discogs.failing[_IDENTITY] = 429
+        with Invocation() as outer, Invocation() as inner:
+            with pytest.raises(RateLimitError) as failure:
+                account.username(inner)
+            classify(inner, failure.value)
+        assert outer.trace.budget() is None
+        budget = inner.trace.budget()
+        assert budget is not None
+        assert (budget["rate_limited"], budget["retry_after"]) == (1, 7)
+
+    @pytest.mark.usefixtures("discogs")
+    def test_a_cache_only_miss_sends_nothing(self) -> None:
+        with (
+            Invocation(cache_scope="cache_only") as invocation,
+            pytest.raises(CacheMissError),
+        ):
+            account.username(invocation)
+        budget = invocation.trace.budget()
+        assert budget is not None
+        assert (budget["requests"], budget["cache_misses"]) == (0, 1)
 
 
 class TestKeychain:

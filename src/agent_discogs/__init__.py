@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import functools
 import sys
 from typing import Any
 
 import click
 
-from agent_discogs import style, trace
+from agent_discogs import style
 from agent_discogs.client import CacheScope, Invocation
 from agent_discogs.commands.auth import auth
 from agent_discogs.commands.cache import cache
@@ -24,6 +25,8 @@ from agent_discogs.commands.skills import skills
 from agent_discogs.commands.status import status
 from agent_discogs.errors import format_error
 from agent_discogs.json_output import dumps
+from agent_discogs.trace import Trace
+from agent_discogs.trace_view import Report
 
 ALIASES: dict[str, str] = {
     "find": "search",
@@ -391,25 +394,26 @@ def cli(
     if cached and fresh:
         msg = "--cached and --fresh are mutually exclusive."
         raise click.UsageError(msg)
-    # Close callbacks run last registered first: registered before begin(), the
-    # invocation closes after finish() has printed, so the --debug panel
+    # Close callbacks run last registered first: registered before the report, the
+    # invocation closes after the report has printed, so the --debug panel
     # measures the cache before closing checkpoints its WAL away. The budget
     # summary, registered first, prints last, after the footer and the panel.
     # Commands get the invocation with `click.pass_obj`. Opening it builds no
     # client: the subcommand has not validated its flags yet.
-    if budget_json:
-        ctx.call_on_close(_print_budget)
     scope: CacheScope | None = "cache_only" if cached else None
     if fresh:
         scope = "no_cache"
-    ctx.obj = ctx.with_resource(Invocation(cache_scope=scope, paced=wait))
-    trace.begin(ctx, debug=debug)
+    invocation = Invocation(cache_scope=scope, paced=wait)
+    if budget_json:
+        ctx.call_on_close(functools.partial(_print_budget, invocation.trace))
+    ctx.obj = ctx.with_resource(invocation)
+    ctx.call_on_close(Report(invocation.trace, debug=debug).finish)
     if ctx.invoked_subcommand is None:
         click.echo(ctx.get_help())
 
 
-def _print_budget() -> None:
-    """`--budget-json`: the invocation's budget (`trace.budget()`) as one
+def _print_budget(trace: Trace) -> None:
+    """`--budget-json`: the command's budget (`Trace.budget()`) as one
     JSON line on stderr, after everything else, or nothing when no request
     was made."""
     summary = trace.budget()

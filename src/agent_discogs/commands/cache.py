@@ -6,7 +6,7 @@ and a purge or open failure (`CacheError`) exits 1 with `cache_error`, as
 text or the JSON envelope. A cache with no location fails the same way, even
 under `--fresh` (`Invocation.cache_client()`). The CLI deletes no database
 itself, and this command attaches no logging handler (under `--debug`,
-`trace.begin()` adds the SDK's)."""
+`trace_view.Report` adds the SDK's)."""
 
 from __future__ import annotations
 

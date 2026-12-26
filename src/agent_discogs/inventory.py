@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from discogs_sdk import RateLimitError
 
-from agent_discogs import account, trace
+from agent_discogs import account
 from agent_discogs.pagination import (
     PageResult,
     ScanStop,
@@ -142,6 +142,7 @@ def read_wantlist(invocation: Invocation, *, max_requests: int | None) -> Wants:
     try:
         user = account.user(invocation)
         result = fetch_filtered_page(
+            invocation.trace,
             user.wantlist.list,
             limit=None,
             keep=keep_all,
@@ -150,7 +151,7 @@ def read_wantlist(invocation: Invocation, *, max_requests: int | None) -> Wants:
             collect=lambda want: ids.add(want.id),
         )
     except RateLimitError as exc:
-        return _unread(rate_limited_stop(exc))
+        return _unread(rate_limited_stop(invocation.trace, exc))
     # A repeated want is dropped before `collect`, so each id counts once.
     return Wants(frozenset(ids), result.total_items, result.stop, len(ids))
 
@@ -176,7 +177,7 @@ def wants_of(
     for stop in earlier:
         if stop is not None and stop.reason == "rate_limited":
             return _unread(stop)
-    if max_requests is not None and trace.sends() >= max_requests:
+    if max_requests is not None and invocation.trace.sends >= max_requests:
         return _unread(ScanStop("max_requests", max_requests=max_requests))
     return read_wantlist(invocation, max_requests=max_requests)
 

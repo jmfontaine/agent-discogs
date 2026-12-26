@@ -25,7 +25,7 @@ from discogs_sdk import (
     RequestBudgetExhaustedError,
 )
 
-from agent_discogs import account, sanitize, style, trace
+from agent_discogs import account, sanitize, style
 from agent_discogs.account import require_user
 from agent_discogs.client import Invocation
 from agent_discogs.collection import (
@@ -1218,7 +1218,7 @@ def _record(
     stop = _stop_reason(noun, document) or ("cache_miss" if missed else None)
     if stop is not None:
         record.update(kind="incomplete", stop_reason=stop)
-    if trace.budget_spent():
+    if invocation.trace.refused:
         record.update(_budget_stop(position, ref), kind="incomplete")
     record["result"] = document
     return record, missed
@@ -1403,12 +1403,12 @@ def _stream_refs(
                 with _interrupt_deferred():
                     dump_line(record, None if run is None else run.write)
                     # Nothing follows a budget stop, an interruption included.
-                    done = len(pending) if trace.budget_spent() else done + 1
+                    done = len(pending) if invocation.trace.refused else done + 1
                 failed = failed or ref_failed
                 if progress:
                     _report(record, total)
                 del record
-                if trace.budget_spent():
+                if invocation.trace.refused:
                     break
     except KeyboardInterrupt:
         _write_interrupted(pending[done:])
@@ -1631,7 +1631,7 @@ def _print_refs(
                         invocation, e, context, color=style.enabled(sys.stdout)
                     )
                 )
-            stopped = trace.budget_spent()
+            stopped = invocation.trace.refused
             if stopped and mode.json:
                 partial = output if isinstance(output, dict) else {}
                 output = {**partial, **_budget_stop(position, ref)}

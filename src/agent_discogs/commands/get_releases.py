@@ -189,6 +189,7 @@ def _get_label_releases(
     if year:
         keep = DropRepeats(lambda item: str(getattr(item, "year", None) or "") == year)
         result = fetch_filtered_page(
+            invocation.trace,
             label.releases.list,
             limit=limit,
             keep=keep,
@@ -274,6 +275,7 @@ def get_releases(
     if role:
         role_lower = role.lower()
         result = fetch_filtered_page(
+            invocation.trace,
             listing,
             limit=limit,
             keep=lambda item: role_lower in (getattr(item, "role", "") or "").lower(),
@@ -395,6 +397,7 @@ def get_versions(
     if scan:
         unofficial = release_type == "unofficial"
         result = fetch_filtered_page(
+            invocation.trace,
             listing,
             limit=limit,
             keep=lambda version: _is_unofficial_version(version) == unofficial,

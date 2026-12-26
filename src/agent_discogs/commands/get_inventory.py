@@ -170,6 +170,7 @@ def get_inventory(
             result = unscanned(after, wants.stop)
         elif check.active:
             result = fetch_filtered_page(
+                invocation.trace,
                 listing,
                 limit=limit,
                 keep=check,

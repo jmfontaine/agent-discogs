@@ -20,25 +20,22 @@ from discogs_sdk import (
     RequestEvent,
 )
 
-from agent_discogs import cli, trace
+from agent_discogs import cli, trace_view
 from tests.conftest import (
     RealSdk,
     UseClient,
     _tracks_fake,
     fake_client,
     no_home,
+    report_request,
+    request_event,
 )
 
 
 def _network_event(remaining: int = 59, limit: int = 60) -> RequestEvent:
-    return RequestEvent(
-        method="GET",
+    return request_event(
         url="https://api.discogs.com/releases/123",
-        status_code=200,
-        source="network",
         elapsed_ms=10.0,
-        attempts=1,
-        stored=True,
         ratelimit=RateLimit(limit, limit - remaining, remaining),
     )
 
@@ -50,7 +47,7 @@ class TestBudgetFooter:
         self, monkeypatch: pytest.MonkeyPatch, use_client: UseClient
     ) -> None:
         monkeypatch.setenv("DISCOGS_TOKEN", "t")
-        use_client(_tracks_fake(lambda: trace.record(_network_event(43))))
+        use_client(_tracks_fake(lambda: report_request(_network_event(43))))
         footer = "api: 1 request · 43/60 left this minute\n"
 
         result = CliRunner().invoke(cli, ["tracks", "@r123"])
@@ -68,7 +65,7 @@ class TestBudgetFooter:
         self, monkeypatch: pytest.MonkeyPatch, use_client: UseClient
     ) -> None:
         def _boom() -> None:
-            trace.record(_network_event(5))
+            report_request(_network_event(5))
             raise RuntimeError("after the request")
 
         monkeypatch.setenv("DISCOGS_TOKEN", "t")
@@ -82,7 +79,7 @@ class TestBudgetFooter:
         )
 
     def test_unauthenticated_wording(self, use_client: UseClient) -> None:
-        use_client(_tracks_fake(lambda: trace.record(_network_event(3, 25))))
+        use_client(_tracks_fake(lambda: report_request(_network_event(3, 25))))
         result = CliRunner().invoke(cli, ["tracks", "@r123"])
         assert result.stderr.endswith(
             "3/25 left this minute ⚠ set DISCOGS_TOKEN for 60/min, or pause ~60s\n"
@@ -93,7 +90,7 @@ class TestBudgetFooter:
     ) -> None:
         monkeypatch.setenv("DISCOGS_CONSUMER_KEY", "k")
         monkeypatch.setenv("DISCOGS_CONSUMER_SECRET", "s")
-        use_client(_tracks_fake(lambda: trace.record(_network_event(3, 60))))
+        use_client(_tracks_fake(lambda: report_request(_network_event(3, 60))))
         result = CliRunner().invoke(cli, ["tracks", "@r123"])
         assert result.stderr == (
             "api: 1 request · 3/60 left this minute"
@@ -109,7 +106,7 @@ class TestBudgetFooter:
 
 class TestDebug:
     def test_panel_on_stderr_stdout_identical(self, use_client: UseClient) -> None:
-        use_client(_tracks_fake(lambda: trace.record(_network_event())))
+        use_client(_tracks_fake(lambda: report_request(_network_event())))
         plain = CliRunner().invoke(cli, ["tracks", "@r123"])
         debug = CliRunner().invoke(cli, ["--debug", "tracks", "@r123"])
         assert debug.exit_code == 0
@@ -125,7 +122,7 @@ class TestDebug:
             f"output    {chars} chars, {plain.stdout.count(chr(10))} lines, "
             f"≈{chars // 4} tokens"
         )
-        assert not isinstance(sys.stdout, trace._CountingWriter)  # proxy removed
+        assert not isinstance(sys.stdout, trace_view._CountingWriter)  # proxy removed
 
     def test_env_var_enables_debug(self, use_client: UseClient) -> None:
         use_client(_tracks_fake(lambda: None))
@@ -170,7 +167,10 @@ class TestDebug:
         monkeypatch.setattr(Path, "glob", glob_then_checkpoint)
         result = CliRunner().invoke(cli, ["--debug", "skills"])
         assert result.exit_code == 0, result.exception
-        assert f"cache     {trace._tilde(cache_home)}  2.0 KB  ttl 6h" in result.stderr
+        assert (
+            f"cache     {trace_view._tilde(cache_home)}  2.0 KB  ttl 6h"
+            in result.stderr
+        )
 
     def test_home_lookup_failure_with_xdg_cache(
         self, cache_home: Path, monkeypatch: pytest.MonkeyPatch
@@ -206,7 +206,7 @@ class TestDebug:
         assert result.exception is None
         assert result.exit_code == 0
         assert result.stdout == plain.stdout
-        where = trace._tilde(cache_home)
+        where = trace_view._tilde(cache_home)
         assert f"cache     {where}  unknown  ttl 6h" in result.stderr
 
     def test_failed_command_keeps_its_exit_code(
@@ -248,7 +248,7 @@ class TestDebug:
         def broken_panel(*_a: object, **_kw: object) -> str:
             raise ValueError("panel")
 
-        monkeypatch.setattr(trace, "render_panel", broken_panel)
+        monkeypatch.setattr(trace_view, "render_panel", broken_panel)
         sdk_logger = logging.getLogger("discogs_sdk")
         level = sdk_logger.level
         result = CliRunner().invoke(cli, ["--debug", "skills"])
@@ -302,7 +302,7 @@ class TestRequestCost:
         client = Discogs(
             cache=False,
             http_client=httpx2.Client(transport=httpx2.MockTransport(_handle)),
-            on_request=trace.record,
+            on_request=report_request,
             max_retries=0,
         )
         use_client(client)

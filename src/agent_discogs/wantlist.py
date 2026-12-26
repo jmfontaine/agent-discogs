@@ -104,7 +104,7 @@ def read_markets(
             read.misses[row.id] = exc
             continue
         except RateLimitError as exc:
-            read.stop = rate_limited_stop(exc)
+            read.stop = rate_limited_stop(invocation.trace, exc)
             break
         except RequestBudgetExhaustedError as exc:
             read.stop = ScanStop("max_requests", max_requests=exc.limit)
