@@ -262,6 +262,17 @@ def check_terms(search: Search) -> None:
         raise InvalidSearchError("sort_type", "sort", "type")
 
 
+def takes_cap(search: Search) -> bool:
+    """Whether something in `search` can stop at `max_requests`: a scan, or the reads
+    for the marks. A page that Discogs filters is one request, with nothing to cap."""
+    return (
+        _local_type(search) is not None
+        or search.added_since is not None
+        or search.owned
+        or search.wanted
+    )
+
+
 def _check_reads(search: Search) -> None:
     """Raise unless the pages, marks and cap of `search` fit how it is read."""
     scans = _local_type(search) is not None
@@ -277,9 +288,7 @@ def _check_reads(search: Search) -> None:
             raise InvalidSearchError("marks_by_date", mark)
         if search.type not in (None, "release"):
             raise InvalidSearchError("marks_type", mark)
-    if search.max_requests is not None and not (
-        scans or search.added_since is not None or marks
-    ):
+    if search.max_requests is not None and not takes_cap(search):
         raise InvalidSearchError("nothing_to_cap", "max_requests")
     if bad_cap := max_requests_error(search.max_requests):
         raise ValueError(bad_cap)

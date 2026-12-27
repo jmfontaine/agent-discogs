@@ -1,22 +1,39 @@
-"""What every tool answers with, whatever it reads: how complete the answer is, where it
-stopped, the call that continues it, its error and its cost.
+"""What every tool takes and answers with, whatever it reads: which cached answers it
+may use and how many requests it may send; how complete the answer is, where it stopped,
+the call that continues it, its error and its cost.
 
-The models are the published output schemas, so their docstrings and descriptions are
-read by clients. A field of this contract is always sent, null when it does not apply
-or is not known. A field of Discogs data is left out when Discogs has no value, as in
-the documents of the CLI (`projections`)."""
+The models are the published schemas, so their docstrings and descriptions are read by
+clients. A field of an answer's contract is always sent, null when it does not apply or
+is not known. A field of Discogs data is left out when Discogs has no value, as in the
+documents of the CLI (`projections`)."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal, Self, TypeVar
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from agent_discogs.errors import Code
 
 if TYPE_CHECKING:
+    import threading
+
+    from agent_discogs.client import CacheScope, Invocation
     from agent_discogs.pagination import PageResult
     from agent_discogs.trace import Trace
+
+T = TypeVar("T")
+
+# A sixth of the 60 requests a minute Discogs allows: enough for a usual question, and
+# an agent that repeats a call without thought is not refused at once.
+DEFAULT_CAP = 10
+_SCOPES: dict[str, CacheScope | None] = {
+    "normal": None,
+    "cached": "cache_only",
+    "fresh": "no_cache",
+}
 
 
 # Why a read stops (`pagination.ScanStop`). An input or a row that is not in the cache
@@ -26,6 +43,91 @@ StopReason = Literal["max_requests", "rate_limited", "listing_changed"]
 
 class Document(BaseModel, extra="forbid"):
     """The base of every model a tool publishes."""
+
+
+class Reading(Document):
+    """The arguments of every tool that reads Discogs: what it may take from the
+    cache."""
+
+    cache: Literal["normal", "cached", "fresh"] = Field(
+        "normal",
+        description="`normal`: use the answers cached in the last six hours, ask "
+        "Discogs for the others. `cached`: send nothing, fail what the cache does not "
+        "have. `fresh`: ask Discogs for everything and store nothing, for data that "
+        "just changed.",
+    )
+    max_age_seconds: int | None = Field(
+        None,
+        ge=0,
+        le=999_999_999,
+        strict=True,
+        description="Use a cached answer only when it was stored at most this long "
+        "ago, such as 600 for prices. Not with `fresh`.",
+    )
+
+    @property
+    def cache_scope(self) -> CacheScope | None:
+        return _SCOPES[self.cache]
+
+    @model_validator(mode="after")
+    def _one_cache_policy(self) -> Self:
+        if self.cache == "fresh" and self.max_age_seconds is not None:
+            msg = "max_age_seconds: `fresh` uses no cached answer, so it has no age"
+            raise ValueError(msg)
+        return self
+
+
+class Capped(Reading):
+    """The arguments of a tool whose read can stop at a request cap. A tool that never
+    can takes `Reading`, so an explicit cap is an argument it does not know. One that
+    can for some arguments only says so in `can_stop`."""
+
+    max_requests: int | None = Field(
+        None,
+        ge=1,
+        strict=True,
+        description=f"The most requests this call may send, failed ones included; "
+        f"cached answers are free. {DEFAULT_CAP} when left out or null. A call that "
+        "needs more stops there, and its `next` goes on. Discogs allows 60 a minute.",
+        json_schema_extra={"default": DEFAULT_CAP},
+    )
+
+    @property
+    def can_stop(self) -> bool:
+        """Whether what these arguments ask for can stop at a cap."""
+        return True
+
+    @property
+    def cap(self) -> int | None:
+        """The cap of the call. None: what it asks for takes none."""
+        if not self.can_stop:
+            return None
+        return DEFAULT_CAP if self.max_requests is None else self.max_requests
+
+    @model_validator(mode="after")
+    def _no_useless_cap(self) -> Self:
+        if self.max_requests is not None and not self.can_stop:
+            msg = "max_requests: nothing in this call can stop at a cap: leave it out"
+            raise ValueError(msg)
+        return self
+
+
+@dataclass(frozen=True)
+class Call:
+    """One call to a tool: the `invocation` it reads in, which no other call shares,
+    and whether the client gave up on it, which `cancelled` says from another thread."""
+
+    invocation: Invocation
+    cancelled: threading.Event
+
+    def each(self, items: Iterable[T]) -> Iterator[T]:
+        """`items`, until the client gives up: then no other item is started, not even
+        one the cache could serve. What the item in progress may still send is not up to
+        this: `Tool.call()` has the client check before each request."""
+        for item in items:
+            if self.cancelled.is_set():
+                return
+            yield item
 
 
 class Fault(Document):
@@ -138,11 +240,12 @@ def cost_of(trace: Trace | None) -> Cost:
 
 
 _STOPS: dict[StopReason, str] = {
-    "max_requests": "The request cap of this call is spent.",
+    "max_requests": "The request cap of this call is spent. A higher `max_requests` "
+    "reads more in one call.",
     "rate_limited": "Discogs' rate limit is spent.",
     "listing_changed": "The list changed while it was read, so its pages do not fit "
-    "together. The cache holds those pages for up to six hours: until then, a read "
-    "from the start finds them again.",
+    'together. Read it from the start with `cache` set to "fresh": the cache still '
+    "has those pages.",
 }
 
 
@@ -153,6 +256,16 @@ def stopped(reason: StopReason, retry_after: int | None, *, resumable: bool) -> 
     return Stop(
         reason=reason, advice=f"{_STOPS[reason]} {then}{wait}", retry_after=retry_after
     )
+
+
+def rate_limited(error: Fault) -> Stop:
+    """The stop of a batch at the input whose 429 is `error`. Its advice is that of the
+    error, which knows the credentials: without any, waiting does not help."""
+    advice = (
+        f"{error.message} This call sent nothing after that. {error.advice} The call "
+        "is in `next`, from the input that was refused on."
+    )
+    return Stop(reason="rate_limited", advice=advice, retry_after=error.retry_after)
 
 
 def page_of(

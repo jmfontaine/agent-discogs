@@ -61,15 +61,21 @@ def _rejected(failure: Failure) -> tuple[str, str]:
 
 
 def _cache_error(failure: Failure) -> tuple[str, str]:
-    message = "The local cache of Discogs answers cannot be used."
-    if failure.reason == "no_location":
-        return message, (
-            "Only the user can fix this: set XDG_CACHE_HOME to an absolute path where "
-            "the MCP client configures this server, and restart it."
-        )
-    return message, (
-        "Only the user can fix this: 'agent-discogs status' prints where the cache is, "
-        "and this server's log says what is wrong with it."
+    fix = (
+        "set XDG_CACHE_HOME to an absolute path where the MCP client configures this "
+        "server, and restart it."
+        if failure.reason == "no_location"
+        else "'agent-discogs status' prints where the cache is, and this server's log "
+        "says what is wrong with it."
+    )
+    meanwhile = (
+        ' Until then, `cache` set to "fresh" reads without it.'
+        if failure.cache_optional
+        else ""
+    )
+    return (
+        "The local cache of Discogs answers cannot be used.",
+        f"Only the user can fix this: {fix}{meanwhile}",
     )
 
 
@@ -103,6 +109,14 @@ def _wording(failure: Failure) -> tuple[str, str]:
             )
         case "cache_error":
             return _cache_error(failure)
+        case "cache_miss":
+            return (
+                (
+                    f"The cache cannot answer for {what}: it has nothing, or nothing "
+                    "as recent as `max_age_seconds` asks. Discogs was not asked."
+                ),
+                'Call again without `cache` set to "cached" to ask Discogs.',
+            )
         case "connection_error":
             return (
                 "Discogs could not be reached.",
@@ -146,8 +160,10 @@ def _wrong_ref(problem: RefProblem) -> tuple[str, str]:
 
 def describe(failure: Failure) -> Fault:
     """`failure` as a client reads it, without a path, an exception or a credential.
-    What the failing side said is logged; `errors.classify()` hid the credentials."""
-    if failure.detail and failure.ref_problem is None:
+    What the failing side said is logged; `errors.classify()` hid the credentials. For a
+    ref of the wrong kind or a miss of the cache, the answer already says it all."""
+    told = failure.ref_problem is not None or failure.code == "cache_miss"
+    if failure.detail and not told:
         where = "" if failure.path is None else f" ({failure.path})"
         _LOG.warning("%s: %s", failure.code, sanitize.line(failure.detail + where))
     message, advice = _wording(failure)

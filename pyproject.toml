@@ -22,7 +22,7 @@ classifiers = [
 ]
 dependencies = [
   "click>=8.3.1",
-  "discogs-sdk>=0.13.0,<0.14",
+  "discogs-sdk>=0.14.0,<0.15",
   "pydantic>=2.14",
 ]
 # Capped below the next major: 2.0 renamed most of what a 1.x server imported.
@@ -165,6 +165,8 @@ ignore-names = [
   "init_profile",
   "login",
   "logout",
+  "_no_useless_cap",     # pydantic runs a validator by decorator, invisible to deadcode
+  "_one_cache_policy",
   "profile_path",
   "pytest_plugins",      # pytest reads it from conftest.py, invisible to deadcode
   "pytestmark",          # pytest reads it from test_keychain_macos.py, invisible to deadcode

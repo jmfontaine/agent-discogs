@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from importlib.metadata import version
 from typing import TYPE_CHECKING, Any, Literal, Self
@@ -82,7 +83,8 @@ class Invocation:
     it (`--fresh`); `max_age` (`--max-age`) is the most seconds since a cached
     response was stored for it to be reused, whatever is left of its lifetime,
     and None sets no limit; `paced` (`--wait`) has it wait while the rate limit
-    is spent.
+    is spent. `before_send` can cancel a lookup after the cache read, before
+    the SDK charges or sends the next request.
 
     The SDK holds a cache scope in the execution context, so invocations nest:
     in one context, close the inner one before using the outer one again.
@@ -94,10 +96,12 @@ class Invocation:
         cache_scope: CacheScope | None = None,
         max_age: float | None = None,
         paced: bool = False,
+        before_send: Callable[[], None] | None = None,
     ) -> None:
         self.cache_scope: CacheScope | None = cache_scope
         self.max_age: float | None = max_age
         self.paced: bool = paced
+        self.before_send = before_send
         # Set by cache_client(): the client is for the cache itself.
         self.manages_cache: bool = False
         # Set by _build(): the client it built has no cache, for want of a location.
@@ -292,6 +296,7 @@ def _build(invocation: Invocation) -> Discogs:
         cache_ttl=CACHE_TTL,
         max_retries=0,
         pace_requests=invocation.paced,
+        before_send=invocation.before_send,
         user_agent=_user_agent(),
         on_request=invocation.trace.record,
     )

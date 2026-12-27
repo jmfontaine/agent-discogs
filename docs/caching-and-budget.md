@@ -199,6 +199,8 @@ A scan reads 100-row pages until the page is full or the list ends: a dense filt
 
 ## Capping requests with --max-requests
 
+A command has no cap unless you give one. A tool call of the [MCP server](mcp.md#the-request-cap) has one by default.
+
 `--max-requests N` caps the HTTP sends of the whole command: header lookups, the username, the folder and fields lists, every page and, on a command that takes refs, every ref together. A failed send counts. Cache hits are free and never count, so a rerun of the same command while its responses are cached (and within the limit of `--max-age`, if given) spends the cap on the requests the first run did not reach, and reads further. `N` must be 1 or more, otherwise `invalid_argument` before any request.
 
 **On a command that takes refs** (`tracks`, `price`, and `get` with any noun of [Flags per noun](commands.md#flags-per-noun) that takes them), it is accepted with one ref or several, scan or not, and it is a hard limit: request N + 1 is never sent, whatever it is for (a header lookup, a server-side page, the username). Send N itself is no stop: the refs after it are still answered as long as the cache holds their responses. The first request past the cap stops the command at that ref: the results before it are kept, the refs after it are not read, not even cached ones, and the output names the unfinished ref and its position ([Several refs](commands.md#several-refs)). A stop is not a failure: the command exits 0 unless a ref failed.
