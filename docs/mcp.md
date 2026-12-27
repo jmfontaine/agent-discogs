@@ -158,6 +158,46 @@ Lists an artist's discography or a label's catalogue, one page of rows at a time
 
 A page is one request. With `role` or `year` the server reads the list itself, 100 rows a request, until the page is full: `{"ref": "@l647", "year": 1994, "max_requests": 5}` reads at most 500 rows of the catalogue. A combination that the table does not allow, such as `year` for an artist, is an `invalid_argument` and sends nothing.
 
+A call with `{"ref": "@a3857", "limit": 2}` answers, `cost` left out here:
+
+```json
+{
+  "results": [
+    {
+      "ref": "@m3719",
+      "type": "master",
+      "title": "The Downward Spiral",
+      "year": 1994,
+      "role": "Main"
+    },
+    {
+      "ref": "@r847868",
+      "type": "release",
+      "title": "The Downward Spiral",
+      "year": 1994,
+      "role": "Main",
+      "label": "Nothing Records",
+      "format": "CD, Album"
+    }
+  ],
+  "repeated_rows_dropped": 0,
+  "page": {
+    "number": 1,
+    "has_next": true,
+    "total_items": 182,
+    "total_items_is_upper_bound": false,
+    "total_pages": 91
+  },
+  "complete": true,
+  "stop": null,
+  "next": {
+    "tool": "get_releases",
+    "arguments": {"ref": "@a3857", "limit": 2, "page": 2}
+  },
+  "error": null
+}
+```
+
 A row is the one that `get releases --json` prints ([JSON output](json-output.md)). An artist's rows have a `type`, `release` or `master`, and a `role`. A master stands for all the versions of an album: `get_versions` lists them. Every row of a label is a release. `repeated_rows_dropped` counts the rows left out [because Discogs sent them twice in a row](commands.md#repeated-rows-in-a-label-catalogue); it is absent when the whole call failed.
 
 ### get_versions

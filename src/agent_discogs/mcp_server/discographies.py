@@ -34,6 +34,7 @@ from agent_discogs.discography import (
 from agent_discogs.errors import OperationError
 from agent_discogs.mcp_server.contract import (
     DEFAULT_CAP,
+    LAST_PAGE,
     Answer,
     Call,
     Capped,
@@ -116,7 +117,7 @@ class Listed(Capped):
     page: int | None = Field(
         None,
         ge=1,
-        le=999_999_999,
+        le=LAST_PAGE,
         strict=True,
         description="The page of a list that Discogs filters, from 1. A list filtered "
         "here goes on with `after` instead.",
