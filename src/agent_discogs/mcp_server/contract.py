@@ -48,6 +48,9 @@ class Document(BaseModel, extra="forbid"):
 
 DocumentT = TypeVar("DocumentT", bound=Document)
 
+# The highest page a tool takes, as a page number or in a cursor (nine digits).
+LAST_PAGE = 999_999_999
+
 
 def fitted(model: type[DocumentT], document: dict[str, Any]) -> DocumentT:
     """`document`, a projection of Discogs data, as the `model` a tool publishes. Half
@@ -289,6 +292,14 @@ def rate_limited(error: Fault) -> Stop:
     return Stop(reason="rate_limited", advice=advice, retry_after=error.retry_after)
 
 
+def _accepted(cursor: str) -> str:
+    """`cursor` as a tool takes it back. Its page only counts what was shown, whatever
+    the length of the list, so it stays at the last number a tool accepts; its row says
+    where to go on, and never changes."""
+    page, row = cursor.split(":", 1)
+    return f"{min(int(page), LAST_PAGE)}:{row}"
+
+
 def page_of(
     read: PageResult, tool: str, arguments: dict[str, Any]
 ) -> tuple[Page, Stop | None, Continuation | None]:
@@ -301,7 +312,9 @@ def page_of(
     if read.has_next:
         kept = {k: v for k, v in arguments.items() if k not in ("after", "page")}
         key, value = (
-            ("after", read.next_cursor) if read.filtered else ("page", read.page + 1)
+            ("page", read.page + 1)
+            if read.next_cursor is None
+            else ("after", _accepted(read.next_cursor))
         )
         onward = Continuation(tool=tool, arguments={**kept, key: value})
     page = Page(

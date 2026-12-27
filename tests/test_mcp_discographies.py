@@ -303,6 +303,43 @@ def test_a_capped_scan_goes_on_where_it_stopped(
     assert len(api.sends) == 3
 
 
+@pytest.mark.parametrize(
+    ("page", "displayed"),
+    [
+        (999_999_997, [999_999_997, 999_999_998, 999_999_999]),
+        (999_999_998, [999_999_998, 999_999_999, 999_999_999]),
+        (999_999_999, [999_999_999, 999_999_999, 999_999_999]),
+    ],
+)
+def test_the_last_page_number_still_goes_on(
+    page: int, displayed: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The page of a cursor only counts what was shown: a list of 30 rows can reach
+    any number, and its row alone says where to go on."""
+
+    kept = {"title": "A", "type": "release"}
+
+    def _respond(_path: str, _params: dict[str, str]) -> object:
+        rows = [
+            {**kept, "id": n, "role": "Main" if n % 10 else "Remix"}
+            for n in range(1, 31)
+        ]
+        pages = {"page": 1, "pages": 1, "items": 30, "per_page": 100}
+        return {"pagination": pages, "releases": rows}
+
+    api = _FakeAPI(monkeypatch, _respond)
+    given = {"ref": "@a1", "role": "remix", "limit": 1}
+    answers = [answer_of("get_releases", after=f"{page}:0", **given)]
+    while onward := answers[-1]["next"]:
+        answers.append(follow(onward))
+    # The scan goes on after row 30, which nothing follows.
+    assert [refs(answer) for answer in answers] == [["@r10"], ["@r20"], ["@r30"]]
+    assert [answer["page"]["number"] for answer in answers] == displayed
+    cursors = [answer["next"]["arguments"]["after"] for answer in answers[:-1]]
+    assert cursors == [f"{displayed[1]}:10", f"{displayed[2]}:20"]
+    assert len(api.sends) == 1
+
+
 def test_a_rate_limit_in_a_scan_keeps_the_rows(api: _FakeAPI, world: World) -> None:
     world.failing[ARTIST, 2] = 429
     answer = answer_of("get_releases", ref="@a1", role="remix", limit=100)
@@ -630,9 +667,12 @@ def test_the_guide_shows_calls_and_answers_a_client_gets(
         of_versions = arguments["ref"][1] in "mr"
         (VersionsArguments if of_versions else ReleasesArguments)(**arguments)
 
-    section = guide.split("### get_versions")[1].split("\n### ")[0]
-    (given,) = [json.loads(c) for c in re.findall(r"call with `(\{.*?\})`", section)]
-    (shown,) = map(json.loads, re.findall(r"```json\n(.*?)```", section, re.DOTALL))
+    row = {
+        "artist": "An Artist",
+        "title": "The Downward Spiral",
+        "year": 1994,
+        "role": "Main",
+    }
     version = {
         "id": 847868,
         "title": "The Downward Spiral",
@@ -647,9 +687,20 @@ def test_the_guide_shows_calls_and_answers_a_client_gets(
             price = {"value": 0.79, "currency": "EUR"}
             return {"num_for_sale": 45, "lowest_price": price}
         pages = {"page": 1, "pages": 91, "items": 182, "per_page": 2}
+        if path.startswith("/artists/"):
+            release = {"label": "Nothing Records", "format": "CD, Album"}
+            rows = [
+                {"id": 3719, "type": "master", **row},
+                {"id": 847868, "type": "release", **row, **release},
+            ]
+            return {"pagination": pages, "releases": rows}
         rows = [version, {**version, "id": 352665, "released": "2004"}]
         return {"pagination": pages, "versions": rows}
 
     _FakeAPI(monkeypatch, _respond)
-    answer = answer_of("get_versions", **given)
-    assert {key: answer[key] for key in shown} == shown
+    for tool in ("get_releases", "get_versions"):
+        section = guide.split(f"### {tool}")[1].split("\n### ")[0]
+        (given,) = map(json.loads, re.findall(r"call with `(\{.*?\})`", section))
+        (shown,) = map(json.loads, re.findall(r"```json\n(.*?)```", section, re.DOTALL))
+        answer = answer_of(tool, **given)
+        assert {key: answer[key] for key in shown} == shown
