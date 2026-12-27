@@ -30,6 +30,8 @@ were added (`test_cli_added_since.py` and `test_searches.py`), and `BackupAccoun
 through the `backup_account` fixture, with an account to back up
 (`test_backups.py`, `test_cli_backup.py` and `test_cli_backup_lists.py`).
 
+`call_tool()` calls a tool of the MCP server, for the `test_mcp_*.py` modules.
+
 The `session` fixture runs one session of the agent evaluation (`evals/`) with a
 scripted model, for the two modules that test it.
 
@@ -57,7 +59,9 @@ which records it in the running command's trace.
 
 from __future__ import annotations
 
+import asyncio
 import functools
+import importlib
 import importlib.metadata
 import json
 import re
@@ -1080,6 +1084,28 @@ def only_file(directory: Path) -> dict[str, Any]:
     """The backup in `directory`, which holds nothing else."""
     (path,) = directory.iterdir()
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def call_tool(name: str, arguments: dict[str, Any]) -> Any:
+    """The result of one call to a tool of the MCP server, through the SDK's own
+    client, checked for what every result has: it fits the published schema, and the
+    JSON text says the same as the structured content. The MCP SDK, which the `mcp`
+    extra installs, is loaded here, so every module can import this one."""
+    client_of = importlib.import_module("mcp").Client
+    build = importlib.import_module("agent_discogs.mcp_server.server").build
+
+    async def _run() -> Any:
+        async with client_of(build()) as client:
+            (tool,) = [t for t in (await client.list_tools()).tools if t.name == name]
+            return tool, await client.call_tool(name, arguments)
+
+    tool, result = asyncio.run(_run())
+    schemas = importlib.import_module("jsonschema")  # comes with the MCP SDK
+    schemas.validate(result.structured_content, tool.output_schema)
+    summary, document = (block.text for block in result.content)
+    assert summary.startswith(f"{name}:")
+    assert json.loads(document) == result.structured_content
+    return result
 
 
 def _one_page(items: int) -> dict[str, int]:

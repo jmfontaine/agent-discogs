@@ -112,6 +112,20 @@ class ForSale(Document):
     lowest: float | None = None
 
 
+class Market(Document):
+    """A release's copies on the Marketplace now, whatever their condition and wherever
+    they are. `lowest` is what the cheapest seller asks, not what anyone paid."""
+
+    for_sale: int | None = Field(None, description="Copies for sale, 0 included.")
+    lowest: float | None = Field(
+        None, description="Left out: no copy for sale, or Discogs gave no price."
+    )
+    currency: str | None = Field(None, description="Of `lowest`.")
+    blocked: bool | None = Field(
+        None, description="True: Discogs does not allow the release to be sold."
+    )
+
+
 class Release(Document):
     """A release. A field Discogs has no value for is left out."""
 

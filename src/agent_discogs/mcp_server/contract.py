@@ -31,6 +31,8 @@ DocumentT = TypeVar("DocumentT", bound="Document")
 # A sixth of the 60 requests a minute Discogs allows: enough for a usual question, and
 # an agent that repeats a call without thought is not refused at once.
 DEFAULT_CAP = 10
+# The highest page a tool takes in a cursor (nine digits).
+LAST_PAGE = 999_999_999
 _SCOPES: dict[str, CacheScope | None] = {
     "normal": None,
     "cached": "cache_only",
@@ -259,10 +261,19 @@ _STOPS: dict[StopReason, str] = {
 }
 
 
+def wait_first(reason: StopReason, retry_after: int | None) -> str:
+    """How long to wait before going on, as a sentence after a space; "" after a stop
+    that no wait would help."""
+    if reason != "rate_limited":
+        return ""
+    wait = "a minute" if retry_after is None else f"{retry_after} seconds"
+    return f" Wait {wait} first."
+
+
 def stopped(reason: StopReason, retry_after: int | None, *, resumable: bool) -> Stop:
     """A stop with its advice: `resumable` says whether the answer has a `next`."""
     then = "Call the tool in `next` to go on." if resumable else "Nothing continues it."
-    wait = "" if retry_after is None else f" Wait {retry_after} seconds first."
+    wait = wait_first(reason, retry_after)
     return Stop(
         reason=reason, advice=f"{_STOPS[reason]} {then}{wait}", retry_after=retry_after
     )
@@ -278,6 +289,14 @@ def rate_limited(error: Fault) -> Stop:
     return Stop(reason="rate_limited", advice=advice, retry_after=error.retry_after)
 
 
+def _accepted(cursor: str) -> str:
+    """`cursor` as a tool takes it back. Its page only counts what was shown, whatever
+    the length of the list, so it stays at the last number a tool accepts; its row says
+    where to go on, and never changes."""
+    page, row = cursor.split(":", 1)
+    return f"{min(int(page), LAST_PAGE)}:{row}"
+
+
 def page_of(
     read: PageResult, tool: str, arguments: dict[str, Any]
 ) -> tuple[Page, Stop | None, Continuation | None]:
@@ -290,7 +309,9 @@ def page_of(
     if read.has_next:
         kept = {k: v for k, v in arguments.items() if k not in ("after", "page")}
         key, value = (
-            ("after", read.next_cursor) if read.filtered else ("page", read.page + 1)
+            ("page", read.page + 1)
+            if read.next_cursor is None
+            else ("after", _accepted(read.next_cursor))
         )
         onward = Continuation(tool=tool, arguments={**kept, key: value})
     page = Page(

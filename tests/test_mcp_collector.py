@@ -235,6 +235,28 @@ def test_the_choices_are_those_of_the_application() -> None:
     assert get_args(marketplace.Sort) == INVENTORY_SORTS
 
 
+@pytest.mark.usefixtures("api")
+@pytest.mark.parametrize("page", [999_999_997, 999_999_999])
+@pytest.mark.parametrize(
+    ("name", "given"),
+    [
+        ("get_wantlist", {"for_sale": True}),
+        ("get_seller_inventory", {"username": "seller", "ships_from": "germany"}),
+    ],
+)
+def test_the_last_page_number_still_goes_on(
+    name: str, given: dict[str, Any], page: int
+) -> None:
+    whole = ask(name, **given, limit=100, max_requests=50)["results"]
+    answer = ask(name, **given, limit=1, after=f"{page}:0")
+    rows = answer["results"]
+    while answer["next"] is not None:
+        answer = go_on(answer)
+        rows += answer["results"]
+    assert len(rows) > 2
+    assert rows == whole
+
+
 class TestWantlist:
     def test_a_page_is_the_one_the_cli_prints(self, api: _FakeAPI) -> None:
         answer = ask("get_wantlist", limit=3)

@@ -31,6 +31,7 @@ _REPORT = (
     "must say what was called without quoting this server's log."
 )
 _NEVER_ASK = "Never ask for a credential in the conversation."
+_MARKS = ("ownership_marks", "wanted_marks")
 _FIX_ACCESS = (
     "Only the user can fix this: set DISCOGS_TOKEN (a token from "
     "discogs.com/settings/developers) where the MCP client configures this server and "
@@ -53,6 +54,11 @@ def _rejected(failure: Failure) -> tuple[str, str]:
     if failure.auth_mode == "none":
         return "This server has no Discogs credentials.", _FIX_ACCESS
     if failure.reason == "no_user":
+        without = (
+            " Without the arguments that ask for that data, the call needs no user."
+            if failure.feature in _MARKS
+            else ""
+        )
         return (
             (
                 "This call reads the user's own Discogs data, and the consumer key and "
@@ -62,7 +68,7 @@ def _rejected(failure: Failure) -> tuple[str, str]:
             (
                 "Only the user can fix this: set DISCOGS_TOKEN (a token from "
                 "discogs.com/settings/developers) where the MCP client configures "
-                f"this server, and restart it. {_NEVER_ASK}"
+                f"this server, and restart it. {_NEVER_ASK}{without}"
             ),
         )
     if failure.stored_token:
@@ -159,6 +165,7 @@ def _not_found(failure: Failure) -> tuple[str, str]:
 
 def _wording(failure: Failure) -> tuple[str, str]:
     """The message and the advice for `failure`."""
+    kind = failure.entity.kind if failure.entity is not None else None
     ref = _named(failure.entity)
     what = ref or "the lookup"
     match failure.code:
@@ -204,12 +211,32 @@ def _wording(failure: Failure) -> tuple[str, str]:
                 "The Discogs token in the macOS Keychain could not be read.",
                 "Ask the user to unlock the login keychain, then call again.",
             )
+        case "not_found" if kind == "versions":
+            # The 404 may be of any of the requests behind one list of versions.
+            return (
+                (
+                    f"Discogs did not find {what}, its versions or the Marketplace "
+                    "numbers of one of them."
+                ),
+                (
+                    "Check the ref. If the call has `market`, call again without "
+                    "`market`, `currency` and `max_requests`."
+                ),
+            )
         case "not_found":
             return _not_found(failure)
         case "rate_limited":
             return _rate_limited(failure)
         case "invalid_argument" if failure.ref_problem is not None:
             return _wrong_ref(failure.ref_problem)
+        case "invalid_argument" if failure.reason == "no_master":
+            return (
+                (
+                    f"{what} is a release that Discogs links to no master, so it has "
+                    "no list of versions."
+                ),
+                "The ref is right: `get_details` reads the release itself.",
+            )
     return "The lookup failed for a reason this server does not know.", _REPORT
 
 
@@ -225,8 +252,9 @@ def _wrong_ref(problem: RefProblem) -> tuple[str, str]:
 def describe(failure: Failure) -> Fault:
     """`failure` as a client reads it, without a path, an exception or a credential.
     What the failing side said is logged; `errors.classify()` hid the credentials. For a
-    ref of the wrong kind or a miss of the cache, the answer already says it all."""
-    told = failure.ref_problem is not None or failure.code == "cache_miss"
+    ref the lookup does not take or a miss of the cache, the answer already says it
+    all."""
+    told = failure.code == "cache_miss" or failure.reason in ("wrong_ref", "no_master")
     if failure.detail and not told:
         where = "" if failure.path is None else f" ({failure.path})"
         _LOG.warning("%s: %s", failure.code, sanitize.line(failure.detail + where))

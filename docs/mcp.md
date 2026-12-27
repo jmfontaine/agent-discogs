@@ -141,6 +141,155 @@ A call that stops at its cap keeps what it read and says how to go on. With `{"r
 }
 ```
 
+### get_releases
+
+Lists an artist's discography or a label's catalogue, one page of rows at a time.
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `ref` | string, required | An artist, such as `@a3857`, or a label, such as `@l647`. |
+| `role` | string | Artist only: the rows whose role contains this text, in any case. Filtered here. |
+| `year` | whole number | Label only: the releases of this year. Filtered here. |
+| `sort`, `desc` | `"year"`, `"title"` or `"format"`; true or false | Artist only: the order of the whole list, reversed with `desc`. |
+| `limit` | whole number, 1 to 100 | Rows to return, 5 by default. |
+| `page` or `after` | whole number; string | [Where the list goes on](#pages-of-a-list). |
+| `owned`, `wanted` | true or false | [The user's marks](#the-users-marks). |
+| `cache`, `max_age_seconds`, `max_requests` | optional | [What every tool takes](#what-every-tool-takes). `max_requests` only with `role` or `year`. |
+
+A page is one request. With `role` or `year` the server reads the list itself, 100 rows a request, until the page is full: `{"ref": "@l647", "year": 1994, "max_requests": 5}` reads at most 500 rows of the catalogue. A combination that the table does not allow, such as `year` for an artist, is an `invalid_argument` and sends nothing.
+
+A call with `{"ref": "@a3857", "limit": 2}` answers, `cost` left out here:
+
+```json
+{
+  "results": [
+    {
+      "ref": "@m3719",
+      "type": "master",
+      "title": "The Downward Spiral",
+      "year": 1994,
+      "role": "Main"
+    },
+    {
+      "ref": "@r847868",
+      "type": "release",
+      "title": "The Downward Spiral",
+      "year": 1994,
+      "role": "Main",
+      "label": "Nothing Records",
+      "format": "CD, Album"
+    }
+  ],
+  "repeated_rows_dropped": 0,
+  "page": {
+    "number": 1,
+    "has_next": true,
+    "total_items": 182,
+    "total_items_is_upper_bound": false,
+    "total_pages": 91
+  },
+  "complete": true,
+  "stop": null,
+  "next": {
+    "tool": "get_releases",
+    "arguments": {"ref": "@a3857", "limit": 2, "page": 2}
+  },
+  "error": null
+}
+```
+
+A row is the one that `get releases --json` prints ([JSON output](json-output.md)). An artist's rows have a `type`, `release` or `master`, and a `role`. A master stands for all the versions of an album: `get_versions` lists them. Every row of a label is a release. `repeated_rows_dropped` counts the rows left out [because Discogs sent them twice in a row](commands.md#repeated-rows-in-a-label-catalogue); it is null when the whole call failed.
+
+### get_versions
+
+Lists the versions of an album: the releases that Discogs links to one master.
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `ref` | string, required | A master, such as `@m3719`, or a release, such as `@r847868`, which stands for its master. |
+| `country`, `format`, `label` | string | Discogs filters by these. |
+| `year` | whole number | Discogs filters by it. |
+| `release_type` | `"all"` (default), `"official"` or `"unofficial"` | [What each one keeps](commands.md#--release-type). `official`, and `unofficial` with `format`, are filtered here. |
+| `sort`, `desc` | `"released"`, `"title"`, `"format"`, `"label"`, `"catno"` or `"country"`; true or false | The order of the whole list, reversed with `desc`. |
+| `limit` | whole number, 1 to 100 | Rows to return, 5 by default. |
+| `page` or `after` | whole number; string | [Where the list goes on](#pages-of-a-list). |
+| `owned`, `wanted` | true or false | [The user's marks](#the-users-marks). |
+| `market` | true or false | Adds the copies for sale and the lowest asking price to each row. |
+| `currency` | one of the [currencies](commands.md#--for-sale) Discogs prices in, uppercase | With `market` only. Without it, prices are in the user's own currency, or USD when the credentials name no user. |
+| `cache`, `max_age_seconds`, `max_requests` | optional | [What every tool takes](#what-every-tool-takes). `max_requests` only with a release ref, a filter applied here, or `market`. |
+
+The requests are those of [`get versions --json`](caching-and-budget.md#what-commands-cost): a page of a master is one, finding the master of a release is one more, and `market` adds one per row. The request cap counts them all.
+
+A row is the one that `get versions --json` prints. `master` is the ref of the master that was listed, and `next` goes on from it, so a release is looked up once. A release without a master is an `invalid_argument` that says so, after the one request that read it.
+
+**The page and its Marketplace numbers can stop apart.** `listing_complete` is about the rows, and `market_read` about their numbers. A call with `{"ref": "@m3719", "limit": 2, "market": true, "max_requests": 2}` and nothing cached reads the page and the numbers of its first row:
+
+```json
+{
+  "results": [
+    {
+      "ref": "@r847868",
+      "title": "The Downward Spiral",
+      "released": "1994",
+      "country": "US",
+      "label": "Nothing Records",
+      "format": "CD, Album",
+      "market": {"for_sale": 45, "lowest": 0.79, "currency": "EUR"}
+    },
+    {
+      "ref": "@r352665",
+      "title": "The Downward Spiral",
+      "released": "2004",
+      "country": "US",
+      "label": "Nothing Records",
+      "format": "CD, Album",
+      "market": null
+    }
+  ],
+  "master": "@m3719",
+  "listing_complete": true,
+  "complete": false,
+  "market_read": {
+    "complete": false,
+    "rows": 2,
+    "rows_read": 1,
+    "rows_missed": 0,
+    "stop": {
+      "reason": "max_requests",
+      "advice": "The request cap of this call is spent: 1 of the 2 rows listed have no Marketplace numbers, and their `market` is null. The call in `market_read.next` looks them up, and takes from the cache what this one read.",
+      "retry_after": null
+    },
+    "next": {
+      "tool": "get_versions",
+      "arguments": {"ref": "@m3719", "limit": 2, "market": true, "max_requests": 2}
+    }
+  },
+  "next": {
+    "tool": "get_versions",
+    "arguments": {"ref": "@m3719", "limit": 2, "market": true, "max_requests": 2, "page": 2}
+  }
+}
+```
+
+- `next` is about the list: it goes to the rows that follow. `market_read.next` repeats these rows for the numbers that are left. It is null with `"cache": "fresh"` or `"max_age_seconds": 0`: such a call uses no cached answer, so it would start over.
+- `stop` is the one of the list, or that of the numbers when only they stopped. Then `next` is null on the last page of the list, and `market_read.next` is the way to go on.
+- `market` has `for_sale`, 0 included. `lowest` and its `currency` are left out when nothing is for sale or Discogs gave no price. `blocked` is true for a release that Discogs does not allow to be sold.
+- Under `"cache": "cached"`, a row whose numbers the cache does not have has an `error` in place of `market`, and `rows_missed` counts it. That stops nothing.
+- `market_read` is null when `market` was not asked for or no row was listed. `master`, `listing_complete` and `market_read` are null when the whole call failed. Any other failure of a lookup, such as a server error, fails the call. What was read stays in the cache unless the call was `fresh`.
+
+### The user's marks
+
+On `get_releases` and `get_versions`, `owned` adds the number of copies the user has to each release row, and `wanted` whether the user wants it. The numbers come with the page: neither the collection nor the wantlist is read, and no request is added. A mark is null when Discogs did not send the number, which means unknown, not 0 or false. A master has no mark.
+
+Both need the credentials of a user. A consumer key and secret name none, so the call is an `auth_required` error before anything is sent.
+
+### Pages of a list
+
+`get_releases` and `get_versions` give `limit` rows. The call in `next` goes on, with the arguments you gave:
+
+- A list that Discogs filters goes on with `page`, a number from 1.
+- A list that is filtered here goes on with `after`, a cursor that only `next` gives. It takes no `page`.
+
 ### get_wantlist
 
 Reads the user's own wantlist, and with `for_sale` what is for sale of it. It needs credentials that name a user.
@@ -285,7 +434,7 @@ The first two do what [`--cached`, `--fresh`](caching-and-budget.md#--cached-and
 A command has no cap unless you give one. A tool call has: without `max_requests`, or with null, it is **10**. That is a sixth of the 60 requests a minute that Discogs allows, so an agent can make a few calls before it meets the rate limit. To read more in one call, pass a higher number. To spread the work, make the call in `next`.
 
 - The request that reaches the cap is no stop. The call stops at the first one past it, which is not sent: `complete` is false, `stop.reason` is `max_requests` and `next` goes on from there.
-- `next` repeats the arguments you gave, `cache` and `max_requests` included.
+- `next` repeats the arguments you gave, `cache` and `max_requests` included. `get_versions` leaves out a `max_requests` that the call in `next` cannot stop at, and when only its Marketplace numbers stopped, at the cap or at the rate limit, `market_read.next` is the call that goes on.
 - A tool that no cap can stop has no `max_requests`, and refuses one as an unknown argument. When only some arguments of a tool allow a cap, the default applies to those only, and an explicit cap with the others is refused. Both are an `invalid_argument` before anything is sent.
 
 The cap is about one call. Calls made at the same time each have their own, and share the rate limit, which Discogs counts [by source IP](caching-and-budget.md#budget).
@@ -353,7 +502,7 @@ When arguments are refused, `message` tells each problem once, with the first fi
 
 MCP separates two kinds of error, and so does the server:
 
-- **The result of a call** has `isError: true` when the call gave nothing to use: arguments that the input schema refuses, a failure before the first input, such as a locked Keychain, or a call where every input it tried failed. When a rate limit stopped such a call, `next` still says how to go on. When only some of the inputs failed, or when the call stopped at its request cap, `isError` is false.
+- **The result of a call** has `isError: true` when the call gave nothing to use: arguments that the input schema refuses, a failure before the first input, such as a locked Keychain, or a call where every input it tried failed. When a rate limit stopped a call over several inputs, `next` still says how to go on. A list refused on its first request has no `next`: wait, then make the same call again. When only some of the inputs failed, or when the call stopped at its request cap, `isError` is false.
 - **A protocol error** answers a request that is no valid call: a malformed message, or a tool that does not exist.
 
 An error names the ref or the list ID it is about and quotes nothing else: not the other arguments, and not what Discogs, the network or the system said, which can name a local path. When there is such a detail, the server writes it to stderr for the user, with the credentials hidden. Check the log before you share it.

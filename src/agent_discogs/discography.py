@@ -173,6 +173,16 @@ def _master_of(invocation: Invocation, target: Target) -> tuple[int, Any]:
     return release.master_id, release
 
 
+def find_master(invocation: Invocation, target: Target) -> Target:
+    """The master whose versions `target` stands for, for a caller that must know it
+    even when their page cannot be read: a master is itself, at no cost, and a release
+    costs the one request `read_versions()` would send for it. A release with no
+    master is a `NoMasterError`."""
+    check_target(target, "versions")
+    master_id, _ = _master_of(invocation, target)
+    return Target(make_ref("master", master_id), "master", master_id)
+
+
 def read_versions(
     invocation: Invocation,
     target: Target,
