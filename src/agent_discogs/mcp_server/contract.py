@@ -319,8 +319,8 @@ _STOPS: dict[StopReason, str] = {
     "reads more in one call.",
     "rate_limited": "Discogs' rate limit is spent.",
     "listing_changed": "The list changed while it was read, so its pages do not fit "
-    'together. Read it from the start with `cache` set to "fresh": the cache still '
-    "has those pages.",
+    'together. Read it from the start with `cache` set to "fresh" and no '
+    "`max_age_seconds`: the cache still has those pages.",
 }
 
 

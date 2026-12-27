@@ -16,6 +16,7 @@ from agent_discogs.mcp_server.contract import (
     Call,
     Capped,
     Document,
+    StopReason,
     cost_of,
     model_of,
     page_of,
@@ -24,6 +25,7 @@ from agent_discogs.pagination import DEFAULT_LIMIT, MAX_LIMIT, parse_cursor
 from agent_discogs.projections import project_record
 
 if TYPE_CHECKING:
+    from agent_discogs.collection import CollectionRead
     from agent_discogs.trace import Trace
 
 NAME = "get_collection"
@@ -187,10 +189,10 @@ class Credit(Document):
     name: str | None = None
 
 
-class Copy(Document):
-    """One copy the user owns. A field without a value is left out."""
+class Edition(Document):
+    """A release the user owns. A field without a value is left out."""
 
-    ref: str = Field(description="The release. Two copies of it have the same ref.")
+    ref: str = Field(description="The release.")
     title: str | None = Field(None, description="The artists, then the title.")
     artists: list[Credit] | None = None
     year: int | None = None
@@ -200,6 +202,12 @@ class Copy(Document):
     genres: list[str] | None = None
     styles: list[str] | None = None
     master: str | None = Field(None, description="The ref of its master.")
+
+
+class Copy(Edition):
+    """One copy the user owns: two copies of a release have the same `ref`. A field
+    without a value is left out."""
+
     folder: str | None = Field(
         None, description="`folder 5` is a folder whose name is not known."
     )
@@ -208,6 +216,15 @@ class Copy(Document):
     fields: dict[str, str] | None = Field(
         None, description="The user's notes and custom fields, by name."
     )
+
+
+class Coverage(Document):
+    """How much of the collection was read."""
+
+    complete: bool
+    records_read: int = Field(description="One record per copy.")
+    total_records: int | None = Field(description="Null: not known.")
+    stop_reason: StopReason | None = Field(description="Null: all of it was read.")
 
 
 class Collection(Answer):
@@ -266,6 +283,22 @@ def get_collection(call: Call, arguments: Arguments) -> Collection:
         error=None,
         cost=cost_of(invocation.trace),
     )
+
+
+def coverage_of(read: CollectionRead) -> Coverage:
+    return Coverage(
+        complete=read.complete,
+        records_read=read.records_read,
+        total_records=read.total_records,
+        stop_reason=None if read.stop is None else read.stop.reason,
+    )
+
+
+def extent(coverage: Coverage) -> str:
+    """How much of the collection was read, in words."""
+    total = coverage.total_records
+    size = "an unknown number" if total is None else total
+    return f"{coverage.records_read} of {size} records read"
 
 
 def counted(number: int, one: str, many: str) -> str:

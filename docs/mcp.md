@@ -143,7 +143,7 @@ A call that stops at its cap keeps what it read and says how to go on. With `{"r
 
 ### The user's collection
 
-Two tools read the collection of the user whose credentials the server has. No tool takes a username or a credential, so nobody else's collection can be read. Credentials that name no user (none, or a consumer key and secret) are refused before any request.
+These tools read the collection of the user whose credentials the server has. No tool takes a username or a credential, so nobody else's collection can be read. Credentials that name no user (none, or a consumer key and secret) are refused before any request.
 
 Their answers are personal data: what the user owns, the names of their folders and, only when asked for, their notes. An MCP client passes all of it to the model it runs.
 
@@ -270,6 +270,74 @@ An entry has `ownership` when its `status` is `checked`, and `error` when it is 
 - With `fresh`, or a `max_age_seconds` below 60 with `normal`, the next call may have to ask for everything again. When leaving out the refs before the stop would free no request, `next` is null: the same call would stop at the same place. That is so for the first ref, and for a master that only follows other masters, since it needs the collection read again. Pass a higher `max_requests`.
 - When the folder names cannot be read, the copies are still reported, with their folders by number (`folder 5`). Only a spent cap or a rate limit also stops the call there.
 - A collection that changes while it is read ends the search for masters with `listing_changed`. The release refs are still checked.
+
+#### analyze_collection
+
+Says what the collection, one folder of it or a filtered part is made of, in one call. It takes the `folder` and the filters of [`get_collection`](#get_collection), and:
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `view` | string, required | The analysis: one of the views below. |
+| `count_by` | `"label"`, `"year"`, `"decade"`, `"format"`, `"genre"`, `"style"` or `"artist"` | For `counts`, which needs it. |
+| `top` | whole number, 1 or more | For `counts`: only the largest ones, this many. |
+| `group_by` | `"release"` (default) or `"master"` | For `distinct` and `duplicates`. By master, every version of an album is one. |
+| `sample_size` | whole number, 1 to 100 | For `random`, which needs it: how many copies to draw. |
+| `cache`, `max_age_seconds`, `max_requests` | optional | [What every tool takes](#what-every-tool-takes). `max_requests` is 10 by default, and refused with a `random` draw without a filter, which cannot stop at a part. |
+
+An argument that does not go with the view is refused before anything is sent.
+
+| `view` | One result per | The command it matches |
+|---|---|---|
+| `counts` | value of `count_by`, most copies first | [`--count-by`](commands.md#--count-by) |
+| `distinct` | release or master | [`--distinct`](commands.md#--distinct) |
+| `duplicates` | release or master owned more than once | [`--duplicates`](commands.md#--duplicates) |
+| `random` | copy drawn, in the order of the collection | [`--random`](commands.md#--random) |
+
+The results are those of the command with `--json`, and the requests are [those of the command](caching-and-budget.md#what-commands-cost) too. Every view reads the whole collection or folder, 100 records a request, except a `random` draw without a filter: it reads the first page, for the size, then only the pages that hold a pick.
+
+With `{"view": "counts", "count_by": "style", "max_requests": 3}`, nothing cached and a collection of 250 records, the username and two pages spend the cap:
+
+```json
+{
+  "results": [
+    {"value": "House", "count": 192},
+    {"value": "Techno", "count": 8}
+  ],
+  "totals": {"copies": 200, "groups": 2, "without_value": 0},
+  "collection": {
+    "complete": false,
+    "records_read": 200,
+    "total_records": 250,
+    "stop_reason": "max_requests"
+  },
+  "complete": false,
+  "next": {
+    "tool": "analyze_collection",
+    "arguments": {"view": "counts", "count_by": "style", "max_requests": 3}
+  }
+}
+```
+
+- `totals` says what the results come from: the `copies` that were read and that the filters keep, the number of `groups`, which is that of the results before `top`, and the copies `without_value` or `without_master`. A `random` draw is from these `copies`.
+- `collection` says how much was read. It is null for a `random` draw without a filter, which is always from all of the collection or folder.
+- **When `complete` is false**, the results are those of the part that was read. Counts may be low, a release that seems to be owned once may have another copy, and an empty `results` does not mean that there are no matches or duplicates. A filtered `random` draw is then from the matches in that part.
+- An analysis has no cursor. `next` is the same call: it starts again, takes the pages that were read from the cache, while they are recent enough, and gets further. With `fresh`, or a `max_age_seconds` below 60 with `normal`, it may read everything again. A call that spent its cap would then stop at the same place, so its `next` is null: pass a higher `max_requests`.
+- A `random` draw without a filter fails with `collection_changed` when a page holds fewer copies than it should. It never returns fewer copies than it picked.
+
+#### get_collection_value
+
+Says what Discogs estimates the whole collection to be worth, in the currency of the user's Discogs account. It takes `cache` and `max_age_seconds` only: Discogs has no value for a folder or a filtered part, so a `folder`, a filter or a `max_requests` is refused.
+
+```json
+{
+  "results": [
+    {"currency": "EUR", "minimum": 75.5, "median": 100.25, "maximum": 1250.0}
+  ],
+  "complete": true
+}
+```
+
+There is one result, or an error: a value or a currency that cannot be read is a `bad_response`. The requests are those of [`get collection --value`](caching-and-budget.md#what-commands-cost).
 
 ## What every tool takes
 

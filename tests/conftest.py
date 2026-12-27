@@ -30,6 +30,11 @@ were added (`test_cli_added_since.py` and `test_searches.py`), and `BackupAccoun
 through the `backup_account` fixture, with an account to back up
 (`test_backups.py`, `test_cli_backup.py` and `test_cli_backup_lists.py`).
 
+`mcp_call` and `mcp_answer` call a tool of the MCP server through the SDK's own
+client, `serve_user` answers them from a `_Collection` or an `_Account`, and
+`fresh_json()` is the CLI's answer to compare with (`test_mcp_collection.py` and
+`test_mcp_analysis.py`).
+
 The `session` fixture runs one session of the agent evaluation (`evals/`) with a
 scripted model, for the two modules that test it.
 
@@ -57,6 +62,7 @@ which records it in the running command's trace.
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import importlib.metadata
 import json
@@ -1140,3 +1146,60 @@ def session(tmp_path: Path) -> Session:
         return record, "\n".join(answers)
 
     return _run
+
+
+async def _ask_tool(build: Any, client: Any, name: str, given: dict[str, Any]) -> Any:
+    async with client(build()) as session:
+        (tool,) = [t for t in (await session.list_tools()).tools if t.name == name]
+        return tool, await session.call_tool(name, given)
+
+
+@pytest.fixture
+def mcp_call() -> Callable[..., Any]:
+    """`mcp_call(tool, **arguments)`: the result of one call to a tool of the MCP
+    server, through the SDK's own client, checked for what every result has: it fits
+    the published schema, and its JSON text says the same as its structured content.
+    Skips without the MCP SDK, which `jsonschema` comes with."""
+    client = pytest.importorskip("mcp").Client
+    jsonschema = pytest.importorskip("jsonschema")
+    build = pytest.importorskip("agent_discogs.mcp_server.server").build
+
+    def _call(name: str, **arguments: Any) -> Any:
+        tool, result = asyncio.run(_ask_tool(build, client, name, arguments))
+        jsonschema.validate(result.structured_content, tool.output_schema)
+        _summary, document = (block.text for block in result.content)
+        assert json.loads(document) == result.structured_content
+        return result
+
+    return _call
+
+
+@pytest.fixture
+def mcp_answer(mcp_call: Callable[..., Any]) -> Callable[..., Any]:
+    """`mcp_call`, for the structured content of a call that is no error."""
+
+    def _answer(name: str, **arguments: Any) -> Any:
+        result = mcp_call(name, **arguments)
+        assert not result.is_error, result
+        return result.structured_content
+
+    return _answer
+
+
+@pytest.fixture
+def serve_user(monkeypatch: pytest.MonkeyPatch) -> Callable[..., _FakeAPI]:
+    """Discogs as the user `me` sees it, over the collection given."""
+
+    def _serve(world: Callable[[str, dict[str, str]], object]) -> _FakeAPI:
+        monkeypatch.setenv("DISCOGS_TOKEN", "fake")
+        return _FakeAPI(monkeypatch, world)
+
+    return _serve
+
+
+def fresh_json(api: _FakeAPI, *argv: str) -> tuple[Any, list[Any]]:
+    """The document of `--fresh get ... --json`, and what it sent."""
+    api.sends.clear()
+    result = CliRunner().invoke(cli, ["--fresh", "get", *argv, "--json"])
+    assert result.exit_code == 0, result.output
+    return json.loads(result.stdout), list(api.sends)

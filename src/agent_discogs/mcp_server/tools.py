@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from agent_discogs import sanitize
 from agent_discogs.client import Invocation
 from agent_discogs.errors import classify
-from agent_discogs.mcp_server import collection, details, ownership
+from agent_discogs.mcp_server import analysis, collection, details, ownership
 from agent_discogs.mcp_server.contract import (
     Answer,
     Call,
@@ -229,6 +229,24 @@ TOOLS: dict[str, Tool[Any, Any]] = {
             answer=ownership.Ownerships,
             run=ownership.check_ownership,
             summarize=ownership.summarize,
+        ),
+        Tool(
+            name=analysis.NAME,
+            title="Analyze the user's collection",
+            description=analysis.DESCRIPTION,
+            arguments=analysis.Arguments,
+            answer=analysis.Analysis,
+            run=analysis.analyze_collection,
+            summarize=analysis.summarize,
+        ),
+        Tool(
+            name=analysis.VALUE_NAME,
+            title="Get the value of the user's collection",
+            description=analysis.VALUE_DESCRIPTION,
+            arguments=analysis.ValueArguments,
+            answer=analysis.Valued,
+            run=analysis.get_collection_value,
+            summarize=analysis.summarize_value,
         ),
     )
 }
