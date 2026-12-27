@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import signal
+import threading
 from importlib.metadata import version
 from typing import Any
 
@@ -49,8 +50,14 @@ async def _call_tool(
     if tool is None:
         # A request the protocol calls invalid, not a tool that failed.
         raise MCPError(INVALID_PARAMS, f"Unknown tool. There is: {', '.join(TOOLS)}.")
-    # The lookups block, so they leave the event loop to the protocol.
-    return await asyncio.to_thread(tool.call, params.arguments or {})
+    # The lookups block, so they leave the event loop to the protocol. A client that
+    # cancels the call or closes the connection ends this wait, not the thread, which
+    # is told to stop. Nobody waits for its result any more, so it is dropped.
+    cancelled = threading.Event()
+    try:
+        return await asyncio.to_thread(tool.call, params.arguments or {}, cancelled)
+    finally:
+        cancelled.set()
 
 
 def build() -> Server[Any]:

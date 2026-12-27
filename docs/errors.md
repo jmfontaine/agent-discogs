@@ -235,7 +235,7 @@ Error: No such option '--fresh'. It is a global option: put it before the comman
 
 ## A global option with mcp serve
 
-Each global option is about one command, and [the MCP server](mcp.md) answers many calls. So `mcp serve` refuses any global option given on its command line: exit 2, text on stderr, nothing on stdout.
+Each global option is about one command, and [the MCP server](mcp.md) answers many calls. Each call has [arguments of its own](mcp.md#what-every-tool-takes) for the cache. So `mcp serve` refuses any global option given on its command line: exit 2, text on stderr, nothing on stdout.
 
 ```bash
 agent-discogs --cached mcp serve   # error

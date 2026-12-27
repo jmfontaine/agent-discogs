@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -23,10 +24,9 @@ import jsonschema  # comes with the MCP SDK
 from mcp import Client, MCPError
 
 from agent_discogs.cli import cli
-from agent_discogs.client import Invocation
 from agent_discogs.errors import Code, Failure
 from agent_discogs.mcp_server import details
-from agent_discogs.mcp_server.contract import Answer, cost_of, page_of
+from agent_discogs.mcp_server.contract import Answer, Call, cost_of, page_of
 from agent_discogs.mcp_server.failures import describe
 from agent_discogs.mcp_server.server import build
 from agent_discogs.mcp_server.tools import Tool
@@ -92,7 +92,9 @@ def test_a_client_discovers_get_details_with_its_schemas() -> None:
     (tool,), instructions = listing()
     assert tool.name == "get_details"
     assert tool.annotations.read_only_hint is True
-    assert set(tool.input_schema["properties"]) == {"refs"}
+    assert set(tool.input_schema["properties"]) == {
+        *("cache", "max_age_seconds", "max_requests", "refs"),
+    }
     assert tool.output_schema["type"] == "object"
     assert set(tool.output_schema["required"]) == {
         *("complete", "cost", "error", "next", "page", "results", "stop"),
@@ -208,7 +210,7 @@ def test_a_broken_character_does_not_cost_the_release(real_sdk: RealSdk) -> None
         ({"refs": ["@r1"] * (details.MAX_REFS + 1)}, "refs: "),
         (
             {"refs": ["@r1"], "s3cret-name": "s3cret"},
-            "an unknown argument: the tool takes refs",
+            "an unknown argument: the tool takes cache, max_age_seconds, max_requests",
         ),
     ],
 )
@@ -263,6 +265,12 @@ def test_the_guide_shows_the_answer_a_client_gets(real_sdk: RealSdk) -> None:
         200, headers=headers, json=release
     )
     assert details_of(*(r["ref"] for r in shown["results"])) == shown
+
+    (capped,) = [json.loads(block) for block in blocks if '"stop": {' in block]
+    given = {"refs": ["@r847868", "@r352665"], "max_requests": 1, "cache": "fresh"}
+    answer = call("get_details", given).structured_content
+    del answer["next"]["arguments"]["cache"]
+    assert {key: answer[key] for key in capped} == capped
 
 
 def _limited(_request: httpx2.Request) -> httpx2.Response:
@@ -388,7 +396,7 @@ def test_a_private_detail_goes_to_the_log(
     assert "10.0.0.1" in caplog.text
 
 
-def _rows(_invocation: Invocation, arguments: details.Arguments) -> Answer:
+def _rows(_call: Call, arguments: details.Arguments) -> Answer:
     """What a tool that reads a list makes of a scan that a 429 stopped."""
     read = PageResult(
         *([1], 1, 900, 9),
@@ -396,7 +404,8 @@ def _rows(_invocation: Invocation, arguments: details.Arguments) -> Answer:
         stop=ScanStop("rate_limited", retry_after=7),
         next_cursor="1:100",
     )
-    page, stop, onward = page_of(read, "list_rows", arguments.model_dump())
+    given = arguments.model_dump(exclude_unset=True)
+    page, stop, onward = page_of(read, "list_rows", given)
     return Answer(
         results=read.items,
         page=page,
@@ -418,7 +427,7 @@ def test_a_partial_page_is_usable_as_text_and_as_data() -> None:
         run=_rows,
         summarize=lambda answer: [f"{len(answer.results)} row."],
     )
-    result: Any = tool.call({"refs": ["@r1"]})
+    result: Any = tool.call({"refs": ["@r1"]}, threading.Event())
     assert not result.is_error
     answer = result.structured_content
     assert (answer["results"], answer["complete"]) == ([1], False)
