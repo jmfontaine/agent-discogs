@@ -24,8 +24,6 @@ The cap and failures: [`--added-since`](commands.md#search). It is complete only
 
 ## Filter Combinations
 
-Effective filter combinations for narrowing results:
-
 | Goal | Filters |
 |------|---------|
 | One market and year | `--year 1994 --country US`: a guess hides the original (pressings, A3) |
@@ -74,4 +72,3 @@ A question about a track across releases: `agent-discogs skills get tracks`.
 **Look wider only on purpose.** After a finished empty search, simplify the query, drop one filter (`--country`, then `--year`), pass `--release-type all`, or move `--added-since` back when the question allows it, and name the change in the answer: "none from the US; without the country, 3".
 
 - Discogs pages no further than 10,000 results: narrow a broader query with filters.
-- `--page N` works on lists Discogs pages; a scan takes the `--after` cursor of its printed command. Its `≤N` total counts the rows before the filter, not the matches.

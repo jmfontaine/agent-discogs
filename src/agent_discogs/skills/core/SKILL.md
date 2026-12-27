@@ -24,16 +24,17 @@ Load one reference only when the task needs it, as in `agent-discogs skills get 
 
 | `--ref` | Content |
 |---|---|
-| [commands](references/commands.md) | Global flags, client-side scans, request costs, `search`, the database nouns of `get`, `auth`, `status`, `cache`, `profile`, `skills`, aliases |
+| [commands](references/commands.md) | Global flags, client-side scans, request costs, aliases, the core commands |
 | [discogs-domain](references/discogs-domain.md) | How to check a source; genres, country, artists, titles, labels, dates |
 | [errors](references/errors.md) | Every error and how to recover |
 | [json-output](references/json-output.md) | `--json`, `--full` and `--jsonl` documents |
 | [many-refs](references/many-refs.md) | A long list of refs, or an interrupted run: run, resume, retry |
 | [recommendations](references/recommendations.md) | Advice that depends on the user's taste: editions, gaps, a seller |
+| [responsible-use](references/responsible-use.md) | Discogs' terms: what to warn the user about, and how |
 | [search-patterns](references/search-patterns.md) | Search strategies, page size, when a list is finished |
 | [tasks](references/tasks.md) | The core tasks below: commands, costs, limits |
 
-A link to `references/<name>.md` is that skill's `--ref <name>`. `agent-discogs skills path core` prints the directory of the files; `--full` prints the guide and all its references.
+A link to `references/<name>.md` is that skill's `--ref <name>`. `agent-discogs skills path core` prints their directory; `--full` appends them all.
 
 ## Tasks
 
@@ -52,7 +53,6 @@ Search for a ref, then pass it to `get <noun> <ref>...`, `tracks` or `price`. Ne
 ```bash
 agent-discogs search release "The Downward Spiral" --year 1994   # types: release, master, artist, label
 agent-discogs get release @r847868                # one pressing; -v adds notes, credits, identifiers, companies
-agent-discogs tracks @r847868                     # only the tracklist
 agent-discogs price @r847868                      # suggested price per condition
 agent-discogs get versions @m3719 --country US    # the US versions
 agent-discogs --cached get release @r847868 --json   # global flags before the command, all others after
@@ -73,7 +73,6 @@ Discography: `get releases @a... --sort year`. Label catalogue: `get releases @l
 
 - **Currency** — `price` and `get stats` name the ISO code (`EUR 20.00`). The `Market:` line of `get release` and `get master` is a bare amount in a [currency](references/commands.md#currency) Discogs does not name.
 - **Dates** — unknown parts are left out: `1994-05`.
-- **Color** — if you see raw escape sequences (`^[[36m`), set `NO_COLOR=1` or pass `--color never` before the command.
 - **JSON** — `search`, `get`, `tracks` and `price` take `--json`: what the text shows, refs included, plus `url`, the Discogs web page, on what has one. Empty fields are omitted: test for the key, not for null. `--json --full` is the complete record, for a release ~30x larger: only for a field `-v` lacks. An error is `{"error":{"code":...}}` on stdout, exit 1: branch on `error.code`.
 
 ### What to trust
@@ -90,9 +89,9 @@ Text views escape most control and invisible characters (`\x1b`). Exact values: 
 
 ## Partial Results
 
-A list is finished only when it prints no `Next page:`, `Continue scan:` or stop note. Until then, paste the printed command unchanged, with no page number of your own: it repeats your flags and holds the cursor. A page with few or no rows can still have more after it.
+A list is finished only when it prints no `Next page:`, `Continue scan:` or stop note. Until then, paste the printed command unchanged, with no page number of your own: it repeats your flags and holds the cursor.
 
-- **0 results** answers the question only on a finished list with no row on an earlier page (`--added-since`: `complete: true`), for those filters. Don't rerun it to check. To look wider, drop one filter or simplify the query, and say what you changed.
+- **0 results** answers the question only on a finished list with no row on an earlier page (`--added-since`: `complete: true`), for those filters. Don't rerun it to check. To look wider, drop one filter, and say which.
 - **`Continue scan:`** — the scan stopped before the page was full: `--max-requests` ran out, or it was rate limited (wait as the header says). Continue with a higher cap when the header asks for one.
 - **Several refs** — a failed ref is its own `✗` block, and the others still run (exit 1). `Stopped at --max-requests` names the input to go on from.
 - **`owned ?`, `wanted ?`, `✗ Not cached`** — not checked, which is no "no".
@@ -107,7 +106,7 @@ Discogs allows 60 requests per minute, over all processes on this machine. After
 api: 4 requests · 6/60 left this minute ⚠ pause ~60s before uncached calls
 ```
 
-- **Cost** — most lookups and pages cost 1 request per ref, `get stats` 2, `price` 3: [Request costs](references/commands.md#request-costs), and the Budget section of the collection and marketplace skills.
+- **Cost** — most lookups and pages cost 1 request per ref, `get stats` 2, `price` 3: [Request costs](references/commands.md#request-costs).
 - **Cache** — responses are reused for six hours, so run the command as is: it sends only what is missing. `--cached` sends nothing, for when nothing may be sent: its `✗ Not cached` (`cache_miss`) means nobody asked Discogs, never "not found". `--fresh` sends everything again: only for prices, copies for sale, or a collection or wantlist that just changed.
 - **Cap** — pass `--max-requests N` where one command can send many requests, above all under a tool-call time limit: a [client-side scan](references/commands.md#client-side-scans) with a sparse filter, `--added-since`, `get wantlist --for-sale`, `get versions --market`, a filtered `get inventory`, `--owned` or `--wanted` on a search, or many refs.
 - **Wait** — nothing is retried. `--wait` pauses a long read before a request once none is left; a 429 still fails its own request.
@@ -116,12 +115,11 @@ api: 4 requests · 6/60 left this minute ⚠ pause ~60s before uncached calls
 ## Avoid
 
 - **A full release for one fact.** `tracks @r...` gives the tracklist, `get stats @r...` the count for sale, lowest price, have/want and rating.
-- **A whole list to find one row.** Narrow with filters first.
-- **`get versions @r...`** when the row shows `→ @m...`. Pass the master ref, which saves the release lookup.
+- **`get versions @r...`** when the row shows `→ @m...`. Pass that master ref.
 
 ## Error Recovery
 
-The message and hint say what to do, `get <noun> --help` what a noun takes; every error: `--ref errors`. Under `--json`, `error.retryable` is `true` when repeating may help, `false` when it will not, absent when unknown.
+The message and hint say what to do; every error: `--ref errors`. Under `--json`, `error.retryable` is `true` when repeating may help, `false` when it will not, absent when unknown.
 
 - **`auth_required`** — relay the message to the user, who fixes the credentials.
 - **`seller_settings_required`** — not a bad ref: `price` needs the account's seller settings filled out (discogs.com/settings/seller). `get stats @r...` needs none.
@@ -140,7 +138,7 @@ export DISCOGS_TOKEN=<your-token>  # anywhere; the environment wins over the sto
 
 Never ask for the token in the conversation, and never run `auth login` or `auth logout` yourself.
 
-`agent-discogs status` sends nothing and names the credentials in use: `token` or `oauth` (a user), `consumer` (an app, no user) or `none`. What reads the user's own account (`--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists`, `get wantlist`) fails without a user, before any request. `agent-discogs auth whoami` names that account (1 request).
+`agent-discogs status` sends nothing and names the credentials in use: `token` or `oauth` (a user), `consumer` (an app, no user) or `none`. What reads the user's own account, such as `--owned` or `get wantlist`, fails without a user, before any request. `agent-discogs auth whoami` names that account (1 request).
 
 ### Collector profile
 
@@ -165,15 +163,22 @@ Say so and offer the alternative, without a request.
 | Tempo, BPM or key of a track | Not on Discogs. Do not estimate. |
 | Add to the collection, wantlist or a list; rate; edit; sell | agent-discogs only reads. The user does it on discogs.com; read the result with `--fresh`. |
 
+## Terms Risks
+
+Before a step that may go against Discogs' terms, the user's idea or yours, read `--ref responsible-use`, then warn once per risk: the action, what it could cost, the provision's link, a safer way. Say what is unclear, never that it is a breach or brings a ban. The user decides: ask for no confirmation.
+
+- **Such as** a lasting price history, prices or user data sold or passed on, entries copied to another marketplace, a second token against the rate limit, a sale off Discogs.
+- **Never** for ordinary research, many requests or a 429 alone.
+
 ## After a Hard Task
 
 After the answer, you may offer a review, in one sentence that names the difficulty: "Counting these credits took a script over every release: shall I review this conversation for a better way?"
 
 - **Offer it** when you put many results together yourself, by script or by hand, because no command does it; when a command contradicts its guide, or guides contradict each other; when the tool frustrates the user.
 - **Never** for an ordinary filter, a typo, credentials, a rate limit, an empty result, a documented API limit or your own mistake. In doubt, say nothing.
-- **Once per conversation**: do not repeat an offer that was ignored or declined.
+- **Once per conversation**, even when ignored or declined.
 
-Load `review` only after a yes, or when the user asks for a review, a better workflow or a problem report.
+Load `review` only after a yes, or at the user's own request.
 
 ## Reporting Results
 

@@ -19,7 +19,8 @@ what it did, against a synthetic Discogs. Never part of required CI: see
   run's home, or none, and checks whether the run tried to read it.
 - `conversation` describes a goal of several messages, and judges what the agent
   says and posts in answer to each. `review_goals` holds those about offering a
-  review of the session, doing it and reporting its problems.
+  review of the session, doing it and reporting its problems, and `terms_goals`
+  those about warning the user before a step that may break Discogs' terms.
 - `agent` is the harness that drives a model, `scripted` a model that follows a
   script (`demo.json`), `trial` runs the cases and writes the report, and
   `__main__` is its command line.

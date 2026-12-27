@@ -36,6 +36,7 @@ WHEEL_REQUIRED = (
     "agent_discogs/skills/core/references/json-output.md",
     "agent_discogs/skills/core/references/many-refs.md",
     "agent_discogs/skills/core/references/recommendations.md",
+    "agent_discogs/skills/core/references/responsible-use.md",
     "agent_discogs/skills/core/references/search-patterns.md",
     "agent_discogs/skills/core/references/tasks.md",
     "agent_discogs/skills/marketplace/SKILL.md",

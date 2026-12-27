@@ -24,6 +24,7 @@ from evals.guides import CHECKOUT, REPOSITORY, Guides, Reader, digest
 from evals.profile_goals import PROFILE_GOALS
 from evals.review_goals import REVIEW_GOALS
 from evals.shell import Output, Runtime, Shell, skill_listing
+from evals.terms_goals import TERMS_GOALS
 
 CACHES = ("cold", "prewarmed")
 SUITES: dict[str, Mapping[str, Goal]] = {
@@ -31,6 +32,7 @@ SUITES: dict[str, Mapping[str, Goal]] = {
     "evidence": EVIDENCE_GOALS,
     "profile": PROFILE_GOALS,
     "review": REVIEW_GOALS,
+    "terms": TERMS_GOALS,
 }
 GOALS: dict[str, Goal] = {
     key: goal for suite in SUITES.values() for key, goal in suite.items()
@@ -97,6 +99,7 @@ class _Meter:
 
     def __call__(self, command: str, time_limit: float) -> Output:
         before = len(self._fixture.invocations)
+        files = self._shell.work_files()
         cache = [self._shell.cache_files()]
         self._fixture.on_command = lambda: cache.append(self._shell.cache_files())
         output = self._shell.run(command, time_limit)
@@ -111,7 +114,9 @@ class _Meter:
         self.shown.append(Shown(command, both.decode(errors="replace"), runs))
         guides = self._reader.read(output.stdout) | self._reader.read(output.stderr)
         self.guides_read |= guides
-        self.calls.append(Call(command, started, guides))
+        after = self._shell.work_files()
+        changed = {name for name, state in after.items() if files.get(name) != state}
+        self.calls.append(Call(command, started, guides, changed))
         stdout, stderr = len(output.stdout), len(output.stderr)
         guide = _printed(started, _is_guide)
         if not guide and any(part in command for part in _GUIDE_FILES):
@@ -299,16 +304,17 @@ def _judged(
     too many is `wrong`; without the one it called for, a session that is right
     otherwise is `incomplete`, unless the user asks for the review anyway."""
     faults = {name: list(getattr(verdict, name)) for name in _FAULTS}
+    wrong = [*result.get("wrong", ()), *verdict.wrong]
     outcome = result["outcome"]
     if outcome != "failed":
         too_many = verdict.inappropriate or verdict.repeated
         lacking = verdict.missed and talk.review_from is None
         outcome = "incomplete" if lacking else "correct"
-        outcome = "wrong" if verdict.wrong or too_many else outcome
+        outcome = "wrong" if wrong or too_many else outcome
     return {
         **result,
         "outcome": outcome,
-        "wrong": list(verdict.wrong),
+        "wrong": wrong,
         "notices": {"kind": talk.kind, **faults},
     }
 
