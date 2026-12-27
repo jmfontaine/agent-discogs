@@ -33,7 +33,7 @@ The output of each, line by line and in JSON, is in [commands](references/comman
 | Completed sale | Sales history on discogs.com (C7) | No command has it |
 | Collection estimate | `get collection --value` | Not split by record or folder |
 
-Before you apply a figure to a copy, ask what the user did not say: the media and sleeve grades, whether it is complete (inserts, obi, every disc), and what the price is for (asking, buying, insuring).
+To advise a purchase, apply the user's profile first: `agent-discogs skills get core --ref recommendations`. Before you apply a figure to a copy, ask what the user did not say: the media and sleeve grades, whether it is complete (inserts, obi, every disc), and what the price is for (asking, buying, insuring).
 
 - **A grade with no line has no suggestion.** Say so. Do not work it out from another grade, a percentage or the lowest price.
 - **A suggestion names one grade.** When media and sleeve differ, name both, and say which grade the line is for.

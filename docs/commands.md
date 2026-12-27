@@ -815,7 +815,7 @@ agent-discogs profile show   # print it, as an agent reads it
 The file is `$XDG_CONFIG_HOME/agent-discogs/collector.md` when `XDG_CONFIG_HOME` is set to an absolute path, and `~/.config/agent-discogs/collector.md` otherwise (an empty or relative value is ignored). To start, run `profile init` and open the path it prints in any text editor.
 
 - **What to write.** Anything, in your own words. The template suggests sections: formats, pressings, completeness, condition, buying, how you organize your collection, and what agents should suggest. Each holds a question in a comment, not an answer, so an untouched template says nothing about you. You can rename or delete any section, or write without headings.
-- **What it changes.** Nothing in the output of agent-discogs. No other command reads the file or takes an option from it. An agent runs `profile show` when your preferences matter, and decides what to make of them. They are preferences, never permission to do something.
+- **What it changes.** Nothing in the output of agent-discogs. No other command reads the file or takes an option from it. The bundled guide tells an agent to run `profile show` before advice that depends on your taste, such as which edition to buy, and not for a question of fact. What you ask for at the moment always wins over the file, and nothing in it is permission to do something. After you edit it during a session, tell the agent, which then reads it again.
 - **Privacy.** An agent that reads the file can include its text in what it sends to its model. Keep passwords, tokens and anything private out of it. `profile init` creates the file, and any directory it needs, for your user account only, where the system has file permissions.
 - **Several accounts.** The profile is yours, not that of a Discogs account: it stays the same when the credentials change. The commands need no credentials and work offline.
 
@@ -832,7 +832,7 @@ agent-discogs skills                     # list bundled skills with the installe
 agent-discogs skills list --json         # [{"name":...,"description":...,"version":...}], one object per skill
 agent-discogs skills get core            # setup, refs, search and navigation, output, budget, troubleshooting
 agent-discogs skills get core --ref many-refs   # one reference alone: here, the recipe for a batch of refs
-agent-discogs skills get core --full     # the guide and all its references: commands, Discogs data model, errors, JSON output, many refs, search patterns, tasks
+agent-discogs skills get core --full     # the guide and all its references: commands, Discogs data model, errors, JSON output, many refs, recommendations, search patterns, tasks
 agent-discogs skills get collection      # your collection, lists and ownership marks (--owned, get owned, get collection, get lists, get list)
 agent-discogs skills get marketplace     # price, get wantlist and --for-sale, get inventory
 agent-discogs skills get pressings       # telling pressings apart: versions, identifiers, unofficial releases

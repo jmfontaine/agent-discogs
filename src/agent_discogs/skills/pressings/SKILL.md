@@ -19,6 +19,7 @@ A release is one product with its own label, catalog number, country, format and
 - **Identifiers** — `get identifiers @r...` prints barcodes, matrix/runout etchings, label codes and rights societies. Compare the item with a whole variant, all sides. An identifier Discogs lacks is unknown, not different.
 - **Several at once** — `get release @r... @r... -c` compares formats, labels, countries and dates without the tracklists; add `-v` for notes, credits, identifiers and companies.
 - **Companies** — `get release @r... -v` ends with who made the record, one line per role (`Pressed By: Specialty Records Corporation [@l27576]`, `Glass Mastered At:`, `Manufactured By:`). The same barcode can come from two plants.
+- **Which edition suits the user?** `agent-discogs skills get core --ref recommendations`.
 - **Which edition is this copy?** [Matching a Copy to an Edition](references/pressings-guide.md#matching-a-copy-to-an-edition): what to compare, what rules a rival out, when to ask the collector.
 - **Credits** — `get credits @r...` groups the people by role (Producer, Engineer, Mastered By, ...), with the tracks each worked on.
 - **What makes a release unique**, and how formats, descriptions and identifiers are written on Discogs: [references/discogs-domain.md](references/discogs-domain.md).
@@ -36,9 +37,9 @@ One tag, "Unofficial Release", covers bootlegs, counterfeits and pirate copies, 
 |------|----------|
 | Compare pressings | `search master "<title>"` → `get versions @m...` |
 | Release → the other versions of its master | Copy `→ @m...` from any release row → `get versions @m...` |
-| Which pressings do I own or want? | `get versions @m... --owned --wanted` (each row carries the user's counts; no extra request) |
+| Which pressings do I own or want? | `get versions @m... --owned --wanted` (no extra request) |
 | Which pressing is for sale, and cheapest? | `get versions @m... --format Vinyl --market --currency EUR --limit 20` (1 request per row on top of the page; no user needed); compare the `for sale:` tails. Discogs cannot sort versions by price |
-| Do I own any pressing of it? | `get owned @m...`: only the releases you own, from one read of your collection, however many versions (needs a token or OAuth; `agent-discogs skills get collection`) |
+| Do I own any pressing of it? | `get owned @m...`: only the releases you own, from one read of your collection (needs a token or OAuth; `agent-discogs skills get collection`) |
 | Get original pressing | `search master "<title>"` → `get versions @m... --sort released --limit 100`, then compare the candidates as in A3: the first row is not the answer by itself |
 | What year does the master show? | `get release @r... --master-year` or `get master @m...`: not proof of the first issue, F2 |
 | Pick among look-alike rows | The rows cannot decide: compare the entries with the item, as in A7. `have N` and `want N` count the Discogs users who own or want a release, which says how scarce it may be, not which one is in hand |
@@ -48,7 +49,7 @@ One tag, "Unofficial Release", covers bootlegs, counterfeits and pirate copies, 
 | Identify the disc in hand (same catno, several pressings) | `get identifiers @r... @r...`, then A7 |
 | Which of these are bootlegs? | `search release --artist "<name>" --release-type unofficial` lists the candidates; check each as [Unofficial releases](#unofficial-releases) says |
 
-The references: `agent-discogs skills get pressings --ref pressings-guide` (masters, originals, matching a copy) and `--ref discogs-domain` (formats, unofficial releases, identifiers).
+References: `agent-discogs skills get pressings --ref pressings-guide` (originals, matching a copy) and `--ref discogs-domain` (formats, unofficial releases).
 
 ## Tasks
 

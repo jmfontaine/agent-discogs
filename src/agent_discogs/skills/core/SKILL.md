@@ -1,6 +1,6 @@
 ---
 name: core
-description: Core agent-discogs usage guide. Load it once, before the first command that reads Discogs, and reuse it. Covers setup, refs, search and navigation between releases/masters/artists/labels, output conventions, budget, and troubleshooting, and names the skills for collections, the marketplace, pressings and tracks.
+description: Core agent-discogs usage guide. Load it once, before the first command that reads Discogs, and reuse it. Covers setup, refs, search, output, budget and troubleshooting, and names the skills for collections, the marketplace, pressings and tracks.
 allowed-tools: Bash(agent-discogs:*)
 ---
 
@@ -28,6 +28,7 @@ Load one reference only when the task needs it, as in `agent-discogs skills get 
 | [errors](references/errors.md) | Every error and how to recover |
 | [json-output](references/json-output.md) | `--json`, `--full` and `--jsonl` documents |
 | [many-refs](references/many-refs.md) | A long list of refs, or an interrupted run: run, resume, retry |
+| [recommendations](references/recommendations.md) | Advice that depends on the user's taste: editions, gaps, a seller |
 | [search-patterns](references/search-patterns.md) | Search strategies, page size, when a list is finished |
 | [tasks](references/tasks.md) | The core tasks below: commands, costs, limits |
 
@@ -73,14 +74,12 @@ Views print refs inline: `get release` for its artists and labels, `get artist` 
 | Band → member → solo work | `get artist @a...` → `[@a...]` from `Members:` → `get releases @a...` |
 | Newest additions | `search release --artist "<name>" --sort date_added --desc`; since a date: I3 |
 | Bootlegs | Unofficial releases in `agent-discogs skills get pressings`: `--release-type unofficial` lists counterfeits and pirates too |
-| Who produced or played on this? | `get credits @r...` |
 | What did this engineer work on? | `search release --credit "<name>" --artist "<artist>"`, not `get releases @a... --role` |
-| Year the master lists | `get release @r... --master-year` (+1 request); the original: A3 |
 
 ## Output Conventions
 
 - **Currency** — amounts never carry a symbol. `price` and `get stats` name the ISO code (`EUR 20.00`). The `Market: 9 for sale from 9.36` line of `get release` and `get master` is a bare amount in a [currency](references/commands.md#currency) Discogs does not name.
-- **Dates** — unknown parts are left out: `1994-05-00` prints `1994-05`, and a year `0` nothing.
+- **Dates** — unknown parts are left out: `1994-05`.
 - **Color** — if you see raw escape sequences (`^[[36m`), set `NO_COLOR=1` or pass `--color never` before the command.
 - **JSON** — `search`, `get`, `tracks` and `price` take `--json`: what the text shows, refs included, plus `url`, the Discogs web page, on what has one. Empty fields are omitted: test for the key, not for null. `--json --full` is the complete record, for a release ~30x larger: only for a field `-v` lacks. An error is `{"error":{"code":...}}` on stdout, exit 1: branch on `error.code`.
 
@@ -94,7 +93,7 @@ Notes: Remastered by A. Person.
 ✗ API error (500): Upstream error. Continue scan: agent-discogs get release @r352665 -v
 ```
 
-Text views escape most control, bidi and invisible characters (`\x1b`, `\u200b`); release notes and list descriptions keep their line breaks, indented. Exact values: `--json`, with `--full` for a profile or notes.
+Text views escape most control and invisible characters (`\x1b`). Exact values: `--json`, with `--full` for a Discogs profile or notes.
 
 ## Partial Results
 
@@ -118,7 +117,7 @@ api: 4 requests · 6/60 left this minute ⚠ pause ~60s before uncached calls
 - **Cost** — most lookups and pages cost 1 request per ref, `get stats` 2, `price` 3: [Request costs](references/commands.md#request-costs), and the Budget section of the collection and marketplace skills.
 - **Cache** — responses are reused for six hours, so run the command as is: it sends only what is missing. `--cached` sends nothing, for when nothing may be sent: its `✗ Not cached` (`cache_miss`) means nobody asked Discogs, never "not found". `--fresh` sends everything again: only for prices, copies for sale, or a collection or wantlist that just changed.
 - **Cap** — pass `--max-requests N` where one command can send many requests, above all under a tool-call time limit: a [client-side scan](references/commands.md#client-side-scans) with a sparse filter, `--added-since`, `get wantlist --for-sale`, `get versions --market`, a filtered `get inventory`, `--owned` or `--wanted` on a search, or many refs.
-- **Wait** — nothing is retried. For a read longer than a minute's allowance, `--wait` pauses before a request once none is left; a 429 still fails its own request.
+- **Wait** — nothing is retried. `--wait` pauses a long read before a request once none is left; a 429 still fails its own request.
 - **Many refs** — `--jsonl --resume FILE` prints a line per ref as it ends and finishes an interrupted run: read `--ref many-refs` first.
 
 ## Avoid
@@ -132,7 +131,7 @@ api: 4 requests · 6/60 left this minute ⚠ pause ~60s before uncached calls
 The message and hint say what to do; every error: `--ref errors`. Under `--json`, `error.retryable` is `true` when repeating may help, `false` when it will not, absent when unknown.
 
 - **`auth_required`** — relay the message to the user, who fixes the credentials.
-- **`seller_settings_required`** — not a bad ref, nothing to retry: `price` needs the account's seller settings. `get stats @r...` needs none.
+- **`seller_settings_required`** — not a bad ref: `price` needs the account's seller settings filled out (discogs.com/settings/seller). `get stats @r...` needs none.
 - **`invalid_argument`** — the message says what to pass, and `get <noun> --help` what the noun takes.
 - **`rate_limited`** — wait the hint's `Retry in Ns.` (`retry_after` in JSON), else ~60s.
 - **`connection_error`, `bad_response`** — retry once if the hint says so.
@@ -150,11 +149,16 @@ export DISCOGS_TOKEN=<your-token>  # anywhere; the environment wins over the sto
 
 Never ask for the token in the conversation, and never run `auth login` or `auth logout` yourself.
 
-`agent-discogs status` sends nothing and names the credentials in use: `token` or `oauth` (a user), `consumer` (an app, no user) or `none`. `--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists` and `get wantlist` read the user's own account: without a user they fail with `auth_required` before any request. `agent-discogs auth whoami` names that account (1 request). `price` also needs its seller settings filled out (discogs.com/settings/seller).
+`agent-discogs status` sends nothing and names the credentials in use: `token` or `oauth` (a user), `consumer` (an app, no user) or `none`. `--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists` and `get wantlist` read the user's own account: without a user they fail with `auth_required` before any request. `agent-discogs auth whoami` names that account (1 request).
 
 ### Collector profile
 
-One optional local file, `~/.config/agent-discogs/collector.md` by default, can hold the user's preferences, whatever the account. Read it with `agent-discogs profile show` only when these matter: `No collector profile.` (stderr, exit 0) means there is none, exit 1 that it cannot be read. `profile path` says where it is, and `profile init` starts it from a template that states no preference: run it only when the user asks.
+An optional local file, `~/.config/agent-discogs/collector.md` by default, holds the user's preferences.
+
+- **Read it** with `agent-discogs profile show` before advice that depends on taste (what to buy, pick or look for next) or before you suggest an edit to it. Reuse it for the session; read it again after an edit you know of. Skip it for facts alone, and leave none out.
+- **The current request wins** over it, and a preference is no evidence about a release. How to apply it: `--ref recommendations`.
+- **Nothing stated**: `No collector profile.` (exit 0), an empty file or the bare template. Go on without. Exit 1 is a failed read: say so.
+- `agent-discogs profile init` creates it from a template: only when the user asks.
 
 ## What the Discogs API cannot answer
 
@@ -182,4 +186,4 @@ How sure a match is, and why:
 
 Keep apart what an entry records, the collector sees and you infer. A rating proves none of them. Outside or conflicting sources: `--ref discogs-domain`, Checking a Source.
 
-A default (official) search shows 5 releases, none marked live, and a `Next page:`: say "None of the first 5 official matches is marked live, and other pages are unread", not "There is no live version".
+After 5 rows of a default (official) search, none marked live, and a `Next page:`, say "None of the first 5 official matches is marked live, and other pages are unread", not "There is no live version".

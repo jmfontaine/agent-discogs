@@ -20,14 +20,18 @@ from evals.evidence_goals import EVIDENCE_GOALS
 from evals.fixture import Fixture, Invocation
 from evals.goals import TASK_GOALS, Check, Goal, SetupError, run_setup, score
 from evals.guides import CHECKOUT, REPOSITORY, Guides, Reader, digest
+from evals.profile_goals import PROFILE_GOALS
 from evals.shell import Output, Runtime, Shell, skill_listing
 
 CACHES = ("cold", "prewarmed")
 SUITES: dict[str, Mapping[str, Goal]] = {
     "tasks": TASK_GOALS,
     "evidence": EVIDENCE_GOALS,
+    "profile": PROFILE_GOALS,
 }
-GOALS: dict[str, Goal] = {**TASK_GOALS, **EVIDENCE_GOALS}
+GOALS: dict[str, Goal] = {
+    key: goal for suite in SUITES.values() for key, goal in suite.items()
+}
 DEFAULT_GUIDES = {"checkout": CHECKOUT}
 
 

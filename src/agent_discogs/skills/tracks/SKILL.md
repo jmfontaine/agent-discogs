@@ -6,7 +6,7 @@ allowed-tools: Bash(agent-discogs:*)
 
 # agent-discogs: tracks
 
-This skill assumes you have read `agent-discogs skills get core` (setup, refs, budget, errors).
+This skill assumes you have read `agent-discogs skills get core` (setup, refs, budget, errors). To advise what to buy for its recordings: `agent-discogs skills get core --ref recommendations`.
 
 Two things share the name: `agent-discogs skills get tracks` prints this guide, and `agent-discogs tracks @r...` is the command that prints the tracklist of a release.
 

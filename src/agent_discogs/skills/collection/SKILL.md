@@ -6,7 +6,7 @@ allowed-tools: Bash(agent-discogs:*)
 
 # agent-discogs: collection and lists
 
-This skill assumes you have read `agent-discogs skills get core` (setup, refs, budget, errors). Every command here except `get list` reads the authenticated user's own account, so it needs a token or OAuth (`token` or `oauth` in `status`); under `consumer` or `none` it fails with `auth_required` before any request. Only your own account: no `--user`, and nothing adds, moves, rates or removes anything.
+This skill assumes you have read `agent-discogs skills get core` (setup, refs, budget, errors). Every command here except `get list` reads the user's own account, so it needs a token or OAuth; otherwise it fails with `auth_required` before any request. Only your own account: no `--user`, and nothing adds, moves, rates or removes anything.
 
 ## What each command answers
 
@@ -300,7 +300,7 @@ Cost: 1 (the username) + 1 per 100 records.
 
 Status: works, costly
 
-Find the labels (or artists, styles) you own most, then list a catalogue with ownership marks and suggest its `· not owned` releases, each ref once (D6):
+Apply the user's profile (`agent-discogs skills get core --ref recommendations`). Find the labels (or artists, styles) they own most, then list a catalogue with ownership marks and suggest its `· not owned` releases, each ref once (D6):
 
 ```bash
 agent-discogs get collection --count-by label --top 5
