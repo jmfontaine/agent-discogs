@@ -227,6 +227,23 @@ def test_invalid_arguments_are_a_tool_error_and_send_nothing(
     assert (real_sdk.sends, real_sdk.clients) == ([], [])
 
 
+def test_many_bad_refs_hide_no_other_invalid_argument(real_sdk: RealSdk) -> None:
+    refs = ["@r1", *["s3cret"] * 48, 7]
+    unknown = {f"s3cret-{number}": "s3cret" for number in range(20)}
+    result = call("get_details", {"refs": refs, **unknown})
+    message = result.structured_content["error"]["message"]
+    # Each problem once, with the places that have it, and nothing that was given.
+    first, second, third = message.split("; ")
+    assert first.startswith(
+        "refs.1, refs.2, refs.3, refs.4, refs.5 and 43 more: a ref is @r for a release"
+    )
+    assert second.startswith("refs.49: ")
+    assert third.startswith("an unknown argument: the tool takes ")
+    assert message in result.content[0].text
+    assert "s3cret" not in str(result)
+    assert real_sdk.sends == []
+
+
 def test_an_unknown_tool_is_a_protocol_error() -> None:
     async def _run() -> MCPError:
         async with Client(build()) as client:

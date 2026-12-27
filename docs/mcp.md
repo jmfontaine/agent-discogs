@@ -220,6 +220,8 @@ An `error` has the same fields everywhere:
 | `retryable` | Whether the same call may succeed later. Null: not known. |
 | `retry_after` | Seconds to wait, when Discogs said. |
 
+When arguments are refused, `message` tells each problem once, with the first five places that have it and the number of the others. `refs.0` is the first ref. Unknown arguments are one problem, told without their names or their number.
+
 MCP separates two kinds of error, and so does the server:
 
 - **The result of a call** has `isError: true` when the call gave nothing to use: arguments that the input schema refuses, a failure before the first input, such as a locked Keychain, or a call whose inputs all failed. When only some of the inputs failed, `isError` is false.

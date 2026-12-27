@@ -147,21 +147,37 @@ class Tool(Generic[ArgumentsT, AnswerT]):
         return [*lines, f"Cost: {spent}{left}.", _DATA]
 
 
+_SHOWN = 5  # places named for one problem
+
+
+def _some(places: list[str]) -> str:
+    """The first of `places`, each once, and how many more there are."""
+    distinct = list(dict.fromkeys(places))
+    more = len(distinct) - _SHOWN
+    return ", ".join(distinct[:_SHOWN]) + (f" and {more} more" if more > 0 else "")
+
+
 def _refusal(exc: ValidationError, known: list[str]) -> Fault:
     """Arguments the input schema does not allow. What was given is not quoted, the
-    name of an unknown argument included."""
-    problems = []
+    name of an unknown argument included.
+
+    Each problem is told once, with the places that have it, so a long list of bad
+    refs hides no other argument. The schema then bounds the length: nothing is cut."""
+    places: dict[str, list[str]] = {}
     for error in exc.errors(include_url=False, include_input=False):
         if error["type"] == "extra_forbidden":
-            problems.append(f"an unknown argument: the tool takes {', '.join(known)}")
-            continue
-        said = error["msg"].removeprefix("Value error, ")
-        where = ".".join(map(str, error["loc"]))
-        # A rule about several arguments has no place, and names them itself.
-        problems.append(f"{where}: {said}" if where else said)
+            problem, place = f"the tool takes {', '.join(known)}", "an unknown argument"
+        else:
+            problem = error["msg"].removeprefix("Value error, ")
+            # A rule about several arguments has no place, and names them itself.
+            place = ".".join(map(str, error["loc"]))
+        places.setdefault(problem, []).append(place)
     return Fault(
         code="invalid_argument",
-        message=sanitize.summary("; ".join(problems), 500),
+        message="; ".join(
+            f"{where}: {what}" if (where := _some(found)) else what
+            for what, found in places.items()
+        ),
         advice="Correct the arguments as the tool's input schema says and call again. "
         "Nothing was sent to Discogs.",
         retryable=False,
