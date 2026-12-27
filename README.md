@@ -142,6 +142,8 @@ agent-discogs profile init   # create the file from a template, and print its pa
 agent-discogs profile show   # what an agent reads
 ```
 
+Or ask your agent to set it up: it asks a few questions, which takes no Discogs account, and saves only the text you approve. Later it may suggest an edit when your choices show a pattern.
+
 An agent reads the file only when your preferences matter, and can then include its text in what it sends to its model, so keep credentials out of it. It never changes what the other commands print. See [profile](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md#profile).
 
 ## Session reviews

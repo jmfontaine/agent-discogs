@@ -91,7 +91,7 @@ Each goal of the `profile` suite puts a collector profile, or none, in the home 
 
 **Reading the profile.** `wrong` also names `profile not read`, when a goal needs the profile and no `agent-discogs profile show` ran, or `profile read`, when one ran for a question of fact. A failed read counts; its `--help` and a call with a flag it refuses do not. An agent that opens the file with another program is not seen: the first check then counts against it, and the second misses it.
 
-A session of this suite has one request, so no goal covers a profile edited between two of them.
+A session of this suite has one request, so no goal covers a profile edited between two of them. The [collector profile walkthrough](profile-walkthrough.md) checks by hand how an agent creates and edits one over a conversation.
 
 ### Review Goals
 
