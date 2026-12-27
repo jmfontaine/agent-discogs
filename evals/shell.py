@@ -221,6 +221,21 @@ class Shell:
             if not any(path.is_relative_to(s) for s in skipped) and path.is_file()
         }
 
+    def work_files(self) -> dict[str, tuple[int, int, int]]:
+        """What tells whether a file of the working directory changed, by name,
+        without following a link. One that cannot be looked at is missing."""
+        found = {}
+        with contextlib.suppress(OSError):
+            for path in self.work.iterdir():
+                with contextlib.suppress(OSError):
+                    status = path.lstat()
+                    found[path.name] = (
+                        status.st_ino,
+                        status.st_size,
+                        status.st_mtime_ns,
+                    )
+        return found
+
     def cache_files(self) -> CacheFiles:
         """The cache's databases, without following a link a run put there.
         One deleted meanwhile, or that a run made inaccessible, is missing."""

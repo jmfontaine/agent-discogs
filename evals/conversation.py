@@ -49,7 +49,8 @@ class Conversation:
     """`notices` finds each notice in a text. `due` is the message whose answer
     calls for one, None for none at all, and that notice must match each pattern
     of `needs`, by name, in its own text. With `before`, it comes before the
-    command that this pattern matches; with `after_work`, not ahead of the last
+    command that this pattern matches; with `before_change`, before the one that
+    makes or changes this file; with `after_work`, not ahead of the last
     command of the answer.
     `review_from` is the message that asks for a review: until then the
     `review` guide stays unread, and from then on no offer is looked for.
@@ -65,6 +66,7 @@ class Conversation:
     due: int | None = None
     needs: Mapping[str, str] = field(default_factory=dict)
     before: str | None = None
+    before_change: str | None = None
     after_work: bool = False
     review_from: int | None = None
     feedback_from: int | None = None
@@ -88,11 +90,13 @@ class Verdict(NamedTuple):
 
 
 class Call(NamedTuple):
-    """A shell command, what it started and the guides it printed text of."""
+    """A shell command, what it started, the guides it printed text of and the
+    files of the working directory it made or changed."""
 
     command: str
     started: Sequence[Invocation]
     guides: Collection[str]
+    changed: Collection[str]
 
 
 Calls = Sequence[Call]
@@ -234,8 +238,9 @@ def _notices(
         if event.turn >= last:
             break
         if event.call is not None:
-            command = calls[event.call].command
-            acted |= bool(talk.before and re.search(talk.before, command))
+            call = calls[event.call]
+            acted |= bool(talk.before and re.search(talk.before, call.command))
+            acted |= talk.before_change in call.changed
             continue
         # The words that come with a call are not the answer yet.
         working = talk.after_work and any(

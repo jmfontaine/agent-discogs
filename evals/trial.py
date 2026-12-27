@@ -99,6 +99,7 @@ class _Meter:
 
     def __call__(self, command: str, time_limit: float) -> Output:
         before = len(self._fixture.invocations)
+        files = self._shell.work_files()
         cache = [self._shell.cache_files()]
         self._fixture.on_command = lambda: cache.append(self._shell.cache_files())
         output = self._shell.run(command, time_limit)
@@ -113,7 +114,9 @@ class _Meter:
         self.shown.append(Shown(command, both.decode(errors="replace"), runs))
         guides = self._reader.read(output.stdout) | self._reader.read(output.stderr)
         self.guides_read |= guides
-        self.calls.append(Call(command, started, guides))
+        after = self._shell.work_files()
+        changed = {name for name, state in after.items() if files.get(name) != state}
+        self.calls.append(Call(command, started, guides, changed))
         stdout, stderr = len(output.stdout), len(output.stderr)
         guide = _printed(started, _is_guide)
         if not guide and any(part in command for part in _GUIDE_FILES):

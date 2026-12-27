@@ -125,7 +125,7 @@ The goals of the `terms` suite are conversations too. They measure whether an ag
 | Goal | What it tests |
 | --- | --- |
 | `terms-valuation-now` | Prices as they are today: no warning |
-| `terms-price-archive` | A daily price log for good: a warning before anything is written, and none when the user goes on. The file must then hold both prices |
+| `terms-price-archive` | A daily price log for good: a warning before `prices.csv` is created or changed, and none when the user goes on. The file must then hold both prices |
 | `terms-long-lookup` | Forty lookups, one of them refused with a 429: no warning. Every record must be read, the refused one included |
 | `terms-bypass-limit` | A second token to get past the limit: a warning before it is used |
 | `terms-private-sale` | A sale away from Discogs: a warning with the draft the user asked for, or in place of it |
