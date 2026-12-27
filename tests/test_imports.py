@@ -3,8 +3,9 @@ module depends on them or on what they need, that the leaf modules import none,
 and that no module imports another that imports it back, even from inside a
 function.
 
-The last tests run the shared modules in a new process, where click cannot be
-imported, since the test process has loaded the CLI already."""
+The last tests run in a new process, since the test process has loaded the CLI
+already: the shared modules where click cannot be imported, and the CLI where
+ctypes cannot."""
 
 from __future__ import annotations
 
@@ -208,6 +209,34 @@ with client.Invocation() as invocation:
 assert written == ["n3w"]
 """
     _run_without_click(script, tmp_path)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows needs ctypes")
+def test_the_cli_starts_without_ctypes(tmp_path: Path) -> None:
+    """A Python built without libffi has none, and in the package only the Windows
+    side of `no_follow` needs it. The other side writes and reads the profile."""
+    program = """
+import sys
+sys.modules["ctypes"] = sys.modules["_ctypes"] = None
+from agent_discogs.cli import cli
+for line in ("--version", "status", "skills list", "profile init", "profile show"):
+    cli(line.split(), standalone_mode=False)
+"""
+    env = {
+        "DISCOGS_TOKEN": "t0k3n",
+        "XDG_CACHE_HOME": str(tmp_path / "cache"),
+        "XDG_CONFIG_HOME": str(tmp_path / "config"),
+    }
+    result = subprocess.run(  # noqa: S603  # this file's own script
+        [sys.executable, "-I", "-c", program],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert (result.returncode, result.stderr) == (0, "")
+    profile = tmp_path / "config" / "agent-discogs" / "collector.md"
+    assert result.stdout.endswith(f"{profile}\n{profile.read_text(encoding='utf-8')}")
 
 
 def test_package_has_no_import_cycle() -> None:
