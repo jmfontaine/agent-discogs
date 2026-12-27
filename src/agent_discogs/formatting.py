@@ -496,10 +496,13 @@ def format_budget_stop(
     *,
     partial: bool,
     fresh: bool,
+    max_age: str | None = None,
 ) -> str:
     """The last block of a `get` whose `--max-requests` ran out: the input
     the budget stopped at, by position (a ref may repeat) and as typed, and
-    how to go on. `partial`: a block above holds what was read of it."""
+    how to go on. `partial`: a block above holds what was read of it.
+    `fresh` and `max_age` (as typed): the cache flags that decide whether the
+    same command would send the same requests again."""
     advice = ""
     if position > 1:
         advice = " Run the command again with the inputs from that one on."
@@ -507,6 +510,12 @@ def format_budget_stop(
         advice = " The inputs after it were not read."
     elif not partial and fresh:
         advice = " --fresh sends every request again, so raise --max-requests."
+    elif not partial and max_age is not None:
+        advice = (
+            " Run the command again while the responses already read are cached and "
+            f"within --max-age {max_age}. If it stops here again, raise "
+            "--max-requests."
+        )
     elif not partial:
         advice = " Run the command again: the responses already read are cached."
     stop = f"Stopped at --max-requests {max_requests}"

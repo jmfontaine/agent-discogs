@@ -214,7 +214,7 @@ _RECORDS = {
 }
 _GET = frozenset({"fetch", "get", "show"})
 # Options whose value could pass for the command or for a bare id.
-_VALUED = frozenset({"--color", "--limit", "--max-requests", "--page"})
+_VALUED = frozenset({"--color", "--limit", "--max-age", "--max-requests", "--page"})
 _COMMANDS = _GET | {"find", "price", "query", "search", "tracks"}
 
 

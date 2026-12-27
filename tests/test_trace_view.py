@@ -128,7 +128,9 @@ class TestRenderPanel:
                     elapsed_ms=190.4,
                 ),
                 request_event(
-                    url="https://api.discogs.com/masters/3719", source="cache"
+                    url="https://api.discogs.com/masters/3719",
+                    source="cache",
+                    cache_age_seconds=480.9,
                 ),
                 request_event(
                     url="https://api.discogs.com/masters/3719/versions",
@@ -160,7 +162,7 @@ class TestRenderPanel:
             "── debug ───────────────────────────────────────────────",
             "total     413ms",
             "GET /database/search?q=nin&type=artist   200   190ms",
-            "GET /masters/3719                        200   cache",
+            "GET /masters/3719                        200   cache, 480s old",
             "GET /masters/3719/versions               503   8ms",
             "scan      2 API calls, 200 rows fetched, 5 kept, not capped",
             "scan      3 API calls, 30 rows fetched, 1 kept, stopped at --max-requests",

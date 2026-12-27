@@ -470,6 +470,7 @@ def request_event(
     status_code: int | None = 200,
     elapsed_ms: float = 12.0,
     attempts: int = 1,
+    cache_age_seconds: float | None = None,
 ) -> RequestEvent:
     """The event the SDK reports for one request."""
     return RequestEvent(
@@ -481,6 +482,7 @@ def request_event(
         attempts=attempts,
         stored=False,
         ratelimit=ratelimit,
+        cache_age_seconds=cache_age_seconds,
     )
 
 

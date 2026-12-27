@@ -221,7 +221,7 @@ agent-discogs --cached auth login   # error
 
 ## A global flag after the command
 
-`--cached`, `--fresh`, `--debug`, `--budget-json`, `--wait` and `--color` are options of `agent-discogs` itself and go before the command (`agent-discogs --fresh get collection --value`). Typed after it, click rejects them: exit 2, text on stderr (under `--json` too), and nothing is sent to Discogs. The error says where the flag goes, with the command's canonical name (`get` for `fetch` or `show`):
+`--cached`, `--fresh`, `--max-age`, `--debug`, `--budget-json`, `--wait` and `--color` are options of `agent-discogs` itself and go before the command (`agent-discogs --fresh get collection --value`). Typed after it, click rejects them: exit 2, text on stderr (under `--json` too), and nothing is sent to Discogs. The error says where the flag goes, with the command's canonical name (`get` for `fetch` or `show`):
 
 ```
 Usage: agent-discogs get [OPTIONS] {artist|...|ids} REF...
@@ -231,6 +231,20 @@ Error: No such option '--fresh'. It is a global option: put it before the comman
 ```
 
 `--color never` and `--color=never` both report `--color`, and the example spells it `--color never` whatever value was typed. Any other unknown option keeps click's message and its `Did you mean` suggestion.
+
+## A --max-age that is not a duration
+
+[`--max-age`](caching-and-budget.md#limiting-age-with---max-age) takes a whole number of up to nine digits and one unit, `s`, `m` or `h`. Anything else is click's usage error, before any request: exit 2, text on stderr (under `--json` too):
+
+```bash
+agent-discogs --max-age 10 price @r352665   # error
+```
+
+```
+Error: Invalid value for '--max-age': '10' is not a duration, which is a whole number and a unit: 30s, 10m or 1h.
+```
+
+With `--fresh` it is a usage error too: `--fresh and --max-age are mutually exclusive: --fresh reuses no cached response, whatever its age.`
 
 ## --json or --jsonl before the command
 

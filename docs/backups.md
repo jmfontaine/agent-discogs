@@ -39,7 +39,7 @@ There is no command that restores a backup: agent-discogs only reads Discogs. Yo
 
 ## Completeness
 
-Everything is read from Discogs anew: a backup neither reads nor fills the cache, so `--fresh` changes nothing and `--cached` is [refused](errors.md#backup-errors). Before a file is saved:
+Everything is read from Discogs anew: a backup neither reads nor fills the cache, so `--fresh` and `--max-age` change nothing and `--cached` is [refused](errors.md#backup-errors). Before a file is saved:
 
 - the pages must hold as many different copies, wants or lists as Discogs says there are, with the same total on each page and nothing sent twice;
 - the folder of each copy and the custom field of each value must be among the folders and fields saved with it;

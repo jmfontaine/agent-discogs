@@ -156,7 +156,8 @@ def render_panel(
     color: bool = False,
 ) -> str:
     """The `--debug` panel: one row per response, from the cache or the
-    network, then scan, cache and output statistics. A `--cached` miss, a
+    network (with the age of a cached one), then scan, cache and output
+    statistics. A `--cached` miss, a
     transport failure and a request `--max-requests` refused have no response
     and get no row. Takes plain values;
     never touches the client or the network. `cache_dir` is None when it
@@ -168,7 +169,10 @@ def render_panel(
     paths = [_request_path(e.url) for e in responses]
     width = max((len(p) for p in paths), default=0)
     for event, path in zip(responses, paths, strict=True):
-        cost = "cache" if event.source == "cache" else f"{event.elapsed_ms:.0f}ms"
+        cost = f"{event.elapsed_ms:.0f}ms"
+        if event.source == "cache":
+            age = event.cache_age_seconds
+            cost = "cache, " + ("age unknown" if age is None else f"{int(age)}s old")
         cost = style.paint(cost, "dim", color=color)
         lines.append(f"{event.method} {path:<{width}}   {event.status_code}   {cost}")
     for scan in trace.scans:

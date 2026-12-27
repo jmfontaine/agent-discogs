@@ -18,6 +18,8 @@ _KEYS = [
     "requests",
     "cache_hits",
     "cache_misses",
+    "cache_stale",
+    "oldest_cache_hit_seconds",
     "rate_limited",
     "remaining",
     "limit",
@@ -81,6 +83,8 @@ class _Discogs:
 
 @pytest.fixture
 def discogs(monkeypatch: pytest.MonkeyPatch) -> tuple[_Discogs, _FakeAPI]:
+    # The cache's clock, so that a hit is 0 seconds old however long a test takes.
+    monkeypatch.setattr("time.monotonic", lambda: 1000.0)
     world = _Discogs()
     return world, _FakeAPI(monkeypatch, world)
 
@@ -101,7 +105,8 @@ def _summary(result: Result) -> dict[str, Any]:
 
 def _expected(**values: int | None) -> dict[str, int | None]:
     counts = {"requests": 0, "cache_hits": 0, "cache_misses": 0, "rate_limited": 0}
-    return counts | {"remaining": None, "limit": None, "retry_after": None} | values
+    unknown = ("oldest_cache_hit_seconds", "remaining", "limit", "retry_after")
+    return counts | {"cache_stale": 0} | dict.fromkeys(unknown) | values
 
 
 class TestCounts:
@@ -112,7 +117,7 @@ class TestCounts:
         assert result.exit_code == 0
         assert len(api.sends) == 3
         assert _summary(result) == _expected(
-            requests=2, cache_hits=1, remaining=57, limit=60
+            requests=2, cache_hits=1, oldest_cache_hit_seconds=0, remaining=57, limit=60
         )
         assert (
             result.stderr.splitlines()[0] == "api: 2 requests · 57/60 left this minute"
@@ -171,14 +176,14 @@ class TestCounts:
         result = _run("--cached", "get", "release", "@r1")
         assert result.exit_code == 0
         assert len(api.sends) == 1
-        assert _summary(result) == _expected(cache_hits=1)
+        assert _summary(result) == _expected(cache_hits=1, oldest_cache_hit_seconds=0)
 
     @pytest.mark.usefixtures("discogs")
     def test_a_cache_hit_after_a_response_keeps_its_allowance(self) -> None:
         CliRunner().invoke(cli, ["get", "release", "@r2"])
         result = _run("get", "release", "@r1", "@r2")
         assert _summary(result) == _expected(
-            requests=1, cache_hits=1, remaining=58, limit=60
+            requests=1, cache_hits=1, oldest_cache_hit_seconds=0, remaining=58, limit=60
         )
 
     def test_a_known_zero_survives_a_response_without_headers(

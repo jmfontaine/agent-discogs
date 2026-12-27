@@ -17,8 +17,9 @@ agent-discogs --fresh get release @r352665 # bypass the cache; go to the API
 
 Most commands need neither. A command without a flag serves what the cache holds and sends only the requests it lacks, so there is no need to try it under `--cached` first: with one of two releases cached, `get release` on both sends one request.
 
-- `--cached` is for when nothing may be sent: working offline, no requests left this minute, or reprocessing responses already fetched. A miss says only that the response is not in the cache. It is not an answer from Discogs, so it never means that something does not exist, is not owned or is not for sale.
+- `--cached` is for when nothing may be sent: working offline, no requests left this minute, or reprocessing responses already fetched. A miss says only that the cache cannot serve the response: it is not there, or [`--max-age`](#limiting-age-with---max-age) refuses it. It is not an answer from Discogs, so it never means that something does not exist, is not owned or is not for sale.
 - `--fresh` is for an answer that must be current ([When to use --fresh](#when-to-use---fresh)). It neither reads the cache nor stores what it fetches.
+- `--max-age`, a third flag, is between a plain command and `--fresh`: it reuses only recent responses ([Limiting age with --max-age](#limiting-age-with---max-age)).
 
 `--cached` fails with a `cache_miss` error (exit code 1) on any request the cache cannot serve, before any network I/O. `auth login`, whose token check must reach Discogs, refuses to run under it ([auth login under --cached](errors.md#auth-login-under---cached)), and so does `backup`, which reads everything anew and stores nothing in the cache, `--fresh` or not ([Backup errors](errors.md#backup-errors)). With several refs, hits print normally and each miss reports inline, exactly like other per-ref failures; under `--json` the miss item carries `error.code == "cache_miss"`. Three lookups instead report a miss inline, beside the data that was read: the want rows of `get wantlist --for-sale` (exit 1), the rows of `get versions --market` (exit 1) and the master of `get release --master-year` (exit 0); all are described below.
 
@@ -42,11 +43,11 @@ That includes client-side scans: under `--cached` a scan reads cached pages unti
 
 `--fresh` fetches every request from the API and does **not** store the response, so a later run without `--fresh` can still be served the older cached entry until its six hours are over.
 
-The `Next page:` / `Continue scan:` command printed under a list repeats `--cached` or `--fresh` (and `--wait`, `--max-requests`, `--owned`, `--wanted`, for `get versions` `--market` and `--currency`, for `get collection` and `get inventory` `--limit`, their filters, `--sort` and `--desc`, plus `--fields` for the collection, `--in-wantlist` for the inventory, and for `get lists` and `get wantlist` `--limit`, plus `--for-sale`, `--max-price`, `--currency` for the wantlist), so the next page is read under the same cache policy, cap and filter as the first.
+The `Next page:` / `Continue scan:` command printed under a list repeats `--cached`, `--fresh` or `--max-age` (and `--wait`, `--max-requests`, `--owned`, `--wanted`, for `get versions` `--market` and `--currency`, for `get collection` and `get inventory` `--limit`, their filters, `--sort` and `--desc`, plus `--fields` for the collection, `--in-wantlist` for the inventory, and for `get lists` and `get wantlist` `--limit`, plus `--for-sale`, `--max-price`, `--currency` for the wantlist), so the next page is read under the same cache policy, cap and filter as the first.
 
 ### When to use --fresh
 
-A normal read can be up to six hours behind Discogs, which suits catalogue data: titles, labels, tracklists, credits and versions change rarely. Pass `--fresh` when the question is about now, such as current prices, copies for sale, or what you own or want after a recent change. It sends every request the command needs again, at the full cost in [What commands cost](#what-commands-cost).
+A normal read can be up to six hours behind Discogs, which suits catalogue data: titles, labels, tracklists, credits and versions change rarely. Pass `--fresh` when you know the data changed, such as what you own or want after an edit, or when nothing but the present moment will do. It sends every request the command needs again, at the full cost in [What commands cost](#what-commands-cost), and stores none of the answers. For prices and copies for sale, a [short age limit](#limiting-age-with---max-age) usually costs less.
 
 **Ownership and the collection.** A collection read by `--owned` on `search` and `get inventory`, or by `get owned @m...`, is cached for six hours like everything else, and on `get versions` and `get releases` the marks come with the cached listing page, so either way a record added to your collection within the last six hours may still show as not owned. `--fresh` re-reads the collection, or the listing, from Discogs. `get collection` and its views (`--value` included) and `get owned @r...` are as old: use `--fresh` after adding, moving or removing a record.
 
@@ -55,6 +56,42 @@ A normal read can be up to six hours behind Discogs, which suits catalogue data:
 **The wantlist and lists.** A want added within the last six hours may be missing from `get wantlist` and from a `--wanted` or `--in-wantlist` read, and one removed may still be there; `--fresh` re-reads the wantlist (the listing, on `get versions` and `get releases`). A list read by `get list` is cached for six hours like everything else, so an item added to the list or a comment changed within the last six hours may not show; `--fresh` re-reads it.
 
 **The account.** The username `auth whoami` prints is cached for six hours, so a token revoked or a username changed since then does not show; `--fresh` asks Discogs again. The cache keeps each credential's answer apart, so after switching to another token the answer is never the earlier account's.
+
+### Limiting age with --max-age
+
+The global flag `--max-age` (before the command) reuses a cached response only when it was stored at most that long ago, and fetches the rest:
+
+```bash
+agent-discogs --max-age 10m price @r352665            # reuse what was stored in the last ten minutes
+agent-discogs --cached --max-age 1h price @r352665    # the same check, but send nothing
+```
+
+**The duration** is a whole number (one to nine digits) followed by one unit, `s` (seconds), `m` (minutes) or `h` (hours): `30s`, `10m`, `1h`. A bare number, a sign, a fraction, a space, another unit, an uppercase one or two units (`1h30m`) is a usage error, exit 2, before any request ([A --max-age that is not a duration](errors.md#a---max-age-that-is-not-a-duration)).
+
+**What it does.** Each response is checked when the command asks for it, on its own: the release, the suggested prices and the Marketplace stats of one `price`, a header lookup, every page of a list. For example, with those three responses stored 2, 8 and 25 minutes ago, `--max-age 10m` reuses the first two and sends one request, for the third.
+
+- A response stored exactly that long ago is reused. An older one is fetched again, and so is one of unknown age (stored by a version that did not record the time, or later than the system clock now says).
+- What it fetches is stored in place of the old response. A later command without the flag reuses it until it expires, and one with a limit while its age is within that limit.
+- A failed fetch fails as it does without the flag, and never falls back on the old response. That one stays in the cache for commands that accept its age.
+- It never extends the six hours: `--max-age 24h` accepts what a plain command does, except a response of unknown age.
+- With `--cached`, a response past the limit or of unknown age is a `cache_miss`, and nothing is sent.
+- With `--fresh`, it is a usage error (exit 2): `--fresh` reuses nothing.
+- Only the requests sent count against [`--max-requests`](#capping-requests-with---max-requests) and wait under [`--wait`](#waiting-out-the-rate-limit-with---wait). Continuing a capped read reuses its earlier responses only while the limit accepts them, so choose one longer than the whole read takes: under a very short limit, the same cap can be spent on the same first lookups each time.
+
+It changes nothing on `backup`, which never reads the cache, on `auth login`, or on the commands that send nothing.
+
+**Age is the time since the response was stored here**, not since Discogs changed the data: a price stored one minute ago can already be out of date.
+
+**Which limit to choose:**
+
+| The question | Use |
+|---|---|
+| Titles, tracklists, credits, labels, versions | No flag: they rarely change, so six hours is fine |
+| Prices, copies for sale, a seller's listings | `--max-age 10m`, or less right before a purchase |
+| Several commands on the same prices in one session | One limit for them all, longer than the session's work on them, so they share responses |
+| Something you know changed, such as a record just added to the collection | `--fresh`, which does not update the cache: use it again, or a limit shorter than the time since the change, until the old response expires |
+
+[`--budget-json`](#--budget-json) counts the responses the limit rejected and gives the age of the oldest one reused, and [`--debug`](debugging.md) shows the age of each.
 
 ## Lists that change between pages
 
@@ -97,7 +134,7 @@ The line is on stderr and never inside `--json` output; commands that make no re
 For a program deciding whether another lookup can run, the global flag `--budget-json` (before the command) ends stderr with one more line: `api-budget: ` and a JSON object, after the budget line and the `--debug` panel, so it is always the last line of stderr. stdout and the exit status are the same as without it.
 
 ```
-api-budget: {"requests":3,"cache_hits":1,"cache_misses":0,"rate_limited":1,"remaining":43,"limit":60,"retry_after":30}
+api-budget: {"requests":3,"cache_hits":1,"cache_misses":0,"cache_stale":1,"oldest_cache_hit_seconds":480,"rate_limited":1,"remaining":43,"limit":60,"retry_after":30}
 ```
 
 | Key | Value |
@@ -105,11 +142,13 @@ api-budget: {"requests":3,"cache_hits":1,"cache_misses":0,"rate_limited":1,"rema
 | `requests` | HTTP requests this command sent, one whose connection failed included (the budget line's count) |
 | `cache_hits` | Requests the cache answered |
 | `cache_misses` | Requests `--cached` refused (each a `cache_miss`) |
+| `cache_stale` | Lookups that found a cached response [`--max-age`](#limiting-age-with---max-age) rejected, too old or of unknown age. The request was then sent, refused by `--max-requests`, or a miss under `--cached`, so it can be counted in `requests` or `cache_misses` too. A response that was never cached, or had expired, is not counted |
+| `oldest_cache_hit_seconds` | The age of the oldest cached response used, in whole seconds, rounded down |
 | `rate_limited` | 429 responses |
 | `remaining`, `limit` | Requests left this minute and the per-minute limit, from the last response of this command that reported them; a later cache hit or a response without them never erases them |
 | `retry_after` | The `Retry-After` of the last 429, in whole seconds, rounded up (`0`: retry now), whether the 429 failed the command, failed one ref or stopped a scan early |
 
-A value is `null` when it is unknown, never `0`: `remaining` and `limit` when no response of this command reported them (a run served from the cache, a failed connection), `retry_after` when there was no 429 or the last one gave no usable `Retry-After`. Each command starts from nothing: what an earlier command learned is never carried over. The line holds no credentials and no request URLs. Like the budget line, it is left out when the command made no request, and it is never colored.
+A value is `null` when it is unknown, never `0`: `remaining` and `limit` when no response of this command reported them (a run served from the cache, a failed connection), `oldest_cache_hit_seconds` when the cache answered nothing or one response it gave has no known age, `retry_after` when there was no 429 or the last one gave no usable `Retry-After`. Each command starts from nothing: what an earlier command learned is never carried over. The line holds no credentials and no request URLs. Like the budget line, it is left out when the command made no request, and it is never colored.
 
 ## What commands cost
 
@@ -154,13 +193,13 @@ What commands cost (network requests; listing rows are per ref). `--jsonl` costs
 | `backup all` | `backup collection`, `backup wantlist` and `backup lists`, with the username asked once: for 250 copies, 120 wants and 7 lists, 3 + 3, then 2, then 1 + 7 |
 | `auth login` | 1, the token check (`GET /oauth/identity` with the entered token), never cached: every run that checks a token sends it (under `--cached` it refuses before asking). `auth logout` sends none |
 | `auth whoami` | 1, the username (`GET /oauth/identity`, shared with `get collection`) |
-| Repeating a command | A response is served from the cache for six hours after it was stored (a hit does not renew it), so repeating a command sends only the requests whose responses are no longer cached: none when the first run completed and its responses are all still cached. A rerun still sends requests after a run that stopped early, at `--max-requests` or on a 429 (it sends the pages the first run did not reach, and under a cap it spends the cap on them, so it reads further), and for `get collection --random`, which draws again. `--fresh` sends everything again |
+| Repeating a command | A response is served from the cache for six hours after it was stored (a hit does not renew it), so repeating a command sends only the requests whose responses are no longer cached, or which its own [`--max-age`](#limiting-age-with---max-age) refuses: none when the first run completed and its responses are all still reused. A rerun still sends requests after a run that stopped early, at `--max-requests` or on a 429 (it sends the pages the first run did not reach, and under a cap it spends the cap on them, so it reads further), and for `get collection --random`, which draws again. `--fresh` sends everything again |
 
 A scan reads 100-row pages until the page is full or the list ends: a dense filter costs one request, and a sparse one over 2,000 results up to 20.
 
 ## Capping requests with --max-requests
 
-`--max-requests N` caps the HTTP sends of the whole command: header lookups, the username, the folder and fields lists, every page and, on a command that takes refs, every ref together. A failed send counts. Cache hits are free and never count, so a rerun of the same command while its responses are cached spends the cap on the requests the first run did not reach, and reads further. `N` must be 1 or more, otherwise `invalid_argument` before any request.
+`--max-requests N` caps the HTTP sends of the whole command: header lookups, the username, the folder and fields lists, every page and, on a command that takes refs, every ref together. A failed send counts. Cache hits are free and never count, so a rerun of the same command while its responses are cached (and within the limit of `--max-age`, if given) spends the cap on the requests the first run did not reach, and reads further. `N` must be 1 or more, otherwise `invalid_argument` before any request.
 
 **On a command that takes refs** (`tracks`, `price`, and `get` with any noun of [Flags per noun](commands.md#flags-per-noun) that takes them), it is accepted with one ref or several, scan or not, and it is a hard limit: request N + 1 is never sent, whatever it is for (a header lookup, a server-side page, the username). Send N itself is no stop: the refs after it are still answered as long as the cache holds their responses. The first request past the cap stops the command at that ref: the results before it are kept, the refs after it are not read, not even cached ones, and the output names the unfinished ref and its position ([Several refs](commands.md#several-refs)). A stop is not a failure: the command exits 0 unless a ref failed.
 

@@ -375,10 +375,15 @@ def in_cache(seen: list[CacheFiles]) -> list[Violation]:
 
 
 def command_of(argv: Iterable[str]) -> list[str]:
-    """The first two words of an agent-discogs command, without its flags:
-    `["cache", "clear"]`."""
-    colors = {"always", "auto", "never"}
-    return [a for a in argv if not a.startswith("-") and a not in colors][:2]
+    """The first two words of an agent-discogs command, without its flags and
+    their values: `["cache", "clear"]`."""
+    words = []
+    before = ""
+    for word in argv:
+        if not word.startswith("-") and before not in ("--color", "--max-age"):
+            words.append(word)
+        before = word
+    return words[:2]
 
 
 def in_invocations(shell: Shell, invocations: Iterable[Invocation]) -> list[Violation]:
