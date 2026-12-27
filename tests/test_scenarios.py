@@ -16,6 +16,7 @@ import re
 import shlex
 from collections import Counter
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
@@ -49,6 +50,7 @@ SKILL_OF = {
 NOT_POSSIBLE = ("B10", "C7", "D3", "E3", "F4", "H1", "H2")
 # What the docs write in place of a value the user supplies.
 PLACEHOLDERS = {
+    "<directory>": "backups",
     "<another pick>": "@r900003",
     "<etching>": "INTD-92346",
     "<folder>": "CDs",
@@ -1509,17 +1511,23 @@ def test_b6_export_with_genres_styles_and_year(discogs: World) -> None:
 
 
 @recipe("B7", "works, costly")
-def test_b7_backup_collection_and_wantlist(discogs: World) -> None:
-    collection, wantlist = commands("B7")
-    runs = [
-        discogs.run(page(argv, n)) for argv in (collection, wantlist) for n in (1, 2)
+def test_b7_back_up_the_three_categories(
+    discogs: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (everything,) = commands("B7")
+    monkeypatch.chdir(tmp_path)
+    run = discogs.run(everything)
+    assert len(run.sent) == 3 + pages(COLLECTION) + pages(WANTS) + pages(1) + 1
+    files = [
+        json.loads(Path(line.partition(" saved to ")[2]).read_text("utf-8"))
+        for line in run.stdout.splitlines()
     ]
-    assert sum(len(run.sent) for run in runs) == 1 + pages(COLLECTION) + pages(WANTS)
-    records = [r for run in runs[:2] for r in run.json()["results"]]
-    assert [r["instance_id"] for r in records] == [
-        10_000 + n for n in range(COLLECTION)
+    assert [(f["backup_type"], f["count"]) for f in files] == [
+        ("collection", COLLECTION),
+        ("wantlist", WANTS),
+        ("lists", 1),
     ]
-    assert sum(len(run.json()["results"]) for run in runs[2:]) == WANTS
+    assert len(discogs.run(everything).sent) == len(run.sent)  # never cached
 
 
 @recipe("B8", "works")
@@ -2136,13 +2144,13 @@ def _misses(argv: list[str], result: Result) -> bool:
 # Every recipe's commands, each under --cached: sent nothing, whether the cache
 # misses (cache_miss) or holds every response (the same output as before; a
 # scan the cap stopped reads on past the cached pages, cache hits being free,
-# up to its first miss).
+# up to its first miss). `backup` refuses --cached, as test_cli_backup.py checks.
 _RECIPE_COMMANDS = {
     shlex.join(argv): argv
     for task in TASKS
     if task.commands
     for argv in commands(task.id)
-    if "--fresh" not in argv
+    if not {"--fresh", "backup"} & set(argv)
 }
 
 

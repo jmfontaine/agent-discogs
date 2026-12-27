@@ -22,7 +22,7 @@ classifiers = [
 ]
 dependencies = [
   "click>=8.3.1",
-  "discogs-sdk>=0.12.0,<0.13",
+  "discogs-sdk>=0.13.0,<0.14",
   "pydantic>=2.14",
 ]
 urls.Homepage = "https://github.com/jmfontaine/agent-discogs"
@@ -137,6 +137,11 @@ report.fail_under = 100
 [tool.deadcode]
 ignore-names = [
   "anv",                 # SearchFilters fields read through dataclasses.fields(), invisible to deadcode
+  "backup_all",          # click subcommands are registered by decorator, invisible to deadcode
+  "backup_collection",
+  "backup_list",
+  "backup_lists",
+  "backup_wantlist",
   "barcode",
   "_color_terminal",
   "_fake_api",

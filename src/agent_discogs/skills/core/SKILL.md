@@ -8,7 +8,7 @@ allowed-tools: Bash(agent-discogs:*)
 
 ## Loading Guides
 
-Load each skill below only when a task first needs it:
+Load each skill only when a task first needs it:
 
 ```bash
 agent-discogs skills get collection    # the user's own collection, lists, ownership marks
@@ -18,7 +18,7 @@ agent-discogs skills get tracks        # credits, identity, non-album, bonus, re
 agent-discogs skills get review        # only once the user wants a review or a problem report
 ```
 
-Reuse a loaded guide until an upgrade, a switch to another installation, or it leaves your context. When a command contradicts it, run `agent-discogs skills list`, then reload it.
+Reuse a loaded guide until an upgrade, a change of installation, or it leaves your context. When a command contradicts it, run `agent-discogs skills list`, then reload it.
 
 Load one reference only when the task needs it, as in `agent-discogs skills get core --ref many-refs`:
 
@@ -39,10 +39,10 @@ A link to `references/<name>.md` is that skill's `--ref <name>`; `--full` append
 
 ## Tasks
 
-Recipes for recurring requests, by stable ID: the commands, their cost, and a status per part, `works`, `works, costly` or `not possible`. Load the skill that holds the task:
+Recipes by stable ID: the commands, their cost, and a status per part, `works`, `works, costly` or `not possible`. Load the skill that holds the task:
 
 - core (`--ref tasks`): names, credits, label catalogues, new additions, big jobs: F3, F4, G1, G3, H1, I1, I2, I3
-- collection: what I own, where, how many, and its value: A4, B1, B2, B3, B4, B5, B6, B7, B8, B9, B10, B11, B12, C1, C2, C3, D6, F5, G4
+- collection: what I own, where, how many, its value, backups: A4, B1, B2, B3, B4, B5, B6, B7, B8, B9, B10, B11, B12, C1, C2, C3, D6, F5, G4
 - marketplace: prices, copies for sale, the wantlist, inventories: C4, C5, C6, C7, C8, D1, D2, D3, D4, D5, E1, E2, E3, E5, H2
 - pressings: barcodes, runouts, catalog numbers, originals, matching files: A1, A2, A3, A5, A6, A7, E4, F1, F2
 - tracks: non-album, bonus, appearances, versions, remixes: G2, G5, G6, G7, G8, G9, G10, G11
@@ -60,7 +60,7 @@ agent-discogs --cached get release @r847868 --json   # global flags before the c
 agent-discogs get versions --help                 # one noun's flags and rules
 ```
 
-The other global flags: `--fresh`, `--wait`, `--debug`, `--budget-json`, `--color`.
+The other global flags: `--max-age`, `--fresh`, `--wait`, `--debug`, `--budget-json`, `--color`.
 
 ## Refs
 
@@ -74,7 +74,7 @@ Discography: `get releases @a... --sort year`. Label catalogue: `get releases @l
 
 - **Currency** — `price` and `get stats` name the ISO code (`EUR 20.00`). The `Market:` line of `get release` and `get master` is a bare amount in a [currency](references/commands.md#currency) Discogs does not name.
 - **Dates** — unknown parts are left out: `1994-05`.
-- **JSON** — `search`, `get`, `tracks` and `price` take `--json`: what the text shows, refs included, plus `url`, the Discogs web page, on what has one. Empty fields are omitted: test for the key, not for null. `--json --full` is the complete record, for a release ~30x larger: only for a field `-v` lacks. An error is `{"error":{"code":...}}` on stdout, exit 1: branch on `error.code`.
+- **JSON** — `search`, `get`, `tracks` and `price` take `--json`: what the text shows, refs included, plus `url`, the web page, on what has one. Empty fields are omitted: test for the key, not for null. `--json --full` is the complete record, for a release ~30x larger: only for a field `-v` lacks. An error is `{"error":{"code":...}}` on stdout, exit 1: branch on `error.code`.
 
 ### What to trust
 
@@ -101,14 +101,14 @@ To read every row of a paged list, pass `--limit 100` (default 5), except where 
 
 ## Budget
 
-Discogs allows 60 requests per minute, over all processes on this machine. After a command that sends requests, stderr ends with what it spent and, when Discogs reports it, what is left:
+Discogs allows 60 requests per minute, over all processes on this machine. After a command that sends requests, stderr ends with what it spent and, when known, what is left:
 
 ```
 api: 4 requests · 6/60 left this minute ⚠ pause ~60s before uncached calls
 ```
 
 - **Cost** — most lookups and pages cost 1 request per ref, `get stats` 2, `price` 3: [Request costs](references/commands.md#request-costs).
-- **Cache** — responses are reused for six hours, so run the command as is: it sends only what is missing. `--cached` sends nothing, for when nothing may be sent: its `✗ Not cached` (`cache_miss`) means nobody asked Discogs, never "not found". `--fresh` sends everything again: only for prices, copies for sale, or a collection or wantlist that just changed.
+- **Cache** — responses are reused for six hours, so run the command as is: it sends only what is missing. `--max-age 10m` fetches again what was stored longer ago: for prices and copies for sale. `--fresh` sends everything and caches nothing: after a known change, as to the collection. `--cached` sends nothing: its `✗ Not cached` (`cache_miss`) means nobody asked Discogs, never "not found".
 - **Cap** — pass `--max-requests N` where one command can send many requests, above all under a tool-call time limit: a [client-side scan](references/commands.md#client-side-scans) with a sparse filter, `--added-since`, `get wantlist --for-sale`, `get versions --market`, a filtered `get inventory`, `--owned` or `--wanted` on a search, or many refs.
 - **Wait** — nothing is retried. `--wait` pauses a long read before a request once none is left; a 429 still fails its own request.
 - **Many refs** — `--jsonl --resume FILE` prints a line per ref as it ends and finishes an interrupted run: read `--ref many-refs` first.
@@ -161,7 +161,7 @@ Say so and offer the alternative, without a request.
 | What is this one record, or this folder, worth? | Only the whole collection has a value: `get collection --value`. For less: C4, C2. |
 | Who sells this release? Which copies, conditions, countries? | Only a count and a lowest price: `get stats @r...`. The copies are on its Marketplace page. |
 | Find sellers by country, size or rating | No search. The user gives a username: `get inventory <username>`. |
-| Alert me on a new listing or a price drop | No alerts, and the CLI never polls. Rerun later: `get wantlist --for-sale --max-requests 60`, `search release ... --added-since YYYY-MM-DD`; `--fresh` for current prices. |
+| Alert me on a new listing or a price drop | No alerts, and the CLI never polls. Rerun later: `get wantlist --for-sale --max-requests 60`, `search release ... --added-since YYYY-MM-DD`; `--max-age 10m` for recent prices. |
 | Tempo, BPM or key of a track | Not on Discogs. Do not estimate. |
 | Add to the collection, wantlist or a list; rate; edit; sell | agent-discogs only reads. The user does it on discogs.com; read the result with `--fresh`. |
 

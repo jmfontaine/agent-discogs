@@ -93,7 +93,7 @@ The CLI sends the first credentials it finds, in this order (discogs-sdk reads t
 4. the token stored in the macOS Keychain by `agent-discogs auth login`;
 5. otherwise none.
 
-A consumer key and secret get 60 requests/minute but identify an app, not a user, so `price` needs a token or OAuth, and so do `--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists` and `get wantlist`, which read your own collection, lists and wantlist. `get inventory` alone needs no user: Discogs shows anyone a seller's For Sale listings, so any credentials do, a consumer key/secret included. `agent-discogs status` reports the mode in use, and `agent-discogs auth whoami` the account behind it.
+A consumer key and secret get 60 requests/minute but identify an app, not a user, so `price` needs a token or OAuth, and so do `--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists`, `get wantlist` and `backup`, which read your own collection, lists and wantlist. `get inventory` alone needs no user: Discogs shows anyone a seller's For Sale listings, so any credentials do, a consumer key/secret included. `agent-discogs status` reports the mode in use, and `agent-discogs auth whoami` the account behind it.
 
 > [!TIP]
 > Use a `.env` file with [direnv](https://direnv.net/) to avoid exporting tokens manually in every shell.
@@ -114,6 +114,7 @@ agent-discogs get inventory <seller> --in-wantlist --condition VG+ --max-request
 agent-discogs get lists
 agent-discogs get list 123
 agent-discogs get release @r352665 --json
+agent-discogs backup all --output ~/discogs-backups
 agent-discogs status
 agent-discogs auth whoami
 agent-discogs cache clear
@@ -124,10 +125,10 @@ agent-discogs skills get tracks
 agent-discogs skills get review
 ```
 
-Each command, its own flags and its text output are described in [Commands](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md). The global flags (`--cached`, `--fresh`, `--debug`, `--budget-json`, `--wait`, `--color`), the output modes (`--json`, `--jsonl`, `--full`) and the `--max-requests` cap have their own pages:
+Each command, its own flags and its text output are described in [Commands](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md). The global flags (`--cached`, `--fresh`, `--max-age`, `--debug`, `--budget-json`, `--wait`, `--color`), the output modes (`--json`, `--jsonl`, `--full`) and the `--max-requests` cap have their own pages:
 
 - `--json`, `--jsonl` and `--full`: [JSON output](https://github.com/jmfontaine/agent-discogs/blob/main/docs/json-output.md);
-- `--cached`, `--fresh`, `--wait`, `--budget-json` and `--max-requests`: [Caching and request budget](https://github.com/jmfontaine/agent-discogs/blob/main/docs/caching-and-budget.md);
+- `--cached`, `--fresh`, `--max-age`, `--wait`, `--budget-json` and `--max-requests`: [Caching and request budget](https://github.com/jmfontaine/agent-discogs/blob/main/docs/caching-and-budget.md);
 - `--debug`: [Debugging](https://github.com/jmfontaine/agent-discogs/blob/main/docs/debugging.md);
 - `--color`: [Color](https://github.com/jmfontaine/agent-discogs/blob/main/docs/debugging.md#color); the default, `auto`, colors a terminal only, never a pipe.
 
@@ -145,6 +146,16 @@ agent-discogs profile show   # what an agent reads
 Or ask your agent to set it up: it asks a few questions, which takes no Discogs account, and saves only the text you approve. Later it may suggest an edit when your choices show a pattern.
 
 An agent reads the file only when your preferences matter, and can then include its text in what it sends to its model, so keep credentials out of it. It never changes what the other commands print. See [profile](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md#profile).
+
+## Backups
+
+Keep a copy of your own collection, wantlist and lists, in case Discogs is down or you lose access to your account:
+
+```bash
+agent-discogs --wait backup all --output ~/discogs-backups
+```
+
+It adds one new dated JSON file for each, readable without Discogs or agent-discogs, and only by you on macOS and Linux. It is not a full account backup: see [Backups](https://github.com/jmfontaine/agent-discogs/blob/main/docs/backups.md) for what it leaves out, the format, and how to schedule it.
 
 ## Session reviews
 
@@ -178,8 +189,9 @@ Smart resolution: `get versions @r352665` auto-resolves the release to its maste
 ## Documentation
 
 - [Commands](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md): `search` (filters, sorting, client-side scans, `--added-since`, `--owned`, `--wanted`), `get` and its nouns (`get stats`, `get owned`, `get collection` and its filters, `get wantlist` and its `--for-sale` scan, `get inventory` and its grade, origin, price and `--in-wantlist` filters, `get lists` and `get list`), `tracks` / `price`, `auth`, `status`, `cache`, `profile`, `skills`, shell completion.
+- [Backups](https://github.com/jmfontaine/agent-discogs/blob/main/docs/backups.md): what `backup all` covers and leaves out, the file format, choosing lists, unattended use, partial success.
 - [JSON output](https://github.com/jmfontaine/agent-discogs/blob/main/docs/json-output.md): projections, `--full`, the pagination envelope, `owned` and `wanted` rows, collection rows, `get stats` and its `market` object, wantlist rows and their `market`, inventory listings and their `wantlist` object, lists and their items, non-ASCII and control-character escaping.
-- [Caching and request budget](https://github.com/jmfontaine/agent-discogs/blob/main/docs/caching-and-budget.md): `--cached` / `--fresh`, cache errors, rate limits, what each command costs, `--max-requests`.
+- [Caching and request budget](https://github.com/jmfontaine/agent-discogs/blob/main/docs/caching-and-budget.md): `--cached` / `--fresh` / `--max-age`, cache errors, rate limits, what each command costs, `--max-requests`.
 - [Errors](https://github.com/jmfontaine/agent-discogs/blob/main/docs/errors.md): the error layout, error codes, and the 401, 429 and connection-error hints.
 - [Debugging](https://github.com/jmfontaine/agent-discogs/blob/main/docs/debugging.md): the `--debug` panel, output encoding, how Discogs text is neutralized, and `--color`.
 - [What the Discogs API cannot answer](https://github.com/jmfontaine/agent-discogs/blob/main/docs/api-limits.md): sales history, the worth of one record or a folder, who sells a release, alerts, finding sellers, tempo and key, writes; and what to do instead.

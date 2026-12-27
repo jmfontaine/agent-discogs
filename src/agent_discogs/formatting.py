@@ -49,6 +49,7 @@ if TYPE_CHECKING:
     from discogs_sdk import AuthMode
     from discogs_sdk.helpers import ReleaseBoundary
 
+    from agent_discogs.backups import Backup, BackupKind
     from agent_discogs.collection import (
         CollectionRead,
         Copies,
@@ -495,10 +496,13 @@ def format_budget_stop(
     *,
     partial: bool,
     fresh: bool,
+    max_age: str | None = None,
 ) -> str:
     """The last block of a `get` whose `--max-requests` ran out: the input
     the budget stopped at, by position (a ref may repeat) and as typed, and
-    how to go on. `partial`: a block above holds what was read of it."""
+    how to go on. `partial`: a block above holds what was read of it.
+    `fresh` and `max_age` (as typed): the cache flags that decide whether the
+    same command would send the same requests again."""
     advice = ""
     if position > 1:
         advice = " Run the command again with the inputs from that one on."
@@ -506,6 +510,12 @@ def format_budget_stop(
         advice = " The inputs after it were not read."
     elif not partial and fresh:
         advice = " --fresh sends every request again, so raise --max-requests."
+    elif not partial and max_age is not None:
+        advice = (
+            " Run the command again while the responses already read are cached and "
+            f"within --max-age {max_age}. If it stops here again, raise "
+            "--max-requests."
+        )
     elif not partial:
         advice = " Run the command again: the responses already read are cached."
     stop = f"Stopped at --max-requests {max_requests}"
@@ -1962,6 +1972,28 @@ def format_whoami(username: str, auth_mode: AuthMode, *, stored: bool) -> str:
             [_label("Auth"), f" {auth_mode} (from the {source})"],
         ]
     )
+
+
+# What a backup holds, by kind: its name, one of its entries and several.
+_BACKUPS: dict[BackupKind, tuple[str, str, str]] = {
+    "collection": ("Collection", "copy", "copies"),
+    "wantlist": ("Wantlist", "want", "wants"),
+    "lists": ("Lists", "list", "lists"),
+}
+
+
+def format_backup(backup: Backup) -> str:
+    """A saved backup: how many entries, and the file they are in."""
+    name, one, many = _BACKUPS[backup.kind]
+    if backup.selection:
+        name = "Selected lists"
+    what = f"{backup.count} {one if backup.count == 1 else many}"
+    return _text([[_label(name), f" {what} saved to {backup.path}"]])
+
+
+def format_backup_failed(kind: BackupKind) -> str:
+    """The line before the error of a backup of `backup all`."""
+    return _text([[_label(_BACKUPS[kind][0]), " not saved"]])
 
 
 def format_tracklist(release: Any) -> str:

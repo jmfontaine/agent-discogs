@@ -79,17 +79,24 @@ class Invocation:
     kept here; only the HTTP cache on disk outlives one.
 
     `cache_scope` restricts the client to the cache (`--cached`) or bypasses
-    it (`--fresh`); `paced` (`--wait`) has it wait while the rate limit is
-    spent.
+    it (`--fresh`); `max_age` (`--max-age`) is the most seconds since a cached
+    response was stored for it to be reused, whatever is left of its lifetime,
+    and None sets no limit; `paced` (`--wait`) has it wait while the rate limit
+    is spent.
 
     The SDK holds a cache scope in the execution context, so invocations nest:
     in one context, close the inner one before using the outer one again.
     """
 
     def __init__(
-        self, *, cache_scope: CacheScope | None = None, paced: bool = False
+        self,
+        *,
+        cache_scope: CacheScope | None = None,
+        max_age: float | None = None,
+        paced: bool = False,
     ) -> None:
         self.cache_scope: CacheScope | None = cache_scope
+        self.max_age: float | None = max_age
         self.paced: bool = paced
         # Set by cache_client(): the client is for the cache itself.
         self.manages_cache: bool = False
@@ -111,7 +118,7 @@ class Invocation:
         self._credentials: Credentials | None = None
         self._client: Discogs | None = None
         self._closed = False
-        # Unwound last in, first out: the cache scope, then the client.
+        # Unwound last in, first out: the cache scopes, then the client.
         self._resources = contextlib.ExitStack()
 
     def __enter__(self) -> Self:
@@ -184,9 +191,9 @@ class Invocation:
 
     def client(self) -> Discogs:
         """The Discogs SDK client, built on the first call, inside the cache
-        scope.
+        scope and the age limit, which the SDK checks at each lookup.
 
-        Neither step opens the cache: the SDK opens its SQLite cache at the
+        No step opens the cache: the SDK opens its SQLite cache at the
         first request that needs it, so a cache it cannot open raises
         `CacheError` from that request, and a `no_cache` read never opens it.
         A closed invocation raises `RuntimeError`: its cache scope is gone, so
@@ -202,8 +209,19 @@ class Invocation:
                 self._resources.enter_context(discogs.cache_only())
             elif self.cache_scope == "no_cache":
                 self._resources.enter_context(discogs.no_cache())
+            if self.max_age is not None:
+                self._resources.enter_context(discogs.cache_max_age(self.max_age))
             self._client = discogs
         return self._client
+
+    def bypass_cache(self) -> None:
+        """Read past the cache from here on, as under `--fresh`, for an operation
+        that must never use it. No cache location is then needed, unless the
+        client is already built. A `cache_only` scope stays: check it first."""
+        if self.cache_scope is None:
+            self.cache_scope = "no_cache"
+            if self._client is not None:
+                self._resources.enter_context(self._client.no_cache())
 
     def cache_client(self) -> Discogs:
         """`client()` for `cache clear`, which must reach the real cache even

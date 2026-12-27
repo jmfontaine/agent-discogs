@@ -45,6 +45,12 @@ def fresh() -> bool:
     return bool(click.get_current_context().find_root().params.get("fresh"))
 
 
+def max_age() -> str | None:
+    """This invocation's `--max-age` as typed, or None."""
+    limit = click.get_current_context().find_root().params.get("max_age")
+    return None if limit is None else limit.text
+
+
 def amount(value: float) -> str:
     """`20`, `12.5`, `1000000`, `19.9999999`: a `--max-price` as the header
     shows it and the continuation repeats it. Exact: `repr` round-trips the

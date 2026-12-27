@@ -129,6 +129,10 @@ class Trace:
         `requests` counts HTTP sends, failed transport sends included (what the
         footer counts); `cache_hits` and `cache_misses` the requests the cache
         answered or `--cached` refused; `rate_limited` the 429 responses.
+        `cache_stale` counts the lookups `--max-age` rejected an entry of, too
+        old or of unknown age, whether the request was then sent or refused: a
+        cold miss is not one. `oldest_cache_hit_seconds` is the age of the oldest
+        hit, in whole seconds rounded down, or None when any has no known age.
         `remaining` and `limit` come from the last response of this invocation
         that reported rate-limit headers, so a later cache hit or a response
         without them never erases them; `retry_after` is the Retry-After of the
@@ -138,10 +142,15 @@ class Trace:
             return None
         limited = self.rate_limited
         rl = self.last_ratelimit()
+        ages = [e.cache_age_seconds for e in events if e.source == "cache"]
+        known = [age for age in ages if age is not None]
+        oldest = int(max(known)) if known and len(known) == len(ages) else None
         return {
             "requests": self.sends,
             "cache_hits": sum(e.source == "cache" for e in events),
             "cache_misses": sum(e.source == "miss" for e in events),
+            "cache_stale": sum(e.cache_age_rejected for e in events),
+            "oldest_cache_hit_seconds": oldest,
             "rate_limited": len(limited),
             "remaining": None if rl is None else rl.remaining,
             "limit": None if rl is None else rl.limit,

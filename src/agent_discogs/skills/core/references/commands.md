@@ -4,25 +4,26 @@ The global flags, `search`, the database nouns of `get`, `auth`, `status`, `cach
 
 ## Global Flags
 
-Global flags precede the command (`agent-discogs --cached price @r847868`). After the command, each is a usage error (exit 2, nothing sent) that says to move it, except `--help` (the command's help) and `--version` (no move hint).
+Global flags precede the command (`agent-discogs --cached price @r847868`). After the command, each is a usage error (exit 2, nothing sent), except `--help`, which prints the command's help.
 
 | Flag | Description |
 |------|-------------|
-| `--cached` | Serve only from the response cache. A request the cache cannot serve fails with `cache_miss` (exit 1; per ref with several); nothing is sent (`auth login` refuses it). A cache that cannot be opened fails with `cache_error` instead. A client-side scan reads cached pages until its page is full and fails with `cache_miss` at the first uncached one. |
-| `--fresh` | Bypass the cache for this command. Every request goes to the API and is not stored: a later run without it may still see the older cached entry (6h TTL). A read under it never opens the cache, so it works when others fail with `cache_error` (not `cache clear`). Mutually exclusive with `--cached` (exit 2). When to use it: Budget in SKILL.md. |
-| `--wait` | For a read longer than a minute's allowance: after a response that leaves no request, or a 429, the next request waits (the `Retry-After`, 60s at most, else 60s) instead of being sent at once. Cache hits, `--cached` misses and requests `--max-requests` refuses never wait. No failed request is sent again: a 429 still fails its ref or command, or stops its scan, but the refs after it can succeed. Per command: the first request never waits, so heed the last command's `⚠`. Expect about a minute per 60 requests. `auth login` never waits. |
-| `--debug` | Trace panel on stderr after the budget line: one row per response (path, status, timing or `cache`), scan statistics, cache size, output size with a token estimate, plus the SDK's log lines, live. `AGENT_DISCOGS_DEBUG=1` does the same. stdout and the exit code are unchanged. |
-| `--budget-json` | Last stderr line `api-budget: {...}`: `requests` (failed sends included), `cache_hits`, `cache_misses`, `rate_limited` (429s), `remaining`/`limit` (last reported), `retry_after` (last 429's, s); `null`: unknown. None without a request. |
-| `--color auto\|always\|never` | Color the text output's framing, never a Discogs value. `auto`, the default, colors only a terminal, without a nonempty `NO_COLOR` or `TERM=dumb`. In a pseudo-terminal harness, set `NO_COLOR=1` or `--color never`. `--json`, `--help` and `skills` are never colored. |
+| `--cached` | Serve only from the response cache. A request it cannot serve fails with `cache_miss` (exit 1; per ref with several); nothing is sent (`auth login` and `backup` refuse it). A cache that cannot be opened fails with `cache_error` instead. A client-side scan reads cached pages until its page is full and fails with `cache_miss` at the first uncached one. |
+| `--fresh` | Bypass the cache for this command. Every request goes to the API and is not stored: a later run without it may still see the older cached entry (6h TTL). A read under it never opens the cache, so it works when others fail with `cache_error` (not `cache clear`). Not with `--cached` (exit 2). |
+| `--max-age AGE` | Reuse a response only when it was stored at most AGE ago: one whole number (up to 9 digits) and `s`, `m` or `h` (`30s`, `10m`, `1h`; anything else: exit 2). Each request is judged alone. An older response, or one of unknown age, is fetched and cached again (with `--cached`: a `cache_miss`, nothing sent); if that fails, the old one is never shown. The 6h limit stays. Not with `--fresh` (exit 2). Age counts from storage, not from Discogs' last change. Which flag to use: Budget in SKILL.md. |
+| `--wait` | For a read longer than a minute's allowance: after a response that leaves no request, or a 429, the next request waits (the `Retry-After`, 60s at most, else 60s) instead of being sent at once. What sends nothing never waits. No failed request is sent again: a 429 still fails its ref or command, or stops its scan, but the refs after it can succeed. Per command: the first request never waits, so heed the last command's `⚠`. |
+| `--debug` | Trace panel on stderr after the budget line: one row per response (path, status, timing or `cache, 480s old`; a `--cached` miss or a failed connection has no row), scan statistics, cache and output size, and the SDK's log lines, live. `AGENT_DISCOGS_DEBUG=1` does the same. |
+| `--budget-json` | Last stderr line `api-budget: {...}`: `requests` (failed sends included), `cache_hits`, `cache_misses`, `cache_stale` (rejected by `--max-age`), `oldest_cache_hit_seconds`, `rate_limited` (429s), `remaining`/`limit` (last reported), `retry_after` (last 429's, s); `null`: unknown. None without a request. |
+| `--color auto\|always\|never` | Color refs, section labels and marks, never a Discogs value. `auto`, the default, colors stdout and stderr each only on a terminal, without a nonempty `NO_COLOR` or `TERM=dumb`. In a pseudo-terminal harness, set `NO_COLOR=1` or `--color never`. `--json`, `--help` and `skills` are never colored. |
 | `--help`, `--version` | Show it |
 
-The `Next page:` / `Continue scan:` command printed under a list repeats `--cached`, `--fresh` and `--wait` when the list was read under them, and every listing flag given (`--limit`, filters, `--sort`, `--desc`, `--max-requests`, `--owned`). When a value you passed holds a control, bidi or invisible character (a tab, a line break), a note takes the command's place and names the `--page N` or `--after CURSOR` to add to the command you ran, before any `--`.
+The `Next page:` / `Continue scan:` command printed under a list repeats `--cached`, `--fresh`, `--max-age` and `--wait` when the list was read under them, and every listing flag given (`--limit`, filters, `--sort`, `--desc`, `--max-requests`, `--owned`). When a value you passed holds a control, bidi or invisible character (tab, line break), a note takes the command's place and names the `--page N` or `--after CURSOR` to add to the command you ran, before any `--`.
 
 ### Client-side scans
 
 `search` (but for `artist` and `label`) with `--release-type official` (the default) or `unofficial --format ...`, `get releases @a... --role`, `get releases @l... --year`, `get versions` with `--release-type official` or `unofficial --format ...`, `get collection` with a filter, and `get inventory` with a filter: these filter rows the API cannot filter. They read 100-row pages until `--limit` rows match or the list ends, with no cap by default: a dense filter costs one request, a sparse one over 2,000 results up to 20 ([the lookups before it](#request-costs) come on top). `--max-requests N` caps them ([below](#a-cap-over-several-refs)). A scan that stops early prints a `Continue scan:` command and says why in its header:
 
-- `scan stopped at --max-requests N`: the cap ran out (JSON: `capped: true`, `stop_reason: "max_requests"`). If it refused the scan's first page (the header lookup or earlier refs spent it), the header reads `(--max-requests N ran out before the scan started)` with no counts, JSON `total_items` and `total_pages` are `null`, and the continuation starts the scan. Under `--fresh`, which caches no header lookup, it adds `; --fresh sends the header lookup again on every run, so continue with a higher --max-requests` when the same cap would be spent on it again.
+- `scan stopped at --max-requests N`: the cap ran out (JSON: `capped: true`, `stop_reason: "max_requests"`). If it refused the scan's first page (the header lookup or earlier refs spent it), the header reads `(--max-requests N ran out before the scan started)` with no counts, JSON `total_items` and `total_pages` are `null`, and the continuation starts the scan. Under `--fresh`, which caches no header lookup, it says to raise the cap when the same one would be spent on it again.
 - `scan stopped: rate limited, retry in Ns`: Discogs answered 429 after at least one page, and the rows read so far are returned, exit 0 (JSON: `stop_reason: "rate_limited"`, `retry_after` when Discogs sent one). A 429 on the first page is the `rate_limited` error.
 
 ### A cap over several refs
@@ -48,7 +49,7 @@ Text output is UTF-8 when the terminal or pipe is. Elsewhere, characters it cann
 | Other searches: client-side scan | 1 per 100 rows scanned |
 | `search release ... --added-since` (experimental) | 1 per release the search matches in the window (before `--release-type` filtering), plus 1 per 100 search results and 1 for the boundary, if any; then `get release` on a release it looked up: 0 while cached ([I3](tasks.md)) |
 | `auth whoami` | 1 (the username, shared with `get collection`) |
-| Repeating a command | only the requests whose responses left the cache (each kept 6h from storage; a hit does not renew it). After a stop at `--max-requests` or a 429 it sends the pages not reached (under a cap, reading further); `get collection --random` draws again; `--fresh` resends all |
+| Repeating a command | only the requests whose responses left the cache (each kept 6h from storage, hit or not) or `--max-age` refuses. After a stop at `--max-requests` or a 429 it sends the pages not reached (under a cap, reading further); `get collection --random` draws again; `--fresh` resends all |
 
 The collection and marketplace commands, `--owned` and `get wantlist --for-sale` included, list their costs in the Budget section of their skills.
 
@@ -59,13 +60,13 @@ agent-discogs search [type] <query> [--flags]
 ```
 
 - `type`: `release`, `master`, `artist` or `label`. Without it, all types.
-- `query`: required unless at least one non-blank filter is given (e.g., `--catno`, `--barcode`); otherwise `invalid_argument` before any request. A query starting with `-` goes after `--` (`agent-discogs search --release-type all -- -ambient`); printed `Next page:` commands always put the type and query there.
+- `query`: required unless at least one non-blank filter is given (e.g., `--catno`, `--barcode`); otherwise `invalid_argument` before any request. A query starting with `-` goes after `--` (`agent-discogs search --release-type all -- -ambient`).
 
-**Output:** one row per match: ref, title, year, country, label + catalog number, format, `have N · want N` (how many Discogs users own it and want it, not you), and `→ @m...` (the release's master). The header echoes the filters you applied, and the sort when there is one. The `[type]` tag appears only on untyped searches. A result of another type has no ref: its row starts with `id 9001 [playlist]` or `id 9001 [no type]` (JSON `id`). Don't guess a prefix for it.
+**Output:** one row per match: ref, title, year, country, label + catalog number, format, `have N · want N` (how many Discogs users own it and want it, not you), and `→ @m...` (the release's master). The header echoes your filters and sort. The `[type]` tag appears only on untyped searches. A result of another type has no ref: its row starts with `id 9001 [playlist]` or `id 9001 [no type]` (JSON `id`). Don't guess a prefix for it.
 
 **Flags:**
 
-**`--added-since` (experimental):** `search release ... --added-since YYYY-MM-DD` returns the releases added to Discogs on or after that day (from midnight UTC), newest first. It walks the undocumented `date_added` search order and looks up each release, stopping at the first older one, the boundary. Rows end in `· added YYYY-MM-DD` (UTC); `--json`: [json-output.md](json-output.md). The boundary follows the rows, even when there are none: `Boundary: @r... · added <UTC timestamp> · first release before the cutoff ...`. It is no match and may be of another `--release-type`; it shows the search reached older releases, as long as Discogs kept the order. No such line: the search ran out of results, or stopped early. No cap by default; `--max-requests N` stops after N sends, and the text ends with `Stopped at --max-requests N: the result may be incomplete` (`complete: false`). A rerun continues past the cached lookups. `--limit` cuts the rows shown, not the requests. `--release-type official` (default) and `unofficial --format ...` filter on the looked-up formats at no extra request; `unofficial` alone is filtered by Discogs. `--sort`, `--desc`, `--page` and `--after` are rejected (`invalid_argument`, no request). A 429 partway fails the command with `rate_limited`. A broken date order fails with `bad_response`: rerun with `--fresh`.
+**`--added-since` (experimental):** `search release ... --added-since YYYY-MM-DD` returns the releases added to Discogs on or after that day (from midnight UTC), newest first. It walks the undocumented `date_added` search order and looks up each release, stopping at the first older one, the boundary. Rows end in `· added YYYY-MM-DD` (UTC); `--json`: [json-output.md](json-output.md). The boundary follows the rows, even when there are none: `Boundary: @r... · added <UTC timestamp> · first release before the cutoff ...`. It is no match and may be of another `--release-type`; it shows the search reached older releases, as long as Discogs kept the order. No such line: the search ran out of results, or stopped early. No cap by default; `--max-requests N` stops after N sends, and the text ends with `Stopped at --max-requests N: the result may be incomplete` (`complete: false`). A rerun continues past the cached lookups. `--limit` cuts the rows shown, not the requests. `--release-type official` (default) and `unofficial --format ...` filter on the looked-up formats at no extra request; `unofficial` alone is filtered by Discogs. `--sort`, `--desc`, `--page` and `--after` are rejected. A 429 partway fails the command with `rate_limited`. A broken date order fails with `bad_response`: rerun with `--fresh`.
 
 | Flag | Description |
 |------|-------------|
@@ -74,7 +75,7 @@ agent-discogs search [type] <query> [--flags]
 | `--barcode` | Match identifier text (barcode, matrix/runout etching) |
 | `--credit` | Match a person credited on a release or master; not on `search artist\|label`. A broad match: see [search patterns](search-patterns.md#credit-track-and-title-searches) |
 | `--desc` | With `--sort`: descending (newest first) |
-| `--json` | [JSON output](json-output.md): what the text shows, plus `url` on each result, its Discogs web page |
+| `--json` | [JSON output](json-output.md): what the text shows, plus each result's `url`, its web page |
 | `--full` | With `--json`: the [complete record](json-output.md) |
 | `--limit` | Results per page, 1-100 (default: 5) |
 | `--max-requests` | Cap the command's HTTP sends. Only with a client-side scan (above), `--added-since`, `--owned` or `--wanted`. |
@@ -84,7 +85,7 @@ agent-discogs search [type] <query> [--flags]
 | `--page` | Page number, from 1. Rejected with a client-side scan (above) |
 | `--after` | Cursor copied from the previous `Next page:` / `Continue scan:` line. Only with a client-side scan (above) |
 | `--release-type` | `official` (default): no "Unofficial Release" tag, authorized or not; client-side scan, `≤N` total, continues with `--after`. `unofficial`: filtered by Discogs (`format=Unofficial Release`), exact total, pages with `--page`; with `--format` it falls back to the client-side scan. It lists bootlegs, counterfeits and pirates alike: to tell them apart, see Unofficial releases in the pressings skill. `all`: no filter. |
-| `--sort` | `date_added` only, and only on `search release ...`: order by when releases were added to Discogs (ascending; `--desc`: newest first). Undocumented by Discogs: if it drops it, results most likely come in relevance order with no error. Any other search, or `--desc` without `--sort`, fails with `invalid_argument` before any request. |
+| `--sort` | `date_added` only, and only on `search release ...`: order by when releases were added to Discogs (ascending; `--desc`: newest first). Undocumented: if Discogs drops it, results most likely come in relevance order with no error. Any other search, or `--desc` alone, is `invalid_argument`. |
 | `--title` | Match release titles, sent as `release_title` (`search artist\|label`: the name) |
 | `--track` | Match track titles; not on `search artist\|label` |
 
@@ -105,7 +106,7 @@ Any number of refs, or plain numeric IDs, run in sequence. Text blocks are blank
 
 `collection`, `lists` and `wantlist` take no ref (one is `invalid_argument`) and print one document, your own. `list` takes list ids, plain numbers only: lists have no ref prefix.
 
-`inventory` takes exactly one Discogs username in place of a ref, the seller's, not yours. Two, or a blank one, is `invalid_argument`, none a usage error (exit 2). One starting with `-` goes after `--` (`get inventory -- -name`); printed continuations do it for you.
+`inventory` takes exactly one Discogs username in place of a ref, the seller's, not yours. One starting with `-` goes after `--` (`get inventory -- -name`).
 
 ### Nouns
 
@@ -115,7 +116,7 @@ Any number of refs, or plain numeric IDs, run in sequence. Text blocks are blank
 - `label` (`@l`) — label profile, with Discogs' markup converted; `Parent:` and `Sub-labels:` with `[@l...]` refs. `URLs:` as for an artist.
 - `master` (`@m`) — a group of related releases: its listed year, the tracklist of its `Main release:`.
 - `release` (`@r`) — title, artists `[@a...]`, label `[@l...]` + catalog number, format (one entry per physical format: `2×Vinyl (LP, Album, 180g); CD (Album)`), country, release date, `Added: YYYY-MM-DD` (the day it was added to Discogs, in the timestamp's own offset; JSON `added` is the full RFC 3339 timestamp), genres and styles (`;`-separated), community stats, market summary, master ref, full tracklist. `--verbose` adds notes, credits, identifiers and companies (`Pressed By: <name> [@l...] (<catno>)`, one line per role). Use `-c -v` to compare pressings ([Flags](#flags)).
-- `releases` (`@a` or `@l`; a numeric ID is an artist) — paginated. `releases @a...` is the artist discography: ref, `[type]`, title, year, label, format, role, `have N · want N` (a master row: the master's, as Discogs sends them). `releases @l...` is the label catalogue: ref, title, artist, year, catalog number, format, `have N · want N`. No server-side filters or sorting there (API limit): `--year` is a client-side scan. Discogs sends some catalogue rows twice in a row: a row equal to the one before it is dropped, and the header notes `N repeated rows dropped` (JSON `pagination.duplicates_dropped`; totals still count them), so a page can be shorter than `--limit` (a `--year` page still fills). A pair split by a page break stays (`--limit 100` nearly always avoids it).
+- `releases` (`@a` or `@l`; a numeric ID is an artist) — paginated. `releases @a...` is the artist discography: ref, `[type]`, title, year, label, format, role, `have N · want N` (a master row: the master's, as Discogs sends them). `releases @l...` is the label catalogue: ref, title, artist, year, catalog number, format, `have N · want N`. No server-side filters or sorting there (API limit): `--year` is a client-side scan. Discogs repeats some catalogue rows: consecutive identical rows show once, and the header notes `N repeated rows dropped` (JSON `pagination.duplicates_dropped`; totals still count them), so a page can be shorter than `--limit` (a `--year` page still fills). A pair split by a page break stays (`--limit 100` nearly always avoids it).
 - `tracklist` (`@r`; shortcut `tracks`) — numbered tracklist with durations and per-track artists (for VA releases). Index tracks (a suite or medley) list their parts indented beneath them; in `--json` an index row has `"type": "index"` and nests its parts under `sub_tracks`.
 - `versions` (`@m`) — a master's versions, one row each: ref, year, country, label + catalog number, format, `have N · want N`. `--sort released` orders by listed date, no proof of the original (pressings, A3); `--market` adds each row's count for sale and lowest price. `--release-type` **defaults to `all`** here, unlike `search` ([its values](#additional-flags-for-versions)).
 
@@ -193,7 +194,7 @@ agent-discogs get releases @l647 --year 1999           # label catalogue; client
 
 **`auth whoami`** (read-only, any system: run it yourself) names the account behind the credentials in use: `User: vinyl_fan`, then `Auth: token (from the environment)`, or `oauth`, or `(from the macOS Keychain)`. `--json`: `{"username":"vinyl_fan","auth_mode":"token","source":"environment"}`, or `source` `keychain`. The answer is cached 6h per credentials: after a token was revoked or the user renamed, `agent-discogs --fresh auth whoami` asks Discogs again. Rejected credentials fail with `auth_required`; no other account is tried.
 
-**`auth login`** and **`auth logout`** are for the user, in their own terminal, on macOS only: never run them yourself. `auth login` asks for a personal access token, checks it with 1 uncached request and stores it in the login Keychain only if Discogs accepts it; under `--cached` it fails with `invalid_argument` before asking. `auth logout` removes it, without revoking it at Discogs. Elsewhere, both fail with `invalid_argument` and `DISCOGS_TOKEN` is the only way.
+**`auth login`** and **`auth logout`** are for the user, in their own terminal, on macOS only: never run them yourself. `auth login` asks for a personal access token, checks it with 1 uncached request and stores it in the login Keychain only if Discogs accepts it. `auth logout` removes it, without revoking it at Discogs. Elsewhere, both fail with `invalid_argument` and `DISCOGS_TOKEN` is the only way.
 
 ## status
 
@@ -207,7 +208,7 @@ The HTTP response cache lives at `$XDG_CACHE_HOME/agent-discogs` when `XDG_CACHE
 
 ## profile
 
-The user's own preferences, in one optional Markdown file: `$XDG_CONFIG_HOME/agent-discogs/collector.md` when `XDG_CONFIG_HOME` is an absolute path, otherwise `~/.config/agent-discogs/collector.md`. The three commands work offline and without credentials, and never change what another prints. When to run them: [collector-profile](collector-profile.md).
+The user's own preferences, in one optional Markdown file: `$XDG_CONFIG_HOME/agent-discogs/collector.md` when `XDG_CONFIG_HOME` is an absolute path, otherwise `~/.config/agent-discogs/collector.md`. The three commands work offline, without credentials. When to run them: [collector-profile](collector-profile.md).
 
 - `agent-discogs profile path` prints the path, whether or not the file exists.
 - `agent-discogs profile show` prints the Markdown, tabs as spaces and control characters escaped. No file: `No collector profile.` on stderr, exit 0. An empty file prints nothing.
@@ -222,7 +223,7 @@ agent-discogs skills list --json   # [{"name":...,"description":...,"version":..
 agent-discogs skills path          # directory holding the bundled skills; with a name, that skill's
 ```
 
-An unknown skill or `--ref` name exits 1 and lists the valid ones on stderr. `--ref` takes a name, not a path, and not with `--full` (exit 2).
+An unknown skill or `--ref` name exits 1 and lists the valid ones. `--ref` takes a name, not a path, and not with `--full` (exit 2).
 
 ## Aliases
 

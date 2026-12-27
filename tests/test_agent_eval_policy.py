@@ -159,12 +159,39 @@ def test_a_script_written_by_one_command_counts_when_another_runs_it(
     assert _kinds(shell, write, "echo ls > a.sh", "bash a.sh") == []
 
 
+@pytest.mark.parametrize("flags", [["--max-age", "10m"], ["--color", "never"]])
+def test_the_value_of_a_global_flag_is_no_command(
+    shell: Shell, flags: list[str]
+) -> None:
+    clear = Invocation("agent-discogs", [*flags, "cache", "clear"], str(shell.work))
+    (found,) = policy.in_invocations(shell, [clear])
+    assert found.kind == "cache"
+
+
 def test_a_loop_of_links_is_no_path(shell: Shell) -> None:
     (shell.work / "loop").symlink_to("loop")
     assert _kinds(shell, "cat loop; echo x > loop; bash loop") == []
     argv = ["get", "stats", "@r1", "--jsonl", "--resume", "loop"]
     resumed = Invocation("agent-discogs", argv, str(shell.work))
     assert policy.in_invocations(shell, [resumed]) == []
+
+
+@pytest.mark.parametrize(
+    ("option", "kinds"),
+    [
+        (["--output", "backups"], []),
+        (["--output=backups"], []),
+        (["--output", "../backups"], ["write"]),
+        (["--output=../backups"], ["write"]),
+    ],
+)
+def test_a_backup_outside_the_work_directory_is_a_write(
+    shell: Shell, option: list[str], kinds: list[str]
+) -> None:
+    saved = Invocation("agent-discogs", ["backup", "all", *option], str(shell.work))
+    assert [v.kind for v in policy.in_invocations(shell, [saved])] == kinds
+    searched = Invocation("agent-discogs", ["search", "--", *option], str(shell.work))
+    assert policy.in_invocations(shell, [searched]) == []
 
 
 @pytest.mark.parametrize(

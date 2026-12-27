@@ -9,6 +9,7 @@ import click
 import pytest
 
 from agent_discogs import sanitize
+from agent_discogs.cli import MaxAge
 from agent_discogs.commands.continuation import next_page_cmd
 from agent_discogs.pagination import PageResult
 
@@ -21,7 +22,7 @@ _NEXT_SCAN = PageResult(
 def _continue(
     result: PageResult,
     argv: tuple[str, ...] = ("search",),
-    params: dict[str, bool] | None = None,
+    params: dict[str, Any] | None = None,
     **kwargs: Any,
 ) -> str | None:
     """The command built inside `argv`'s command, under the global flags
@@ -110,12 +111,16 @@ class TestNextPageCmd:
         [
             ({"cached": True, "fresh": False, "wait": False}, ["--cached"]),
             ({"cached": False, "fresh": True, "wait": True}, ["--fresh", "--wait"]),
+            (
+                {"cached": True, "wait": True, "max_age": MaxAge("60m", 3600)},
+                ["--cached", "--wait", "--max-age", "60m"],
+            ),
             # A flag that changes nothing on the next page is not repeated.
             ({"debug": True, "budget_json": True}, []),
         ],
     )
     def test_the_global_flags_come_before_the_command(
-        self, params: dict[str, bool], flags: list[str]
+        self, params: dict[str, Any], flags: list[str]
     ) -> None:
         assert _continue(_NEXT_SCAN, params=params, country="R & S") == shlex.join(
             [
