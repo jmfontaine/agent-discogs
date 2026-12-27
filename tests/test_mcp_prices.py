@@ -167,7 +167,8 @@ def test_suggestions_keep_their_currency_and_a_zero(api: _FakeAPI) -> None:
     assert priced["market"] == {"for_sale": 6, "lowest": 9.99, "currency": "GBP"}
     assert "suggestions" not in uncounted
     assert uncounted["market"] == {"for_sale": 2}
-    # Discogs gave no count, and only for one of them a reason.
+    # Discogs gave no count, which the statistics show as 0, and only for one of them
+    # a reason.
     assert not {"suggestions", "market"} & set(nothing)
     assert blocked["market"] == {"blocked": True}
     assert len(api.sends) == 12

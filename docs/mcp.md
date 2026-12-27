@@ -273,7 +273,7 @@ A row is the one that `get versions --json` prints. `master` is the ref of the m
 
 - `next` is about the list: it goes to the rows that follow. `market_read.next` repeats these rows for the numbers that are left. It is null with `"cache": "fresh"` or `"max_age_seconds": 0`: such a call uses no cached answer, so it would start over.
 - `stop` is the one of the list, or that of the numbers when only they stopped. Then `next` is null on the last page of the list, and `market_read.next` is the way to go on.
-- `market` has `for_sale`, 0 included. `lowest` and its `currency` are left out when nothing is for sale or Discogs gave no price. `blocked` is true for a release that Discogs does not allow to be sold.
+- `market` has `for_sale`, which is also 0 when Discogs gives no count. `lowest` and its `currency` are left out when nothing is for sale or Discogs gave no price. `blocked` is true for a release that Discogs does not allow to be sold.
 - Under `"cache": "cached"`, a row whose numbers the cache does not have has an `error` in place of `market`, and `rows_missed` counts it. That stops nothing.
 - `market_read` is null when `market` was not asked for or no row was listed. `master`, `listing_complete` and `market_read` are absent when the whole call failed. Any other failure of a lookup, such as a server error, fails the call. What was read stays in the cache unless the call was `fresh`.
 
@@ -306,7 +306,7 @@ Reads what the Marketplace offers of one or more releases now, with their commun
 ```
 
 - `lowest` is what the cheapest seller asks, not what a copy sold for. Discogs does not say which copy it is, in what condition, or where.
-- A `for_sale` of 0 means that no copy is for sale. `blocked` is the only sign of why: it is true when Discogs does not allow the release to be sold.
+- A `for_sale` of 0 means that Discogs counts no copy for sale, or gives no count. `blocked` is the only sign of why: it is true when Discogs does not allow the release to be sold.
 - `lowest` and `currency` are left out when nothing is for sale or Discogs gave no price. That is not a price of 0.
 - The tool needs no user and no seller settings, and it never asks for a price suggestion. The `lowest` in the `market` of `get_details` comes without its currency; use this tool when the currency matters.
 

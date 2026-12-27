@@ -125,7 +125,8 @@ class Market(Document):
 
     for_sale: int | None = Field(
         None,
-        description="Copies for sale, 0 included. Left out: Discogs gave no count.",
+        description="Copies for sale. When Discogs gives no count, market statistics "
+        "and versions show 0, and price suggestions leave the field out.",
     )
     lowest: float | None = Field(
         None, description="Left out: no copy for sale, or Discogs gave no price."
