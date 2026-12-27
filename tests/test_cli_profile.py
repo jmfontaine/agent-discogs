@@ -115,7 +115,7 @@ def test_init_says_why_it_could_not_create_the_file(
     def _refuse(*_: object) -> None:
         raise PermissionError(13, "Permission denied")
 
-    monkeypatch.setattr(os, "open", _refuse)
+    monkeypatch.setattr(collector_profile, "open_new", _refuse)
     assert text_error(_run("init")) == (
         f"✗ Cannot create {file}: Permission denied. Check the directories that "
         "lead to it, their permissions and the free space, or set "
