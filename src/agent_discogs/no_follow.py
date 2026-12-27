@@ -6,7 +6,6 @@ file descriptor that no child inherits, for binary data, and raise `OSError`."""
 
 from __future__ import annotations
 
-import ctypes
 import errno
 import os
 import stat
@@ -17,6 +16,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 if sys.platform == "win32":
+    import ctypes
     import msvcrt
     from ctypes import wintypes
 
