@@ -211,7 +211,7 @@ A failure exits 1 with a `✗` line that says what to do: relay it. A profile ma
 
 ## mcp
 
-`agent-discogs mcp serve` is a server that an MCP client starts itself: never run it to read Discogs. To set one up for the user, read `agent-discogs mcp serve --help`. Its one tool, `get_details`, reads releases, 10 requests a call by default.
+`agent-discogs mcp serve` is a server that an MCP client starts itself: never run it to read Discogs. To set one up for the user, read `agent-discogs mcp serve --help`. Its one tool, `get_details`, reads releases, 10 requests a call by default, none after a 429.
 
 ## skills
 

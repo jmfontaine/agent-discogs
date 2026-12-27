@@ -55,13 +55,15 @@ class Discogs:
         sdk.respond = self._respond
 
     def _respond(self, request: httpx2.Request) -> httpx2.Response:
-        path, sent_by = request.url.path, request.headers["Authorization"]
+        path, sent_by = request.url.path, request.headers.get("Authorization", "")
         self.asked.append((path, sent_by.removeprefix("Discogs token=")))
         if path == self.held:
             self.arrived.set()
             assert self.release.wait(WAIT)
         if path in self.failing:
-            return httpx2.Response(self.failing[path], json={"message": "no"})
+            status = self.failing[path]
+            headers = {"Retry-After": "7"} if status == 429 else {}
+            return httpx2.Response(status, headers=headers, json={"message": "no"})
         if path == "/oauth/identity":
             return httpx2.Response(200, json={"id": 1, "username": self.asked[-1][1]})
         if path == "/database/search":
@@ -214,13 +216,75 @@ def test_cached_refs_are_free_after_the_last_request(discogs: Discogs) -> None:
 
 
 def test_a_failed_request_counts_and_is_not_sent_again(discogs: Discogs) -> None:
-    discogs.failing = {"/releases/1": 500, "/releases/2": 429}
+    discogs.failing = {"/releases/1": 500, "/releases/2": 404}
     answer = details_of("@r1", "@r2", "@r3", max_requests=2)
-    assert statuses(answer) == [("@r1", "api_error"), ("@r2", "rate_limited")]
+    assert statuses(answer) == [("@r1", "api_error"), ("@r2", "not_found")]
     assert (answer["stop"]["reason"], answer["error"]) == ("max_requests", None)
     assert answer["next"]["arguments"]["refs"] == ["@r3"]
-    assert (answer["cost"]["requests"], answer["cost"]["rate_limited"]) == (2, 1)
+    assert answer["cost"]["requests"] == 2
     assert discogs.paths == ["/releases/1", "/releases/2"]
+
+
+@pytest.mark.parametrize("cap", [2, 5])
+def test_nothing_is_sent_after_a_rate_limit(cap: int, discogs: Discogs) -> None:
+    discogs.failing = {"/releases/2": 429}
+
+    async def _steps(client: Client) -> Any:
+        refs = ["@r1", "@r2", "@r3", "@r1", "@r2"]
+        stopped = await client.call_tool(
+            "get_details", {"refs": refs, "max_requests": cap, "max_age_seconds": 600}
+        )
+        sent = list(discogs.paths)
+        discogs.failing = {}
+        following = stopped.structured_content["next"]
+        rest = await client.call_tool(following["tool"], following["arguments"])
+        return stopped, sent, rest.structured_content
+
+    result, sent, rest = session(_steps)
+    answer = result.structured_content
+    assert sent == ["/releases/1", "/releases/2"]
+    # What was read is kept and usable, and so is the reason of the refused ref.
+    assert not result.is_error
+    assert statuses(answer) == [("@r1", "found"), ("@r2", "rate_limited")]
+    assert (answer["complete"], answer["error"]) == (False, None)
+    assert (answer["cost"]["requests"], answer["cost"]["rate_limited"]) == (2, 1)
+    # The wait is Discogs' own, wherever a client looks for it.
+    stop = answer["stop"]
+    assert (stop["reason"], stop["retry_after"]) == ("rate_limited", 7)
+    assert answer["results"][1]["error"]["retry_after"] == 7
+    assert "Wait 7 seconds" in stop["advice"]
+    assert f"Stopped early (rate_limited): {stop['advice']}" in result.content[0].text
+    # The refused ref is read again, and the ones after it for the first time.
+    assert answer["next"]["arguments"] == {
+        "refs": ["@r2", "@r3", "@r1", "@r2"],
+        "max_requests": cap,
+        "max_age_seconds": 600,
+    }
+    assert [ref for ref, _ in statuses(rest)] == ["@r2", "@r3", "@r1", "@r2"]
+    assert (rest["complete"], rest["next"]) == (True, None)
+    assert discogs.paths[2:] == ["/releases/2", "/releases/3"]
+
+
+def test_a_call_with_nothing_but_a_rate_limit_failed(discogs: Discogs) -> None:
+    discogs.failing = {"/releases/1": 429}
+
+    async def _steps(client: Client) -> Any:
+        return await client.call_tool("get_details", {"refs": ["@r1", "@r2"]})
+
+    result = session(_steps)
+    assert result.is_error
+    assert result.structured_content["next"]["arguments"] == {"refs": ["@r1", "@r2"]}
+    assert discogs.paths == ["/releases/1"]
+
+
+def test_a_rate_limit_for_want_of_credentials_says_to_set_them(
+    discogs: Discogs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DISCOGS_TOKEN")
+    discogs.failing = {"/releases/1": 429}
+    stop = details_of("@r1")["stop"]
+    assert "without credentials" in stop["advice"]
+    assert "Wait" not in stop["advice"]
 
 
 @pytest.mark.parametrize("cap", [0, -1, 1.5, "5", True])
@@ -363,7 +427,9 @@ def test_the_policies_over_a_cold_a_warm_and_a_stale_cache(
     assert len(discogs.asked) == 3
 
 
-def test_a_ref_the_cache_does_not_have_fails_alone(discogs: Discogs) -> None:
+def test_a_ref_the_cache_does_not_have_fails_alone(
+    discogs: Discogs, caplog: pytest.LogCaptureFixture
+) -> None:
     async def _steps(client: Client) -> Any:
         await ask(client, "@r1")
         return await ask(client, "@r2", "@r1", cache="cached")
@@ -371,6 +437,7 @@ def test_a_ref_the_cache_does_not_have_fails_alone(discogs: Discogs) -> None:
     answer = session(_steps)
     assert statuses(answer) == [("@r2", "cache_miss"), ("@r1", "found")]
     assert "Discogs was not asked" in answer["results"][0]["error"]["message"]
+    assert caplog.text == ""  # the answer says it all
     assert answer["complete"] is True
     assert discogs.paths == ["/releases/1"]
 

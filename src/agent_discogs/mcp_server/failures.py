@@ -160,8 +160,10 @@ def _wrong_ref(problem: RefProblem) -> tuple[str, str]:
 
 def describe(failure: Failure) -> Fault:
     """`failure` as a client reads it, without a path, an exception or a credential.
-    What the failing side said is logged; `errors.classify()` hid the credentials."""
-    if failure.detail and failure.ref_problem is None:
+    What the failing side said is logged; `errors.classify()` hid the credentials. For a
+    ref of the wrong kind or a miss of the cache, the answer already says it all."""
+    told = failure.ref_problem is not None or failure.code == "cache_miss"
+    if failure.detail and not told:
         where = "" if failure.path is None else f" ({failure.path})"
         _LOG.warning("%s: %s", failure.code, sanitize.line(failure.detail + where))
     message, advice = _wording(failure)

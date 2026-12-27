@@ -257,6 +257,16 @@ def stopped(reason: StopReason, retry_after: int | None, *, resumable: bool) -> 
     )
 
 
+def rate_limited(error: Fault) -> Stop:
+    """The stop of a batch at the input whose 429 is `error`. Its advice is that of the
+    error, which knows the credentials: without any, waiting does not help."""
+    advice = (
+        f"{error.message} This call sent nothing after that. {error.advice} The call "
+        "is in `next`, from the input that was refused on."
+    )
+    return Stop(reason="rate_limited", advice=advice, retry_after=error.retry_after)
+
+
 def page_of(
     read: PageResult, tool: str, arguments: dict[str, Any]
 ) -> tuple[Page, Stop | None, Continuation | None]:
