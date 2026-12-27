@@ -10,14 +10,34 @@ import contextlib
 import errno
 import os
 import secrets
+import sys
 from typing import TYPE_CHECKING
 
 from agent_discogs.no_follow import open_new
+
+try:
+    import ctypes
+except ImportError:  # a Python built without it
+    ctypes = None
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 _OWNER_DIRECTORY = 0o700
+# The C call that renames a file unless the name is taken, by platform, with what
+# goes before each path (AT_FDCWD) and the flag that asks for it.
+_RENAMES: dict[str, tuple[str, tuple[int, ...], int]] = {
+    "darwin": ("renamex_np", (), 0x4),  # RENAME_EXCL
+    "linux": ("renameat2", (-100,), 0x1),  # RENAME_NOREPLACE
+}
+# What the call says on a file system, or a kernel, that cannot do it, and what
+# a hard link says there.
+_UNSUPPORTED = {errno.EINVAL, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP}
+_NO_LINKS = {*_UNSUPPORTED, errno.EPERM}
+_NO_SAFE_NAME = (
+    "its file system cannot add a finished file without a risk to the others; "
+    "use a directory on another one"
+)
 
 
 class BackupFileError(Exception):
@@ -33,22 +53,37 @@ class BackupFileError(Exception):
 def make_directory(directory: Path) -> None:
     """Create `directory` and those that lead to it, when missing, each for its
     owner only where the system has file modes. One that exists stays as it is.
-    One that takes no new file is refused now, before a caller spends requests on
-    what it could not save."""
+    One where `publish()` could not add a file is refused now, before a caller
+    spends requests on what it could not save."""
     try:
         for path in (*reversed(directory.parents), directory):
             path.mkdir(_OWNER_DIRECTORY, exist_ok=True)
-        if not os.access(directory, os.W_OK | os.X_OK):
-            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
+        _try_names(directory)
     except OSError as e:
         raise BackupFileError(directory, e) from e
+
+
+def _try_names(directory: Path) -> None:
+    """Give an empty file of ours a second name, as `publish()` does with the
+    backup, then remove it. Both are names of temporary files."""
+    token = secrets.token_hex(8)
+    first, second = (directory / f".check-{n}.{token}.partial" for n in (1, 2))
+    fd = open_new(first)
+    given = False
+    try:
+        os.close(fd)
+        given = _give_name(first, second)
+    finally:  # only the one that is ours
+        (second if given else first).unlink(missing_ok=True)
 
 
 def publish(directory: Path, name: str, content: bytes) -> Path:
     """Write `content` to a new file in `directory`, readable by its owner only
     where the system has file modes, and return its path: `<name>.json`, or
-    `<name>-2.json` and so on when that is taken. An interruption leaves no file
-    either; a killed process can leave the temporary one, `.<name>.*.partial`."""
+    `<name>-2.json` and so on when that is taken. The final name appears with the
+    whole file or not at all, whatever interrupts this: an interruption right after
+    that leaves the file. A killed process can leave the temporary one,
+    `.<name>.*.partial`."""
     # A name of its own, so two backups never write to the same file.
     partial = directory / f".{name}.{secrets.token_hex(8)}.partial"
     try:
@@ -62,37 +97,55 @@ def publish(directory: Path, name: str, content: bytes) -> Path:
             while not _give_name(partial, path):
                 number += 1
                 path = directory / f"{name}-{number}.json"
-        finally:
-            with contextlib.suppress(OSError):  # gone, once renamed
+        except BaseException:
+            with contextlib.suppress(OSError):
                 partial.unlink()
+            raise
     except OSError as e:
         raise BackupFileError(directory, e) from e
     return path
 
 
 def _give_name(partial: Path, path: Path) -> bool:
-    """Give a written file its final name, unless it is taken: whether it was
-    free."""
+    """Give a written file its final name in place of the temporary one, unless
+    it is taken: whether it was free. The system refuses a taken name in the one
+    step that gives it, so the name never holds anything but the whole file."""
     try:
         path.hardlink_to(partial)
     except FileExistsError:
         return False
-    except (OSError, NotImplementedError):
-        return _rename(partial, path)
+    except (OSError, NotImplementedError) as no_link:
+        try:
+            _rename(partial, path)
+        except FileExistsError:
+            return False
+        except OSError as no_rename:
+            if no_rename.errno not in _UNSUPPORTED:
+                raise
+            # A full disk, say, is no lack of hard links: it keeps its own reason.
+            if isinstance(no_link, OSError) and no_link.errno not in _NO_LINKS:
+                raise no_link from None
+            raise OSError(no_rename.errno, _NO_SAFE_NAME) from None
+    else:
+        with contextlib.suppress(OSError):
+            partial.unlink()
     return True
 
 
-def _rename(partial: Path, path: Path) -> bool:
-    """`_give_name()` on a file system without hard links. A rename can replace a
-    file, so an empty one of ours takes the name first, for it to replace."""
-    try:
-        fd = open_new(path)
-    except FileExistsError:
-        return False
-    try:
-        os.close(fd)
-        partial.replace(path)
-    except BaseException:
-        path.unlink()
-        raise
-    return True
+def _rename(partial: Path, path: Path) -> None:
+    """Rename a file, unless the name is taken, which is a `FileExistsError`.
+    Python's own rename replaces a file everywhere but on Windows, so elsewhere
+    this is the system's call, and an error of `_UNSUPPORTED` where there is
+    none."""
+    if sys.platform == "win32":
+        partial.rename(path)
+        return
+    call = None
+    if ctypes is not None and sys.platform in _RENAMES:
+        name, start, flag = _RENAMES[sys.platform]
+        call = getattr(ctypes.CDLL(None, use_errno=True), name, None)
+    if ctypes is None or call is None:
+        raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP))
+    if call(*start, os.fsencode(partial), *start, os.fsencode(path), flag) != 0:
+        number = ctypes.get_errno()
+        raise OSError(number, os.strerror(number))
