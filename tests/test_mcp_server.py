@@ -24,10 +24,10 @@ from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from agent_discogs.mcp_server.server import build
+from agent_discogs.mcp_server.tools import TOOLS
 
 SERVE = [sys.executable, "-m", "agent_discogs", "mcp", "serve"]
 VERSION = importlib.metadata.version("agent-discogs")
-TOOLS = ["get_details", "search"]
 
 
 def ask(question: Callable[[Client], Awaitable[Any]]) -> Any:
@@ -47,7 +47,7 @@ def test_a_client_discovers_the_identity_and_only_what_is_served() -> None:
     info, capabilities, listed = ask(_discover)
     assert (info.name, info.version) == ("agent-discogs", VERSION)
     assert set(capabilities.model_dump(exclude_none=True)) == {"tools"}
-    assert [tool.name for tool in listed.tools] == TOOLS
+    assert [tool.name for tool in listed.tools] == list(TOOLS)
 
 
 @pytest.fixture
@@ -74,7 +74,7 @@ def test_an_sdk_client_starts_the_process_and_discovers_it(
 
     info, listed = asyncio.run(_discover())
     assert info.version == VERSION
-    assert [tool.name for tool in listed.tools] == TOOLS
+    assert [tool.name for tool in listed.tools] == list(TOOLS)
     assert (tmp_path / "stderr").read_text() == ""
 
 
@@ -146,7 +146,7 @@ def test_the_process_writes_only_messages_and_stops_when_stdin_closes(
     log = tmp_path / "stderr"
     answers = exchange(messages, home, log)
     assert answers[1]["result"]["serverInfo"]["version"] == VERSION
-    assert [tool["name"] for tool in answers[2]["result"]["tools"]] == TOOLS
+    assert [tool["name"] for tool in answers[2]["result"]["tools"]] == list(TOOLS)
     assert answers[3]["error"]["code"] == -32601  # method not found
     assert answers[4]["error"]["code"] == -32600  # invalid request
     # A call the protocol cannot read, and one to a tool there is not, are errors of

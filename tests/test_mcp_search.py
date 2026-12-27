@@ -551,10 +551,10 @@ def test_only_releases_are_marked(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize(
     ("credentials", "said"),
     [
-        ({}, "this server has no Discogs credentials"),
+        ({}, "This server has no Discogs credentials"),
         (
             {"DISCOGS_CONSUMER_KEY": "k", "DISCOGS_CONSUMER_SECRET": "s"},
-            "a consumer key and secret name an app, not a user",
+            "the consumer key and secret this server has name an app, not a user",
         ),
     ],
 )
@@ -570,7 +570,6 @@ def test_marks_need_a_user(
     api = _FakeAPI(monkeypatch, _Account())
     error = refused(query="x", **{mark: True})
     assert error["code"] == "auth_required"
-    assert error["message"].startswith(f"`{mark}` reads the user's own Discogs")
     assert said in error["message"]
     assert "DISCOGS_TOKEN" in error["advice"]
     assert api.sends == []

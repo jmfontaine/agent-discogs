@@ -21,7 +21,7 @@ from agent_discogs.mcp_server.contract import (
     Stop,
     cost_of,
     page_of,
-    typed,
+    projected,
 )
 from agent_discogs.pagination import DEFAULT_LIMIT, MAX_LIMIT, ScanStop
 from agent_discogs.projections import (
@@ -422,7 +422,7 @@ def _results(call: Call, rows: list[dict[str, Any]], **answer: Any) -> Results:
         **answer,
     }
     return Results(
-        results=[typed(Row, row) for row in rows],
+        results=[projected(Row, row) for row in rows],
         complete=known["stop"] is None,
         error=None,
         cost=cost_of(call.invocation.trace),

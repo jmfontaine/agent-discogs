@@ -28,7 +28,7 @@ from agent_discogs.mcp_server import details
 from agent_discogs.mcp_server.contract import Answer, Call, cost_of, page_of
 from agent_discogs.mcp_server.failures import describe
 from agent_discogs.mcp_server.server import build
-from agent_discogs.mcp_server.tools import Tool
+from agent_discogs.mcp_server.tools import TOOLS, Tool
 from agent_discogs.pagination import PageResult, ScanStop
 from tests.conftest import FakeKeychain, RealSdk, ReleaseCatalogue, call_tool
 
@@ -234,9 +234,8 @@ def test_an_unknown_tool_is_a_protocol_error() -> None:
             return caught.value
 
     error = asyncio.run(_run())
-    assert (error.code, error.message) == (
-        *(-32602, "Unknown tool. There is: get_details, search."),
-    )
+    assert error.code == -32602
+    assert error.message == f"Unknown tool. There is: {', '.join(TOOLS)}."
 
 
 def test_a_ref_of_another_kind_fails_alone(
@@ -253,7 +252,7 @@ def test_a_ref_of_another_kind_fails_alone(
 def test_the_guide_shows_the_answer_a_client_gets(real_sdk: RealSdk) -> None:
     guide = (ROOT / "docs" / "mcp.md").read_text(encoding="utf-8")
     blocks = re.findall(r"```json\n(.*?)```", guide, re.DOTALL)
-    (shown,) = [json.loads(block) for block in blocks if '"results"' in block]
+    shown, *_ = [json.loads(block) for block in blocks if '"results"' in block]
     release = {"id": 847868, "title": "The Downward Spiral", "year": 1994}
     headers = {
         "X-Discogs-Ratelimit": "60",
@@ -265,7 +264,7 @@ def test_the_guide_shows_the_answer_a_client_gets(real_sdk: RealSdk) -> None:
     )
     assert details_of(*(r["ref"] for r in shown["results"])) == shown
 
-    (capped,) = [json.loads(block) for block in blocks if '"stop": {' in block]
+    capped, *_ = [json.loads(block) for block in blocks if '"stop": {' in block]
     given = {"refs": ["@r847868", "@r352665"], "max_requests": 1, "cache": "fresh"}
     answer = call_tool("get_details", given).structured_content
     del answer["next"]["arguments"]["cache"]

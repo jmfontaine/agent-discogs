@@ -1,10 +1,14 @@
-"""`get_details`: what Discogs knows about the releases the client names."""
+"""`get_details`: what Discogs knows about the releases the client names.
+
+What every tool over release refs shares is here too: their `Arguments`, `Failed`,
+`RefsAnswer`, `read_refs()` and `summarize()`."""
 
 from __future__ import annotations
 
 import contextlib
 import re
-from typing import TYPE_CHECKING, Annotated, Literal
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Annotated, Literal, TypeVar
 
 from pydantic import AfterValidator, Field, WithJsonSchema
 
@@ -20,9 +24,9 @@ from agent_discogs.mcp_server.contract import (
     Fault,
     Stop,
     cost_of,
+    projected,
     rate_limited,
     stopped,
-    typed,
 )
 from agent_discogs.mcp_server.failures import describe
 from agent_discogs.projections import project_release
@@ -30,6 +34,9 @@ from agent_discogs.releases import read_release
 
 if TYPE_CHECKING:
     from agent_discogs.refs import Target
+
+T = TypeVar("T")
+FoundT = TypeVar("FoundT")
 
 NAME = "get_details"
 DESCRIPTION = (
@@ -112,6 +119,26 @@ class ForSale(Document):
     lowest: float | None = None
 
 
+class Market(Document):
+    """A release's copies on the Marketplace now, whatever their condition and wherever
+    they are. `lowest` is what the cheapest seller asks, not what anyone paid."""
+
+    for_sale: int | None = Field(
+        None,
+        description="Copies for sale. When Discogs gives no count, market statistics "
+        "and versions show 0, and price suggestions leave the field out.",
+    )
+    lowest: float | None = Field(
+        None, description="Left out: no copy for sale, or Discogs gave no price."
+    )
+    currency: str | None = Field(None, description="Of `lowest`.")
+    blocked: bool | None = Field(
+        None,
+        description="True: Discogs does not allow the release to be sold. No other "
+        "field says why there is no copy for sale.",
+    )
+
+
 class Release(Document):
     """A release. A field Discogs has no value for is left out."""
 
@@ -147,10 +174,8 @@ class Failed(Document):
     error: Fault
 
 
-class Details(Answer):
-    """One result per ref that was read, in the order of `refs`."""
-
-    results: list[Found | Failed]
+class RefsAnswer(Answer):
+    """The base of an answer with one result per ref that was read."""
 
     @property
     def failed(self) -> bool:
@@ -159,38 +184,48 @@ class Details(Answer):
         return super().failed or (
             over
             and bool(self.results)
-            and all(r.status == "failed" for r in self.results)
+            and all(isinstance(r, Failed) for r in self.results)
         )
 
 
-def _left(arguments: Arguments, position: int) -> Continuation:
+class Details(RefsAnswer):
+    """One result per ref that was read, in the order of `refs`."""
+
+    results: list[Found | Failed]
+
+
+def _left(tool: str, arguments: Arguments, position: int) -> Continuation:
     """The same call, for the ref at `position` and those after it."""
     left = arguments.model_dump(exclude_unset=True)
     left["refs"] = arguments.refs[position - 1 :]
-    return Continuation(tool=NAME, arguments=left)
+    return Continuation(tool=tool, arguments=left)
 
 
-def get_details(call: Call, arguments: Arguments) -> Details:
-    invocation = call.invocation
-
-    def _read(target: Target) -> Read[Release]:
-        release = read_release(invocation, target.id).release
-        return Read(typed(Release, project_release(release)))
-
-    results: list[Found | Failed] = []
+def read_refs(
+    call: Call,
+    lookup: str,
+    tool: str,
+    arguments: Arguments,
+    read: Callable[[Target], Read[T]],
+    found: Callable[[int, str, T], FoundT],
+) -> tuple[list[FoundT | Failed], Stop | None, Continuation | None]:
+    """The `results`, `stop` and `next` of `tool` over the refs of `arguments`: what
+    `read` gives for each, made into a result by `found` from its position and ref, or
+    why it failed. A ref that the cap or a 429 cuts short is the first of `next`."""
+    results: list[FoundT | Failed] = []
     stop: Stop | None = None
     onward: Continuation | None = None
     inputs = call.each(enumerate(arguments.refs, 1))
     batch = run_batch(
-        *(invocation, "release", inputs, _read), max_requests=arguments.cap
+        *(call.invocation, lookup, inputs, read), max_requests=arguments.cap
     )
     with contextlib.closing(batch):
         for outcome in batch:
             position, ref = outcome.position, outcome.ref
             if outcome.refused:
-                # The last outcome: nothing of this ref was read, nor of those after.
+                # The last outcome: no answer for this ref, nor for those after.
                 stop = stopped("max_requests", None, resumable=True)
-                onward = _left(arguments, position)
+                onward = _left(tool, arguments, position)
             elif outcome.failure is not None:
                 error = describe(outcome.failure)
                 results.append(
@@ -199,13 +234,24 @@ def get_details(call: Call, arguments: Arguments) -> Details:
                 if error.code == "rate_limited":
                     # The batch would ask for the later refs too: end it here.
                     stop = rate_limited(error)
-                    onward = _left(arguments, position)
+                    onward = _left(tool, arguments, position)
                     break
             elif outcome.result is not None:
-                release = outcome.result
-                results.append(
-                    Found(position=position, ref=ref, status="found", release=release)
-                )
+                results.append(found(position, ref, outcome.result))
+    return results, stop, onward
+
+
+def get_details(call: Call, arguments: Arguments) -> Details:
+    invocation = call.invocation
+
+    def _read(target: Target) -> Read[Release]:
+        release = read_release(invocation, target.id).release
+        return Read(projected(Release, project_release(release)))
+
+    def _found(position: int, ref: str, release: Release) -> Found:
+        return Found(position=position, ref=ref, status="found", release=release)
+
+    results, stop, onward = read_refs(call, "release", NAME, arguments, _read, _found)
     return Details(
         results=results,
         page=None,
@@ -217,10 +263,10 @@ def get_details(call: Call, arguments: Arguments) -> Details:
     )
 
 
-def summarize(details: Details) -> list[str]:
-    """The lines about the results of `details`, for a client that shows only text."""
-    failures = [r for r in details.results if isinstance(r, Failed)]
-    found = len(details.results) - len(failures)
+def summarize(answer: RefsAnswer) -> list[str]:
+    """The lines about the results of `answer`, for a client that shows only text."""
+    failures = [r for r in answer.results if isinstance(r, Failed)]
+    found = len(answer.results) - len(failures)
     return [
         f"{found} found, {len(failures)} failed.",
         *(
