@@ -77,7 +77,7 @@ Entry point: `main()` in `src/agent_discogs/cli.py`, for the console script and 
 - `mcp_server/search.py` is `search`: `searches.run_search()`, whose checks (`check_search()`) run on the arguments, before the call has an `Invocation`; `_problem()` words them. Its rows are those of `search --json`, as the `Row` model, which needs a field for each one of the two projections. A read of the user's own list, or a search by date, that stopped has no `next` of its own: the same call reads further from the cache (`_repeatable()`), and a mark it left undecided is null.
 - `mcp_server/failures.py` is the server's `error_view`: `describe()` words a `Failure` for an agent that runs no command. What the failing side said (Discogs, the network, the system) goes to the log on stderr, never into an answer.
 - A call sends nothing after a 429. `run_batch()` goes on to the later inputs, as the CLI does, so a tool over several inputs ends the batch itself: `contract.rate_limited()` is its stop, and `next` starts at the refused input.
-- A tool never takes a credential, a path or a command. A new tool, or a change to one, updates its fields and example in `docs/mcp.md`, and the `## mcp` section of `core`'s `references/commands.md`.
+- A tool never takes a credential, a path or a command. A new tool, or a change to one, updates its fields and example in `docs/mcp.md`. The `## mcp` section of `core`'s `references/commands.md` names no tool: it tells the reader to ask the server.
 
 ### Command Modules
 

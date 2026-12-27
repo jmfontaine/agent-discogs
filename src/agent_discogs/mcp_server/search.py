@@ -16,6 +16,7 @@ from agent_discogs.mcp_server.contract import (
     Answer,
     Call,
     Capped,
+    Continuation,
     Document,
     Stop,
     cost_of,
@@ -333,6 +334,10 @@ class Results(Answer):
     window: Window | None = Field(description="With `added_since`.")
 
 
+def _wait(seconds: int | None) -> str:
+    return "Wait a minute" if seconds is None else f"Wait {seconds} seconds"
+
+
 def _repeatable(stop: ScanStop, arguments: Arguments) -> Stop:
     """The stop of a read that no cursor continues, only the same call: the answers
     the cache kept take it further."""
@@ -351,17 +356,15 @@ def _repeatable(stop: ScanStop, arguments: Arguments) -> Stop:
                 " An answer older than `max_age_seconds` is asked for again: raise "
                 "either one if the call gets no further."
             )
-    seconds = stop.retry_after
-    wait = "a minute" if seconds is None else f"{seconds} seconds"
     advice = {
         "max_requests": f"The request cap of this call is spent. {again}",
-        "rate_limited": f"Discogs' rate limit is spent. Wait {wait}, then make the "
-        "same call again.",
-        "listing_changed": "It changed while it was read, so its pages do not fit "
-        'together. Make the same call with `cache` set to "fresh" and no '
-        "`max_age_seconds`.",
+        "rate_limited": f"Discogs' rate limit is spent. {_wait(stop.retry_after)}, "
+        "then make the same call again.",
+        "listing_changed": "The list changed while it was read, so its pages do not "
+        'fit together. Make the same call with `cache` set to "fresh", no '
+        "`max_age_seconds`, and a `max_requests` that covers all of it.",
     }[stop.reason]
-    return Stop(reason=stop.reason, advice=advice, retry_after=seconds)
+    return Stop(reason=stop.reason, advice=advice, retry_after=stop.retry_after)
 
 
 def _list_read(
@@ -375,22 +378,42 @@ def _list_read(
     )
 
 
-def _marks_stop(stop: Stop | None, lists: dict[str, ListRead | None]) -> Stop | None:
-    """The stop of a page that itself stopped at `stop`, told with one of the user's
-    `lists` that was not read to the end: the one a rate limit stopped, whose wait
-    comes before any other call, or else the first."""
-    stops = [(n, read.stop) for n, read in lists.items() if read and read.stop]
-    if not stops:
+def _marks_stop(
+    stop: Stop | None, onward: Continuation | None, lists: dict[str, ListRead | None]
+) -> Stop | None:
+    """The stop of a page that itself stopped at `stop`, when one of the user's `lists`
+    was not read to the end.
+
+    Only the same call settles the marks of these rows, and `onward` goes on after
+    them: the advice says what each of the two does, and gives one way to make the same
+    call. A list that changed decides it, since only fresh answers mend that one; a rate
+    limit adds its wait, whichever read met it."""
+    unread = {n: read.stop for n, read in lists.items() if read and read.stop}
+    if not unread:
         return stop
-    name, unread = min(stops, key=lambda pair: pair[1].reason != "rate_limited")
-    undecided = (
-        f"The user's {name} was not read to the end, so a mark that is null is not "
-        f"known. {unread.advice}"
+    causes = [cause for cause in (stop, *unread.values()) if cause is not None]
+    limited = next((c for c in causes if c.reason == "rate_limited"), None)
+    changed = (c for c in unread.values() if c.reason == "listing_changed")
+    remedy = next(changed, next(iter(unread.values())))
+    advice = (
+        "The rows of this page are all here."
+        if stop is None
+        else "The search stopped early too."
     )
-    if stop is None:
-        advice = f"The rows are all here. {undecided}"
-        return unread.model_copy(update={"advice": advice})
-    return stop.model_copy(update={"advice": f"{stop.advice} {undecided}"})
+    if limited is not None:
+        advice += f" {_wait(limited.retry_after)} before any other call."
+    for name in unread:
+        advice += f" The user's {name} was not read to the end."
+    advice += (
+        " A mark that is null is not known. To settle the marks of these rows: "
+        f"{remedy.advice}"
+    )
+    if onward is not None:
+        advice += (
+            " The call in `next` does not settle them: it goes on with the rows after "
+            "these."
+        )
+    return (stop or limited or remedy).model_copy(update={"advice": advice})
 
 
 def _results(call: Call, rows: list[dict[str, Any]], **answer: Any) -> Results:
@@ -426,7 +449,7 @@ def _page(call: Call, arguments: Arguments, found: SearchPage) -> Results:
     if (wants := found.wants) is not None:
         _mark("wanted", wants.wanted)
         wantlist = _list_read(wants.stop, wants.read, wants.total, arguments)
-    stop = _marks_stop(stop, {"collection": collection, "wantlist": wantlist})
+    stop = _marks_stop(stop, onward, {"collection": collection, "wantlist": wantlist})
     return _results(
         *(call, rows),
         page=page,
