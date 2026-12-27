@@ -239,11 +239,13 @@ The [request cap](#the-request-cap) applies to a search filtered here, to `added
 - `owned` is the number of the user's copies, and `wanted` is true or false. When `collection.complete` is false, there may be more copies than `owned` says.
 - **Null means not known**, when the list was not read to the end and the part that was read does not have the release. It never means no.
 
-`collection` and `wantlist` in the answer say how much was read: `complete`, `items_read`, `total_items`, and a `stop` when it was not all. The call then has `complete: false` and a `stop` too. `next` is still the next page, or null. To settle the marks of this page, do what `stop.advice` says:
+`collection` and `wantlist` in the answer say how much was read: `complete`, `items_read`, `total_items`, and a `stop` when it was not all. The call then has `complete: false` and a `stop` too. `next` still goes on with the rows after these, or is null: it never settles the marks of these rows. To settle the marks of this page, do what `stop.advice` says:
 
 - After the request cap, make the same call again: what was read is in the cache, so it reads further. With `cache` set to `fresh` nothing is kept, so give a higher `max_requests`. With a short `max_age_seconds`, what was read may be too old by then: give a higher one, or a higher `max_requests`.
 - After a rate limit, wait, then make the same call again.
-- When the list changed while it was read, make the same call with `cache` set to `fresh` and no `max_age_seconds`.
+- When the list changed while it was read, make the same call with `cache` set to `fresh`, no `max_age_seconds`, and a `max_requests` that covers all of it.
+
+When the search stopped early too, the same call takes the search further as well, and can find more rows.
 
 #### Releases added since a day
 

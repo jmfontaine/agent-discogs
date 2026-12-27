@@ -367,7 +367,7 @@ def test_an_unread_part_of_a_list_is_no_negative_answer(
     assert collection["stop"]["reason"] == "max_requests"
     stop = answer["stop"]
     assert (answer["complete"], stop["reason"]) == (False, "max_requests")
-    assert "a mark that is null is not known" in stop["advice"]
+    assert "A mark that is null is not known" in stop["advice"]
     assert not result.is_error
     summary = result.content[0].text
     assert "Entries of the user's collection read: 100 of 250." in summary
@@ -424,16 +424,76 @@ def test_a_rate_limited_list_leaves_marks_unknown(
     assert marks(answer, "wanted")["@r5"] is None
 
 
-def test_a_scan_and_a_list_can_both_stop(monkeypatch: pytest.MonkeyPatch) -> None:
-    api = signed_in(monkeypatch, _Account(throttle=("search:2",)))
-    given = {"query": "x", "limit": 9, "owned": True}
+class TwoPages:
+    """The lists of `_Account`, and a search of two pages, five releases on each, whose
+    second one Discogs refuses while `limited`."""
+
+    def __init__(self, *, limited: bool = False) -> None:
+        self.limited = limited
+        self.account = _Account()
+
+    def __call__(self, path: str, params: dict[str, str]) -> object:
+        if path != _SEARCH:
+            return self.account(path, params)
+        page = int(params["page"])
+        if page == 2 and self.limited:
+            return _too_many()
+        first = (page - 1) * 100 + 1
+        rows = [
+            {"id": number, "type": "release", "title": "T"}
+            for number in range(first, first + 5)
+        ]
+        return {"pagination": {"page": page, "pages": 2, "items": 105}, "results": rows}
+
+
+@pytest.mark.parametrize("mark", ["owned", "wanted"])
+def test_a_scan_and_a_list_can_both_stop(
+    mark: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    discogs = TwoPages(limited=True)
+    api = signed_in(monkeypatch, discogs)
+    given = {"query": "x", "limit": 9, mark: True}
     answer = ask(**given)
-    assert set(marks(answer, "owned").values()) == {None}
+    assert set(marks(answer, mark).values()) == {None}
     assert paths(api) == [_SEARCH, _SEARCH]
-    advice = answer["stop"]["advice"]
-    assert "Call the tool in `next` to go on." in advice
-    assert "a mark that is null is not known" in advice
+    stop = answer["stop"]
+    assert (stop["reason"], stop["retry_after"]) == ("rate_limited", 30)
+    advice = stop["advice"]
+    assert "Wait 30 seconds before any other call." in advice
+    assert "A mark that is null is not known" in advice
+    # One way to settle these marks, and what the other call does instead.
+    assert "Wait 30 seconds, then make the same call again." in advice
+    assert "The call in `next` does not settle them" in advice
+    assert "Call the tool in `next`" not in advice
     assert answer["next"]["arguments"] == {**given, "after": "2:100"}
+
+    discogs.limited = False
+    refs = set(marks(answer, mark))
+    onward = ask(**answer["next"]["arguments"])
+    assert not refs & set(marks(onward, mark))
+    settled = marks(ask(**given), mark)
+    assert refs <= set(settled)
+    assert None not in settled.values()
+
+
+def test_a_cap_can_stop_a_scan_and_a_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    signed_in(monkeypatch, TwoPages())
+    stop = ask(query="x", limit=9, wanted=True, max_requests=1)["stop"]
+    assert stop["reason"] == "max_requests"
+    assert "The search stopped early too." in stop["advice"]
+    assert "Make the same call again to read further" in stop["advice"]
+    assert "The call in `next` does not settle them" in stop["advice"]
+
+
+def test_a_whole_page_with_unknown_marks_says_what_next_leaves(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    signed_in(monkeypatch, TwoPages())
+    answer = ask(**_MARKED, owned=True, max_requests=1)
+    assert answer["next"]["arguments"]["page"] == 2
+    advice = answer["stop"]["advice"]
+    assert advice.startswith("The rows of this page are all here.")
+    assert "The call in `next` does not settle them" in advice
 
 
 def test_a_list_that_changed_is_read_anew(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -448,7 +508,7 @@ def test_a_list_that_changed_is_read_anew(monkeypatch: pytest.MonkeyPatch) -> No
     signed_in(monkeypatch, _changing)
     stop = ask(**_MARKED, owned=True)["collection"]["stop"]
     assert stop["reason"] == "listing_changed"
-    assert '`cache` set to "fresh" and no `max_age_seconds`' in stop["advice"]
+    assert '`cache` set to "fresh", no `max_age_seconds`' in stop["advice"]
 
     # A rate limit after that is what the call stopped at: it has a wait.
     account.throttle = ("wants:1",)
@@ -457,7 +517,11 @@ def test_a_list_that_changed_is_read_anew(monkeypatch: pytest.MonkeyPatch) -> No
     assert (answer["stop"]["reason"], answer["stop"]["retry_after"]) == (
         *("rate_limited", 30),
     )
-    assert "Wait 30 seconds" in answer["stop"]["advice"]
+    advice = answer["stop"]["advice"]
+    assert "Wait 30 seconds before any other call." in advice
+    # The cache still has the pages that do not fit: the same call is no remedy.
+    assert '`cache` set to "fresh", no `max_age_seconds`' in advice
+    assert "make the same call again" not in advice
 
 
 def test_only_releases_are_marked(monkeypatch: pytest.MonkeyPatch) -> None:
