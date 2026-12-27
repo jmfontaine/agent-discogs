@@ -178,9 +178,9 @@ class TestSkillsCommand:
     def test_ref_takes_only_a_name_of_the_skills_own_references(self, ref: str) -> None:
         result = CliRunner().invoke(cli, ["skills", "get", "core", "--ref", ref])
         assert text_error(result) == (
-            f"✗ Unknown reference '{ref}' in skill 'core'. Available: commands, "
-            "discogs-domain, errors, json-output, many-refs, recommendations, "
-            "responsible-use, search-patterns, tasks\n"
+            f"✗ Unknown reference '{ref}' in skill 'core'. Available: "
+            "collector-profile, commands, discogs-domain, errors, json-output, "
+            "many-refs, recommendations, responsible-use, search-patterns, tasks\n"
         )
 
     @pytest.mark.parametrize("ref", ["many-refs", "nope"])

@@ -14,8 +14,9 @@ description: >
   "what year did this come out",
   "look up this catalog number", "search the music database",
   or any task involving music collecting and the Discogs database.
-  Use also when asked to "review this session", "suggest a better way
-  to use agent-discogs", or "report a problem with agent-discogs".
+  Use also when asked to "set up my collector profile", "remember what I
+  collect", "review this session", "suggest a better way to use
+  agent-discogs", or "report a problem with agent-discogs".
 allowed-tools: Bash(agent-discogs:*)
 ---
 
@@ -27,7 +28,7 @@ Install: `pip install agent-discogs` (or `uv tool install agent-discogs`, or `br
 
 ## Start here
 
-This file is a discovery stub, not the usage guide. Load the core guide from the CLI itself, so the instructions match the installed version, once, before the first command that reads Discogs:
+This file is a discovery stub, not the usage guide. Load the core guide from the CLI itself, so the instructions match the installed version, once, before the first command that reads Discogs or any work on the user's collector profile (which needs no account):
 
 ```bash
 agent-discogs skills get core          # setup, refs, search and navigation, output, budget, troubleshooting

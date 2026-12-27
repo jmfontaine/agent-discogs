@@ -30,6 +30,7 @@ SKILLS = ("collection", "core", "marketplace", "pressings", "review", "tracks")
 SKILLS_DIR = Path(agent_discogs.__file__).parent / "skills"
 REFERENCES = {
     "core": (
+        "collector-profile.md",
         "commands.md",
         "discogs-domain.md",
         "errors.md",

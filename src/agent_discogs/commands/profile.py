@@ -86,10 +86,11 @@ def profile() -> None:
     """Find, start or print your collector profile, an optional local file.
 
     It is one Markdown file in your own words: formats, pressings, condition,
-    budget, what to suggest. An agent reads it only with 'profile show', and
-    what it reads can become part of what it sends to its model, so keep
-    credentials out. No other command reads it. All three work offline and
-    without credentials, and the file is the same for every Discogs account."""
+    budget, what to suggest. An agent reads it with 'profile show', and the
+    file itself for an edit you approve. What it reads can become part of what
+    it sends to its model, so keep credentials out. No other command reads it,
+    and none edits it once it exists. All three work offline and without
+    credentials, and the file is the same for every Discogs account."""
 
 
 @profile.command("path")

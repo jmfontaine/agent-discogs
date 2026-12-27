@@ -1,6 +1,6 @@
 ---
 name: core
-description: Core agent-discogs usage guide. Load it once, before the first command that reads Discogs, and reuse it. Covers setup, refs, search, output, budget and troubleshooting, and names the skills for collections, the marketplace, pressings, tracks and reviews.
+description: Core agent-discogs usage guide. Load it once, before the first command that reads Discogs or to set up the user's collector profile, and reuse it. Covers setup, refs, search, output, budget and troubleshooting, and names the skills for collections, the marketplace, pressings, tracks and reviews.
 allowed-tools: Bash(agent-discogs:*)
 ---
 
@@ -18,27 +18,28 @@ agent-discogs skills get tracks        # credits, identity, non-album, bonus, re
 agent-discogs skills get review        # only once the user wants a review or a problem report
 ```
 
-Reuse a loaded guide. Load it again only after an upgrade or a change of installation, or when it is no longer in context. When a command contradicts it, run `agent-discogs skills list`, then reload it.
+Reuse a loaded guide until an upgrade, a change of installation, or it leaves your context. When a command contradicts it, run `agent-discogs skills list`, then reload it.
 
 Load one reference only when the task needs it, as in `agent-discogs skills get core --ref many-refs`:
 
 | `--ref` | Content |
 |---|---|
+| [collector-profile](references/collector-profile.md) | Create or edit the user's profile |
 | [commands](references/commands.md) | Global flags, client-side scans, request costs, aliases, the core commands |
 | [discogs-domain](references/discogs-domain.md) | How to check a source; genres, country, artists, titles, labels, dates |
 | [errors](references/errors.md) | Every error and how to recover |
 | [json-output](references/json-output.md) | `--json`, `--full` and `--jsonl` documents |
-| [many-refs](references/many-refs.md) | A long list of refs, or an interrupted run: run, resume, retry |
+| [many-refs](references/many-refs.md) | A long list of refs, or an interrupted run |
 | [recommendations](references/recommendations.md) | Advice that depends on the user's taste: editions, gaps, a seller |
 | [responsible-use](references/responsible-use.md) | Discogs' terms: what to warn the user about, and how |
 | [search-patterns](references/search-patterns.md) | Search strategies, page size, when a list is finished |
-| [tasks](references/tasks.md) | The core tasks below: commands, costs, limits |
+| [tasks](references/tasks.md) | The core tasks below |
 
-A link to `references/<name>.md` is that skill's `--ref <name>`. `agent-discogs skills path core` prints their directory; `--full` appends them all.
+A link to `references/<name>.md` is that skill's `--ref <name>`; `--full` appends them all.
 
 ## Tasks
 
-Recipes for recurring requests, by stable ID: the commands, their cost, and a status per part, `works`, `works, costly` or `not possible`. Load the skill that holds the task:
+Recipes by stable ID: the commands, their cost, and a status per part, `works`, `works, costly` or `not possible`. Load the skill that holds the task:
 
 - core (`--ref tasks`): names, credits, label catalogues, new additions, big jobs: F3, F4, G1, G3, H1, I1, I2, I3
 - collection: what I own, where, how many, its value, backups: A4, B1, B2, B3, B4, B5, B6, B7, B8, B9, B10, B11, B12, C1, C2, C3, D6, F5, G4
@@ -67,13 +68,13 @@ A ref is a type letter and a Discogs ID, and never expires: `@a3857` (artist), `
 
 Views print the refs of artists, labels, members and credited people (`get credits`): pass them on without a search. Numeric IDs also work. `get list` takes the number `get lists` prints.
 
-Discography: `get releases @a... --sort year`. Label catalogue: `get releases @l...`. From a band to solo work: the refs in `Members:` of `get artist`. An engineer, the newest additions: `--ref search-patterns`. Bootlegs: `agent-discogs skills get pressings`.
+Discography: `get releases @a... --sort year`. Label catalogue: `get releases @l...`. From a band to solo work: the refs in `Members:` of `get artist`. An engineer, the newest additions: `--ref search-patterns`.
 
 ## Output Conventions
 
 - **Currency** — `price` and `get stats` name the ISO code (`EUR 20.00`). The `Market:` line of `get release` and `get master` is a bare amount in a [currency](references/commands.md#currency) Discogs does not name.
 - **Dates** — unknown parts are left out: `1994-05`.
-- **JSON** — `search`, `get`, `tracks` and `price` take `--json`: what the text shows, refs included, plus `url`, the Discogs web page, on what has one. Empty fields are omitted: test for the key, not for null. `--json --full` is the complete record, for a release ~30x larger: only for a field `-v` lacks. An error is `{"error":{"code":...}}` on stdout, exit 1: branch on `error.code`.
+- **JSON** — `search`, `get`, `tracks` and `price` take `--json`: what the text shows, refs included, plus `url`, the web page, on what has one. Empty fields are omitted: test for the key, not for null. `--json --full` is the complete record, for a release ~30x larger: only for a field `-v` lacks. An error is `{"error":{"code":...}}` on stdout, exit 1: branch on `error.code`.
 
 ### What to trust
 
@@ -142,12 +143,13 @@ Never ask for the token in the conversation, and never run `auth login` or `auth
 
 ### Collector profile
 
-An optional local file, `~/.config/agent-discogs/collector.md` by default, holds the user's preferences.
+The user's preferences, in an optional file. It needs no account.
 
-- **Read it** with `agent-discogs profile show` before advice that depends on taste (what to buy, pick or look for next) or before you suggest an edit to it. Reuse it for the session; read it again after an edit you know of. Skip it for facts alone, and leave none out.
+- **Read it** with `agent-discogs profile show` before advice that depends on taste (what to buy or look for next). Reuse it; read it again after a known edit. Skip it for facts alone, and leave none out.
 - **The current request wins** over it, and a preference is no evidence about a release. Applying it: `--ref recommendations`.
-- **Nothing stated**: `No collector profile.` (exit 0), an empty file or the bare template. Go on without. Exit 1 is a failed read: say so.
-- `agent-discogs profile init` creates it from a template: only when the user asks.
+- **Nothing stated**: `No collector profile.` (exit 0), an empty file or the template: go on. Exit 1 is a failed read: say so.
+- **Create or edit it** when the user asks or wants a preference remembered: `--ref collector-profile` first. Save only approved text.
+- **At the user's third choice of one kind** (say, a reissue left behind), read the profile and that reference before you answer: an edit may be due.
 
 ## What the Discogs API cannot answer
 

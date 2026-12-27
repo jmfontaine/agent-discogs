@@ -814,10 +814,11 @@ agent-discogs profile init   # create it from a template, and print its path
 agent-discogs profile show   # print it, as an agent reads it
 ```
 
-The file is `$XDG_CONFIG_HOME/agent-discogs/collector.md` when `XDG_CONFIG_HOME` is set to an absolute path, and `~/.config/agent-discogs/collector.md` otherwise (an empty or relative value is ignored). To start, run `profile init` and open the path it prints in any text editor.
+The file is `$XDG_CONFIG_HOME/agent-discogs/collector.md` when `XDG_CONFIG_HOME` is set to an absolute path, and `~/.config/agent-discogs/collector.md` otherwise (an empty or relative value is ignored). To start, run `profile init` and open the path it prints in any text editor, or ask your agent to set it up with you.
 
 - **What to write.** Anything, in your own words. The template suggests sections: formats, pressings, completeness, condition, buying, how you organize your collection, and what agents should suggest. Each holds a question in a comment, not an answer, so an untouched template says nothing about you. You can rename or delete any section, or write without headings.
-- **What it changes.** Nothing in the output of agent-discogs. No other command reads the file or takes an option from it. The bundled guide tells an agent to run `profile show` before advice that depends on your taste, such as which edition to buy, and not for a question of fact. What you ask for at the moment always wins over the file, and nothing in it is permission to do something. After you edit it during a session, tell the agent, which then reads it again.
+- **What it changes.** Nothing in the output of agent-discogs. No other command reads the file or takes an option from it. The bundled guide tells an agent to run `profile show` before advice that depends on your taste, such as which edition to buy, and before it suggests an edit, but not for a question of fact alone. What you ask for at the moment always wins over the file, and nothing in it is permission to do something. After you edit it during a session, tell the agent, which then reads it again.
+- **Working on it with an agent.** The bundled guide tells an agent to ask you a few questions, which needs no Discogs account, and to ask before it reads your collection or wantlist for a draft. It may also suggest an edit when at least three of your choices show the same pattern. It shows you the exact text and saves only what you approve. A no ends that suggestion for the session. To stop it for good, let the agent add a line that says so to the file, or write one yourself. The agent keeps no other record of your choices or refusals.
 - **Privacy.** An agent that reads the file can include its text in what it sends to its model. Keep passwords, tokens and anything private out of it. `profile init` creates the file, and any directory it needs, for your user account only, where the system has file permissions.
 - **Several accounts.** The profile is yours, not that of a Discogs account: it stays the same when the credentials change. The commands need no credentials and work offline.
 
@@ -859,7 +860,7 @@ agent-discogs skills                     # list bundled skills with the installe
 agent-discogs skills list --json         # [{"name":...,"description":...,"version":...}], one object per skill
 agent-discogs skills get core            # setup, refs, search and navigation, output, budget, troubleshooting
 agent-discogs skills get core --ref many-refs   # one reference alone: here, the recipe for a batch of refs
-agent-discogs skills get core --full     # the guide and all its references: commands, Discogs data model, errors, JSON output, many refs, recommendations, responsible use, search patterns, tasks
+agent-discogs skills get core --full     # the guide and all its references: collector profile, commands, Discogs data model, errors, JSON output, many refs, recommendations, responsible use, search patterns, tasks
 agent-discogs skills get collection      # your collection, lists and ownership marks (--owned, get owned, get collection, get lists, get list)
 agent-discogs skills get marketplace     # price, get wantlist and --for-sale, get inventory
 agent-discogs skills get pressings       # telling pressings apart: versions, identifiers, unofficial releases
@@ -870,7 +871,7 @@ agent-discogs skills path [name]         # directory holding the bundled skill f
 
 The `tracks` skill is a guide to research across releases; the [`tracks` command](#tracks--price) prints the tracklist of a release.
 
-An agent loads `core` once, before its first command that reads Discogs, and each other skill when a task first needs it. A loaded guide stays valid until the installation changes, or until its text is no longer in the agent's context.
+An agent loads `core` once, before its first command that reads Discogs or to work on your collector profile, and each other skill when a task first needs it. A loaded guide stays valid until the installation changes, or until its text is no longer in the agent's context.
 
 To read one reference, pass its name to `--ref`: `agent-discogs skills get core --ref errors` prints only the skill's `references/errors.md`. It needs no file access. The name is that of the file without `.md`, never a path, and only the named skill's own references count: any other value exits 1, prints nothing on stdout and lists the available names, as an unknown skill does. `--full` appends all of that skill's references, and no other skill's; `--ref` with `--full` is a usage error (exit 2).
 

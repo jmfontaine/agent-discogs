@@ -30,6 +30,7 @@ WHEEL_REQUIRED = (
     "agent_discogs/skills/collection/SKILL.md",
     "agent_discogs/skills/collection/references/commands.md",
     "agent_discogs/skills/core/SKILL.md",
+    "agent_discogs/skills/core/references/collector-profile.md",
     "agent_discogs/skills/core/references/commands.md",
     "agent_discogs/skills/core/references/discogs-domain.md",
     "agent_discogs/skills/core/references/errors.md",

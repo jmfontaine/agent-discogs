@@ -14,7 +14,7 @@ With `--json`, errors are a JSON document on stdout and exit code 1: `{"error":{
 
 **`auth_required` (401, exit 1):** the message names the credentials that were sent, in the mode `status` reports. The hint says what to check for them (the personal access token, the OAuth access token, or a consumer key, which names an app and no user) and points at `agent-discogs status`. Relay it to the user, who fixes the credentials.
 
-**`auth_required` before any request (`--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists`, `get wantlist`, `auth whoami`):** these read the user's own account, so they need `token` or `oauth` in `status`. Under `consumer` or `none` they fail without sending anything: message `--owned reads your own Discogs account, but no credentials are set.` (or `... but a consumer key/secret identifies an app, not a user.`; each names itself, as in `get owned reads ...`). The hint says how to set a token or OAuth credentials (on macOS, `agent-discogs auth login` first). No `status` field in the JSON envelope. A 403 stays the generic `forbidden`. `get list` needs no user: any credentials read a public list, and someone else's private list fails as Discogs answered (`not_found`, `auth_required` or `forbidden`). Neither does `get inventory` alone: Discogs shows anyone a seller's For Sale listings; an unknown seller is `not_found`, hinting to check the username.
+**`auth_required` before any request (`--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists`, `get wantlist`, `auth whoami`):** these read the user's own account, so they need `token` or `oauth` in `status`. Under `consumer` or `none` they fail without sending anything, and the hint says how to set a token or OAuth credentials. No `status` field in the JSON envelope. A 403 stays the generic `forbidden`. `get list` and `get inventory` alone need no user: someone else's private list fails as Discogs answered, and an unknown seller is `not_found`.
 
 ## rate_limited
 
@@ -43,7 +43,7 @@ The message names the cause, never a header's value. `Check your network and ret
 
 ## Collector profile
 
-A `profile` command that fails (exit 1) says how to recover: relay it, and never take it for `No collector profile.`, which is exit 0 ([profile](commands.md#profile)).
+A `profile` command that fails (exit 1) says how to recover: [profile](commands.md#profile).
 
 ## Exit 1 with no message after `| head`
 
