@@ -26,10 +26,13 @@ if TYPE_CHECKING:
     from agent_discogs.trace import Trace
 
 T = TypeVar("T")
+DocumentT = TypeVar("DocumentT", bound="Document")
 
 # A sixth of the 60 requests a minute Discogs allows: enough for a usual question, and
 # an agent that repeats a call without thought is not refused at once.
 DEFAULT_CAP = 10
+# The highest page a tool takes in a cursor (nine digits).
+LAST_PAGE = 999_999_999
 _SCOPES: dict[str, CacheScope | None] = {
     "normal": None,
     "cached": "cache_only",
@@ -46,16 +49,10 @@ class Document(BaseModel, extra="forbid"):
     """The base of every model a tool publishes."""
 
 
-DocumentT = TypeVar("DocumentT", bound=Document)
-
-# The highest page a tool takes, as a page number or in a cursor (nine digits).
-LAST_PAGE = 999_999_999
-
-
-def fitted(model: type[DocumentT], document: dict[str, Any]) -> DocumentT:
-    """`document`, a projection of Discogs data, as the `model` a tool publishes. Half
-    of a surrogate pair, which no answer can carry, becomes a `?`: one bad character
-    must not cost the answer."""
+def projected(model: type[DocumentT], document: dict[str, Any]) -> DocumentT:
+    """What `projections` made of a Discogs entity, as the `model` a tool publishes.
+    Half of a surrogate pair, which no answer can carry, becomes a `?`: one bad
+    character must not cost the entity."""
     text = json.dumps(document, ensure_ascii=False)
     return model.model_validate_json(text.encode(errors="replace"))
 
@@ -259,8 +256,8 @@ _STOPS: dict[StopReason, str] = {
     "reads more in one call.",
     "rate_limited": "Discogs' rate limit is spent.",
     "listing_changed": "The list changed while it was read, so its pages do not fit "
-    'together. Read it from the start with `cache` set to "fresh": the cache still '
-    "has those pages.",
+    'together. Read it from the start with `cache` set to "fresh" and without '
+    "`max_age_seconds`: the cache still has those pages.",
 }
 
 

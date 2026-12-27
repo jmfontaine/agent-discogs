@@ -20,7 +20,7 @@ from agent_discogs.mcp_server.contract import (
     Fault,
     Stop,
     cost_of,
-    fitted,
+    projected,
     rate_limited,
     stopped,
 )
@@ -189,7 +189,7 @@ def get_details(call: Call, arguments: Arguments) -> Details:
 
     def _read(target: Target) -> Read[Release]:
         release = read_release(invocation, target.id).release
-        return Read(fitted(Release, project_release(release)))
+        return Read(projected(Release, project_release(release)))
 
     results: list[Found | Failed] = []
     stop: Stop | None = None
