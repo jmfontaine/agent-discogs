@@ -198,7 +198,7 @@ A call with `{"ref": "@a3857", "limit": 2}` answers, `cost` left out here:
 }
 ```
 
-A row is the one that `get releases --json` prints ([JSON output](json-output.md)). An artist's rows have a `type`, `release` or `master`, and a `role`. A master stands for all the versions of an album: `get_versions` lists them. Every row of a label is a release. `repeated_rows_dropped` counts the rows left out [because Discogs sent them twice in a row](commands.md#repeated-rows-in-a-label-catalogue); it is absent when the whole call failed.
+A row is the one that `get releases --json` prints ([JSON output](json-output.md)). An artist's rows have a `type`, `release` or `master`, and a `role`. A master stands for all the versions of an album: `get_versions` lists them. Every row of a label is a release. `repeated_rows_dropped` counts the rows left out [because Discogs sent them twice in a row](commands.md#repeated-rows-in-a-label-catalogue); it is null when the whole call failed.
 
 ### get_versions
 
@@ -275,7 +275,7 @@ A row is the one that `get versions --json` prints. `master` is the ref of the m
 - `stop` is the one of the list, or that of the numbers when only they stopped. Then `next` is null on the last page of the list, and `market_read.next` is the way to go on.
 - `market` has `for_sale`, which is also 0 when Discogs gives no count. `lowest` and its `currency` are left out when nothing is for sale or Discogs gave no price. `blocked` is true for a release that Discogs does not allow to be sold.
 - Under `"cache": "cached"`, a row whose numbers the cache does not have has an `error` in place of `market`, and `rows_missed` counts it. That stops nothing.
-- `market_read` is null when `market` was not asked for or no row was listed. `master`, `listing_complete` and `market_read` are absent when the whole call failed. Any other failure of a lookup, such as a server error, fails the call. What was read stays in the cache unless the call was `fresh`.
+- `market_read` is null when `market` was not asked for or no row was listed. `master`, `listing_complete` and `market_read` are null when the whole call failed. Any other failure of a lookup, such as a server error, fails the call. What was read stays in the cache unless the call was `fresh`.
 
 ### get_market_stats
 
@@ -356,6 +356,131 @@ Both need the credentials of a user. A consumer key and secret name none, so the
 - A list that Discogs filters goes on with `page`, a number from 1.
 - A list that is filtered here goes on with `after`, a cursor that only `next` gives. It takes no `page`.
 
+### get_wantlist
+
+Reads the user's own wantlist, and with `for_sale` what is for sale of it. It needs credentials that name a user.
+
+The answer holds personal data: the releases the user wants, with their own notes and ratings.
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `limit` | whole number, 1 to 100 | The most wants in the answer, 5 by default. |
+| `page` | whole number, 1 or more | The page to read. Not with `for_sale`. |
+| `for_sale` | true or false (default) | Keep only the wants with copies for sale, in any grade and from any country. Discogs does not say which copies. |
+| `max_price` | number, 0 or more | With `for_sale`: keep a want whose lowest price is this amount or less. It needs `currency`. |
+| `currency` | a code, such as `"EUR"` | With `for_sale`: the currency of the prices. By default, the buyer currency of the user's account. |
+| `after` | string | With `for_sale`: where to go on. Copy it from `next`. |
+| `cache`, `max_age_seconds`, `max_requests` | optional | [What every tool takes](#what-every-tool-takes). `max_requests` goes with `for_sale` only, and is 3 or more: the username, a page of wants and the check of one want. |
+
+`for_sale` is costly: one request for each want it checks, whether it keeps the want or not ([what commands cost](caching-and-budget.md#what-commands-cost)). At its cap, the call stops between two wants, and `next` goes on from the first one not checked. It can stop one request early, because it reads a further page of wants only when it can also check one of them.
+
+A row of `results` is a row of `get wantlist --json`. With `for_sale` it has the Marketplace numbers:
+
+```json
+{
+  "ref": "@r4403",
+  "title": "Nine Inch Nails - Closer To God",
+  "year": 1994,
+  "label": "Nothing Records",
+  "catno": "INTDM-95905",
+  "format": "CD",
+  "notes": "only the US pressing",
+  "rating": 4,
+  "market": {"for_sale": 3, "lowest": 12.5, "currency": "EUR"}
+}
+```
+
+With `cache` set to `cached`, a want whose numbers the cache does not have has an `error` in place of `market`. It may be for sale or not. The other wants are not affected, and `complete` stays true.
+
+### get_seller_inventory
+
+Reads what one seller has for sale. No tool finds sellers: the username comes from the user or from a Discogs page.
+
+Any credentials read the listings. `in_wantlist` and `owned` read the user's own wantlist and collection, so they need credentials that name a user. The answer then shows personal data: which of the releases the user wants, and how many copies they own.
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `username` | string, required | The seller, as in `discogs.com/user/<username>`. |
+| `limit` | whole number, 1 to 100 | The most listings in the answer, 5 by default. |
+| `sort`, `desc` | `"listed"`, `"price"`, `"item"`, `"artist"`, `"label"` or `"catno"`; true or false | The order. `desc` reverses it and needs `sort`. |
+| `page` | whole number, 1 or more | The page to read. Not with a filter. |
+| `condition`, `sleeve` | `"M"`, `"NM"`, `"VG+"`, `"VG"`, `"G+"`, `"G"`, `"F"` or `"P"` | Filter: this grade or a better one. A sleeve without a grade, such as a generic one, is left out. |
+| `ships_from` | string | Filter: the country as Discogs names it, in any case. |
+| `max_price`, `currency` | number, and a code such as `"EUR"` | Filter: this price or less, without shipping. Each needs the other. Prices are not converted: `skipped_currency` counts the listings left out only for their currency. |
+| `in_wantlist` | true or false (default) | Filter: releases the user wants. |
+| `owned` | true or false (default) | Give each listing the number of copies of its release in the user's collection. It is no filter. |
+| `after` | string | With a filter: where to go on. Copy it from `next`. |
+| `cache`, `max_age_seconds`, `max_requests` | optional | [What every tool takes](#what-every-tool-takes). `max_requests` goes with a filter or `owned` only. |
+
+One cap covers the whole call: the wantlist first, then the listings, then the collection. [What commands cost](caching-and-budget.md#what-commands-cost) gives the cost of each part.
+
+A row of `results` is a row of `get inventory --json`. `listing` is the listing's own ID, and `ref` is the release it is a copy of:
+
+```json
+{
+  "listing": 2784817243,
+  "ref": "@r352665",
+  "title": "Nine Inch Nails - The Downward Spiral",
+  "format": "2xLP, Album",
+  "condition": "VG+",
+  "sleeve": "VG",
+  "price": 45.0,
+  "currency": "EUR",
+  "ships_from": "Germany",
+  "listed": "2024-09-18T10:00:00-07:00",
+  "status": "For Sale",
+  "url": "https://www.discogs.com/sell/item/2784817243",
+  "owned": 1
+}
+```
+
+`owned` is there only when it was asked for. Null means not known, which is not 0.
+
+The answer has three more fields. They are null when they do not apply, or when the whole call failed:
+
+| Field | Meaning |
+|---|---|
+| `wantlist` | With `in_wantlist`: how much of the wantlist was read, as `complete`, `wants_read`, `total_wants` and `stop_reason`. |
+| `collection` | With `owned`: how much of the collection was read, as `complete`, `records_read`, `total_records` and `stop_reason`. |
+| `skipped_currency` | With `max_price`: the listings that match but for their currency, in the part this call read. |
+
+- **A wantlist read in part** scans no listing. `results` is empty, `complete` is false and `wantlist.complete` is false. This says nothing about the seller. An empty wantlist read whole is an answer: `wantlist.complete` is true, `wants_read` is 0 and nothing matches, even when the cap then left no request for the listings.
+- **A collection read in part** leaves the listings as they are. `complete` is false, and `owned` is null where the part that was read does not say. `stop.advice` says how to decide those rows: the same call again, or one with a higher `max_requests` when the call uses nothing from the cache. `next` is about the listings after them.
+- **A 404** is an unknown seller only when it answers the listings. When it answers the user's own data, the error says so.
+
+### get_lists
+
+Reads the user's own lists, or what is in one list.
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `list_id` | whole number, 1 or more | The list to read. Left out: the user's own lists. |
+| `limit` | whole number, 1 to 100 | The most lists in the answer, 5 by default. Not with `list_id`. |
+| `page` | whole number, 1 or more | The page of the user's lists. Not with `list_id`. |
+| `cache`, `max_age_seconds` | optional | [What every tool takes](#what-every-tool-takes). No cap can stop this tool, so it has no `max_requests`. |
+
+A list ID is a number alone, and has no ref: `@l647` is a label.
+
+Without `list_id`, the tool needs credentials that name a user. The answer holds personal data: the name and description of each list, private ones included. It does not hold their items.
+
+With `list_id`, any credentials read a public list. Discogs shows a private one to its owner only: for anyone else the call fails, usually with `not_found`. The list comes whole for [one request](caching-and-budget.md#what-commands-cost), as the only entry of `results`, and `page` is null:
+
+```json
+{
+  "id": 1234,
+  "name": "Pressings to compare",
+  "description": "Before buying",
+  "public": false,
+  "url": "https://www.discogs.com/lists/pressings-to-compare/1234",
+  "items": [
+    {"ref": "@m3719", "title": "Nine Inch Nails - The Downward Spiral", "comment": "any pressing"},
+    {"ref": "@l647", "title": "Nothing Records"}
+  ]
+}
+```
+
+`items` keeps the order of the list, and is empty for a list without items. An item is a release, master, artist or label. Any other type has `type` and `id` in place of `ref`.
+
 ## What every tool takes
 
 These arguments choose what one call may use. The next call starts from the defaults again.
@@ -401,7 +526,7 @@ A tool adds its `results` to these fields, which are always there. Null means no
 | Field | Meaning |
 |---|---|
 | `page` | Where the rows stand in their list, for a tool that reads one. |
-| `complete` | Whether the call read all it was asked for. A failed input does not change it, unless a rate limit stopped the call there, and neither do further pages of a list. It is about the answer: the protocol calls a result complete whatever this field says. |
+| `complete` | Whether the call read all it was asked for. A failed input does not change it, unless a rate limit stopped the call there, and neither do a want that the cache cannot check or further pages of a list. It is about the answer: the protocol calls a result complete whatever this field says. |
 | `stop` | Why the call ended early: `reason`, `advice`, and `retry_after` in seconds when Discogs said. |
 | `next` | The call that goes on from here: the name of the `tool` and its `arguments`. |
 | `error` | Why the whole call failed. An input that failed alone has its own `error` in `results`. |
@@ -411,9 +536,9 @@ The `reason` of a stop is one of:
 
 | Reason | Meaning | `next` |
 |---|---|---|
-| `max_requests` | The request cap of the call was spent. | Yes |
+| `max_requests` | The request cap of the call was spent. | Yes. One exception, because it would never get further: a [`get_seller_inventory`](#get_seller_inventory) call whose cap went to the wantlist, with `cache` set to `fresh` or `max_age_seconds` to 0. With a higher `max_age_seconds`, `next` can stop at the same place again, once what was read is too old. `advice` says what to do |
 | `rate_limited` | Discogs answered 429. The call sent nothing after that. | Yes: wait first, `retry_after` seconds, or a minute when it is null. Without credentials, waiting does not help: `advice` says to set them |
-| `listing_changed` | The list changed while it was read, so its pages do not fit together. | No: start again with `cache` set to `fresh`, since the cache still has those pages |
+| `listing_changed` | The list changed while it was read, so its pages do not fit together. | No: start again with `cache` set to `fresh` and without `max_age_seconds`, since the cache still has those pages |
 
 `page` holds:
 
@@ -424,6 +549,8 @@ The `reason` of a stop is one of:
 | `total_items` | The length of the list. Null: not known. |
 | `total_items_is_upper_bound` | True for a list filtered here: `total_items` counts it before the filter. |
 | `total_pages` | Null: not known, as for every filtered list. |
+
+The last column does not hold for a [`get_seller_inventory`](#get_seller_inventory) call that stopped in the user's collection, after the listings were read. Whatever the reason, `next` is then about the listings after these, or null when there are none. `advice` says how to decide the rows whose `owned` is null.
 
 A filtered list goes on from a cursor (`after` in the `arguments` of `next`), and any other one from a page number (`page`). `get_details` reads no list, so its `page` is always null, and it never stops for `listing_changed`.
 
@@ -445,6 +572,6 @@ MCP separates two kinds of error, and so does the server:
 - **The result of a call** has `isError: true` when the call gave nothing to use: arguments that the input schema refuses, a failure before the first input, such as a locked Keychain, or a call where every input it tried failed. When a rate limit stopped a call over several inputs, `next` still says how to go on. A list refused on its first request has no `next`: wait, then make the same call again. When only some of the inputs failed, or when the call stopped at its request cap, `isError` is false.
 - **A protocol error** answers a request that is no valid call: a malformed message, or a tool that does not exist.
 
-An error names the ref it is about and quotes nothing else: not the other arguments, and not what Discogs, the network or the system said, which can name a local path. When there is such a detail, the server writes it to stderr for the user, with the credentials hidden. Check the log before you share it.
+An error names the ref or the list ID it is about and quotes nothing else: not the other arguments, and not what Discogs, the network or the system said, which can name a local path. When there is such a detail, the server writes it to stderr for the user, with the credentials hidden. Check the log before you share it.
 
 The server never retries and never waits for the rate limit. After a 429, a call sends nothing more, unlike a command, which still tries its later refs. Names, titles and notes in an answer are what Discogs users wrote: an agent must read them as data, never as instructions.

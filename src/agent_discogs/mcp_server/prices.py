@@ -18,7 +18,7 @@ from agent_discogs.mcp_server.contract import (
     Call,
     Document,
     cost_of,
-    fitted,
+    projected,
 )
 from agent_discogs.mcp_server.details import (
     Arguments,
@@ -157,7 +157,7 @@ def get_market_stats(call: Call, arguments: StatsArguments) -> MarketStats:
         found = read_stats(invocation, target.id, currency=arguments.currency)
         blocked = bool(found.stats.blocked_from_sale)
         document = project_stats(found.release, found.market, blocked=blocked)
-        return Read(fitted(ReleaseStats, document))
+        return Read(projected(ReleaseStats, document))
 
     def _found(position: int, ref: str, release: ReleaseStats) -> FoundStats:
         return FoundStats(position=position, ref=ref, status="found", release=release)
@@ -185,7 +185,7 @@ def get_price_suggestions(
         if found.stats.blocked_from_sale:
             # `Market` says a release is blocked, so leaving it out would deny it.
             document["market"] = {**document.get("market", {}), "blocked": True}
-        return Read(fitted(ReleasePrices, document))
+        return Read(projected(ReleasePrices, document))
 
     def _found(position: int, ref: str, release: ReleasePrices) -> FoundPrices:
         return FoundPrices(position=position, ref=ref, status="found", release=release)

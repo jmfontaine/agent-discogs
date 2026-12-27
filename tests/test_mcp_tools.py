@@ -72,7 +72,7 @@ def listing() -> Any:
 
 
 def test_a_client_discovers_get_details_with_its_schemas() -> None:
-    (tool, *_), instructions = listing()
+    (tool, *_others), instructions = listing()
     assert tool.name == "get_details"
     assert tool.annotations.read_only_hint is True
     assert set(tool.input_schema["properties"]) == {

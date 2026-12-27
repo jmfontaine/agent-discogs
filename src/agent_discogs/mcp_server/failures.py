@@ -15,7 +15,7 @@ from agent_discogs.mcp_server.contract import Fault
 from agent_discogs.refs import LOOKUPS, TYPE_TO_PREFIX
 
 if TYPE_CHECKING:
-    from agent_discogs.errors import Failure
+    from agent_discogs.errors import Entity, Failure
     from agent_discogs.refs import RefProblem
 
 _LOG = logging.getLogger(__name__)
@@ -45,22 +45,32 @@ _FIX_ACCESS = (
 )
 
 
+def _named(entity: Entity | None) -> str | None:
+    """What a failure is about, None when only the whole call is known."""
+    if entity is None or entity.ref is None:
+        return None
+    if entity.kind == "want":
+        return f"the Marketplace numbers of {entity.ref}"
+    return f"list {entity.ref}" if entity.kind == "list" else entity.ref
+
+
 def _rejected(failure: Failure) -> tuple[str, str]:
-    """A 401: the credentials in use, which are the ones to correct."""
+    """A 401, or credentials that name no user: the ones in use are to correct."""
     kind = failure.entity.kind if failure.entity is not None else None
     if failure.auth_mode == "none":
         return "This server has no Discogs credentials.", _FIX_ACCESS
     if failure.reason == "no_user":
         without = (
-            " Without `owned` and `wanted` the call needs no user."
+            " Without the arguments that ask for that data, the call needs no user."
             if failure.feature in _MARKS
             else ""
         )
         return (
             (
-                "The call reads the user's own data, and this server's credentials "
-                "name an application, not a user. Nothing was sent."
+                "This call reads the user's own Discogs data, and the consumer key and "
+                "secret this server has name an app, not a user."
             ),
+            # A stored token is no way out: the environment wins over it.
             f"{_USE_A_USER} {_NEVER_ASK}{without}",
         )
     if failure.auth_mode == "consumer" and kind == "price":
@@ -75,20 +85,24 @@ def _rejected(failure: Failure) -> tuple[str, str]:
             ),
         )
     if failure.stored_token:
-        return (
-            "Discogs rejected the token stored in the macOS Keychain.",
-            (
-                "Only the user can fix this: store a new one with 'agent-discogs auth "
-                f"login' in a terminal. {_NEVER_ASK}"
-            ),
+        message = "Discogs rejected the token stored in the macOS Keychain."
+        advice = (
+            "Only the user can fix this: store a new one with 'agent-discogs auth "
+            f"login' in a terminal. {_NEVER_ASK}"
         )
-    return (
-        "Discogs rejected the credentials in this server's environment.",
-        (
+    else:
+        message = "Discogs rejected the credentials in this server's environment."
+        advice = (
             "Only the user can fix this: correct or remove the DISCOGS_* variables "
             f"this server starts with, and restart it. {_NEVER_ASK}"
-        ),
-    )
+        )
+    if failure.entity is not None and failure.entity.kind == "list":
+        message = f"Discogs refused these credentials for {_named(failure.entity)}."
+        advice = (
+            "It may be the private list of another user, which cannot be read. If "
+            f"other calls fail too, the credentials are wrong. {advice}"
+        )
+    return message, advice
 
 
 def _cache_error(failure: Failure) -> tuple[str, str]:
@@ -121,10 +135,51 @@ def _rate_limited(failure: Failure) -> tuple[str, str]:
     return "Discogs' rate limit is spent.", f"{wait}, then call again for what failed."
 
 
+def _not_found(failure: Failure) -> tuple[str, str]:
+    if failure.reason == "unknown_seller":
+        return (
+            "Discogs knows no seller by this `username`.",
+            (
+                "Check it on the seller's page, discogs.com/user/<username>. No tool "
+                "finds sellers."
+            ),
+        )
+    kind = None if failure.entity is None else failure.entity.kind
+    if kind == "account":
+        return (
+            (
+                "Discogs did not find the user's own data that `in_wantlist` or "
+                "`owned` needs: their username, wantlist or collection."
+            ),
+            (
+                "This says nothing about the seller. Without these two arguments, the "
+                "call reads the listings alone."
+            ),
+        )
+    what = _named(failure.entity)
+    if what is None:
+        return "Discogs did not find something this call reads.", _AGAIN[False]
+    if kind == "list":
+        return (
+            f"Discogs shows these credentials no {what}.",
+            (
+                "Check the ID: without `list_id`, this tool gives those of the user's "
+                "own lists. The private list of another user cannot be read."
+            ),
+        )
+    return (
+        f"Discogs has no {what}.",
+        (
+            "Check the ref. Discogs may have deleted the entry or merged it into "
+            "another one."
+        ),
+    )
+
+
 def _wording(failure: Failure) -> tuple[str, str]:
     """The message and the advice for `failure`."""
     kind = failure.entity.kind if failure.entity is not None else None
-    ref = failure.entity.ref if failure.entity is not None else None
+    ref = _named(failure.entity)
     what = ref or "the lookup"
     match failure.code:
         case "api_error":
@@ -158,7 +213,10 @@ def _wording(failure: Failure) -> tuple[str, str]:
             )
         case "forbidden":
             return (
-                f"Discogs does not let these credentials read {what}.",
+                (
+                    "Discogs does not let these credentials read "
+                    f"{ref or 'what this call asks for'}."
+                ),
                 _AGAIN[False],
             )
         case "keychain_error":
@@ -179,13 +237,7 @@ def _wording(failure: Failure) -> tuple[str, str]:
                 ),
             )
         case "not_found":
-            return (
-                f"Discogs has no {what}.",
-                (
-                    "Check the ref. Discogs may have deleted the entry or merged it "
-                    "into another one."
-                ),
-            )
+            return _not_found(failure)
         case "rate_limited":
             return _rate_limited(failure)
         case "seller_settings_required":

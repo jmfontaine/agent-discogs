@@ -44,8 +44,8 @@ from agent_discogs.mcp_server.contract import (
     Page,
     Stop,
     cost_of,
-    fitted,
     page_of,
+    projected,
     stopped,
     wait_first,
 )
@@ -319,9 +319,9 @@ class Releases(Answer):
 
     results: list[ReleaseRow]
     repeated_rows_dropped: int | None = Field(
-        None,
         description="Rows left out because they repeat the row before them, as "
-        "Discogs sends some of a label's. `page.total_items` counts them.",
+        "Discogs sends some of a label's. `page.total_items` counts them. Null: the "
+        "whole call failed."
     )
 
 
@@ -345,14 +345,17 @@ class Versions(Answer):
     """One page of the versions of a master."""
 
     results: list[VersionRow]
-    master: str | None = Field(None, description="The ref of the master listed.")
+    master: str | None = Field(
+        description="The ref of the master listed. Null: the whole call failed."
+    )
     listing_complete: bool | None = Field(
-        None,
         description="Whether the page of rows is whole. True with `complete` false: "
-        "only Marketplace numbers are missing, see `market_read`.",
+        "only Marketplace numbers are missing, see `market_read`. Null: the whole call "
+        "failed."
     )
     market_read: MarketRead | None = Field(
-        None, description="Null: `market` was not asked for, or no row was listed."
+        description="Null: `market` was not asked for, no row was listed, or the whole "
+        "call failed."
     )
 
 
@@ -423,7 +426,7 @@ def get_releases(call: Call, arguments: ReleasesArguments) -> Releases:
     page, stop, onward = page_of(listing.page, RELEASES, given)
     return Releases(
         results=[
-            fitted(ReleaseRow, row)
+            projected(ReleaseRow, row)
             for row in _documents(listing.page, project, arguments)
         ],
         repeated_rows_dropped=listing.page.duplicates_dropped,
@@ -476,7 +479,7 @@ def _versions_page(
     documents = _documents(listing.page, project_master_version, arguments)
     read = listing.market
     if read is None or not items:
-        return [fitted(VersionRow, row) for row in documents], None
+        return [projected(VersionRow, row) for row in documents], None
     for row, item in zip(documents, items, strict=True):
         if item.id in listing.misses:
             row["error"] = describe(listing.misses[item.id]).model_dump()
@@ -505,7 +508,7 @@ def _versions_page(
         stop=stop,
         next=onward,
     )
-    return [fitted(VersionRow, row) for row in documents], market_read
+    return [projected(VersionRow, row) for row in documents], market_read
 
 
 def get_versions(call: Call, arguments: VersionsArguments) -> Versions:

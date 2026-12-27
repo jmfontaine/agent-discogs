@@ -22,6 +22,7 @@ pytest.importorskip("mcp")
 from agent_discogs.cli import cli
 from agent_discogs.config import RELEASE_TYPES
 from agent_discogs.discography import RELEASE_SORTS, VERSION_SORTS
+from agent_discogs.mcp_server.contract import Answer
 from agent_discogs.mcp_server.discographies import (
     ReleasesArguments,
     VersionsArguments,
@@ -408,8 +409,13 @@ def test_marks_need_a_user_and_say_how_to_do_without(
         result = call_tool(tool, {"ref": ref, "wanted": True})
         error = result.structured_content["error"]
         assert (result.is_error, error["code"]) == (True, "auth_required")
-        assert "name an application, not a user" in error["message"]
-        assert "Without `owned` and `wanted`" in error["advice"]
+        assert "name an app, not a user" in error["message"]
+        assert "the call needs no user" in error["advice"]
+        # A failed call has every field of an answer: none of them can say anything.
+        listed = set(TOOLS[tool].answer.model_fields)
+        assert set(result.structured_content) == listed
+        added = listed - set(Answer.model_fields)
+        assert {result.structured_content[field] for field in added} == {None}
         assert result.structured_content["cost"]["requests"] == 0
     assert real_sdk.sends == []
 
