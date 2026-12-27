@@ -157,6 +157,16 @@ def check_target(target: Target, lookup: str) -> None:
         raise RefError(RefProblem(target.ref, lookup, found=found))
 
 
+def resolve_typed(ref: str) -> Target:
+    """The entity `ref` names, whatever its type, for an operation that takes them
+    all. A raw number does not say which it is: `ValueError`, as for what is no ref."""
+    kind, entity_id = parse_ref(ref)
+    if kind == "unknown":
+        msg = f"{ref} does not say what it names. Use a typed ref, such as @r{ref}."
+        raise ValueError(msg)
+    return Target(ref, kind, entity_id)
+
+
 def resolve(ref: str, lookup: str) -> Target:
     """What `ref` names for `lookup` (a `LOOKUPS` key), without a request.
 

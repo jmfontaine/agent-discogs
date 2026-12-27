@@ -27,7 +27,7 @@ from agent_discogs.mcp_server.server import build
 
 SERVE = [sys.executable, "-m", "agent_discogs", "mcp", "serve"]
 VERSION = importlib.metadata.version("agent-discogs")
-TOOLS = ["get_details", "search"]
+TOOLS = ["get_details", "get_tracklist", "search"]
 
 
 def ask(question: Callable[[Client], Awaitable[Any]]) -> Any:

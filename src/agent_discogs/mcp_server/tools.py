@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from agent_discogs import sanitize
 from agent_discogs.client import Invocation
 from agent_discogs.errors import classify
-from agent_discogs.mcp_server import details, search
+from agent_discogs.mcp_server import batches, details, search, tracklist
 from agent_discogs.mcp_server.contract import (
     Answer,
     Call,
@@ -193,12 +193,21 @@ TOOLS: dict[str, Tool[Any, Any]] = {
     for tool in (
         Tool(
             name=details.NAME,
-            title="Get release details",
+            title="Get details",
             description=details.DESCRIPTION,
             arguments=details.Arguments,
             answer=details.Details,
             run=details.get_details,
-            summarize=details.summarize,
+            summarize=batches.summarize,
+        ),
+        Tool(
+            name=tracklist.NAME,
+            title="Get tracklists",
+            description=tracklist.DESCRIPTION,
+            arguments=tracklist.Arguments,
+            answer=tracklist.Tracklists,
+            run=tracklist.get_tracklist,
+            summarize=batches.summarize,
         ),
         Tool(
             name=search.NAME,

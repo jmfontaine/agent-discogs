@@ -115,13 +115,15 @@ def _rate_limited(failure: Failure) -> tuple[str, str]:
 
 
 def _wording(failure: Failure) -> tuple[str, str]:
-    """The message and the advice for `failure`."""
+    """The message and the advice for `failure`. A lookup by ref can take a request for
+    something else, such as the master of a release: no message says that the failed one
+    was for the ref itself."""
     ref = failure.entity.ref if failure.entity is not None else None
     what = ref or "the lookup"
     match failure.code:
         case "api_error":
             return (
-                f"Discogs answered {what} with status {failure.status}.",
+                f"Discogs answered a request for {what} with status {failure.status}.",
                 _AGAIN[failure.retryable],
             )
         case "auth_required" if failure.feature is not None:
@@ -142,7 +144,7 @@ def _wording(failure: Failure) -> tuple[str, str]:
             )
         case "bad_response":
             return (
-                f"Discogs sent an answer for {what} that cannot be read.",
+                f"An answer Discogs sent to a request for {what} cannot be read.",
                 _AGAIN[True] if failure.retryable else _REPORT,
             )
         case "cache_error":
@@ -164,7 +166,7 @@ def _wording(failure: Failure) -> tuple[str, str]:
             )
         case "forbidden":
             return (
-                f"Discogs does not let these credentials read {what}.",
+                f"Discogs does not let these credentials make a request for {what}.",
                 _AGAIN[False],
             )
         case "keychain_error":

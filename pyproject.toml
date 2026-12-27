@@ -159,10 +159,12 @@ ignore-names = [
   "_reset_singleton",
   "_real_client",
   "_scoped_client",
+  "credits",             # fields of the MCP output schema that only clients read, invisible to deadcode
   "disposable_keychain", # requested through usefixtures, invisible to deadcode
   "format_help",
   "_goes_together",      # pydantic runs a validator by decorator, invisible to deadcode
   "get_skill",           # click subcommands are registered by decorator, invisible to deadcode
+  "height",
   "init_profile",
   "login",
   "logout",
