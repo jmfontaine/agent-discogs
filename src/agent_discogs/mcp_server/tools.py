@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from agent_discogs import sanitize
 from agent_discogs.client import Invocation
 from agent_discogs.errors import classify
-from agent_discogs.mcp_server import details
+from agent_discogs.mcp_server import details, search
 from agent_discogs.mcp_server.contract import (
     Answer,
     Call,
@@ -100,15 +100,10 @@ class Tool(Generic[ArgumentsT, AnswerT]):
         return self._result(answer)
 
     def _failure(self, fault: Fault, cost: Cost) -> AnswerT:
-        return self.answer(
-            results=[],
-            page=None,
-            complete=False,
-            stop=None,
-            next=None,
-            error=fault,
-            cost=cost,
-        )
+        # Every other field is null, those a tool adds included.
+        values: dict[str, Any] = dict.fromkeys(self.answer.model_fields)
+        values |= {"results": [], "complete": False, "error": fault, "cost": cost}
+        return self.answer(**values)
 
     def _result(self, answer: AnswerT) -> types.CallToolResult:
         """`answer` as structured content, and as text: what a reader must know first,
@@ -204,6 +199,15 @@ TOOLS: dict[str, Tool[Any, Any]] = {
             answer=details.Details,
             run=details.get_details,
             summarize=details.summarize,
+        ),
+        Tool(
+            name=search.NAME,
+            title="Search Discogs",
+            description=search.DESCRIPTION,
+            arguments=search.Arguments,
+            answer=search.Results,
+            run=search.search,
+            summarize=search.summarize,
         ),
     )
 }

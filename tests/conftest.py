@@ -33,6 +33,9 @@ through the `backup_account` fixture, with an account to back up
 The `session` fixture runs one session of the agent evaluation (`evals/`) with a
 scripted model, for the two modules that test it.
 
+`call_tool()` calls a tool of the MCP server, for the `test_mcp_*.py` modules, which
+skip where the MCP SDK is not installed.
+
 Assert on `result.stdout` and `result.stderr`, not `result.output`, which
 mixes the two; leave stderr alone on a `--json` failure, where the budget
 footer or `--debug` panel may print (`text_error()`, `json_error()`).
@@ -57,7 +60,9 @@ which records it in the running command's trace.
 
 from __future__ import annotations
 
+import asyncio
 import functools
+import importlib
 import importlib.metadata
 import json
 import re
@@ -1104,6 +1109,27 @@ class _AccountHarness:
 
     def pages(self) -> list[int]:
         return [int(p["page"]) for path, p in self.api.sends if path == _RECORDS]
+
+
+def call_tool(name: str, arguments: dict[str, Any]) -> Any:
+    """The result of one MCP tool call through the SDK's client, checked for what every
+    result has: it fits the published schema, and the JSON text says the same as the
+    structured content. It loads the MCP SDK, which this module must not need."""
+    client_type = importlib.import_module("mcp").Client
+    build = importlib.import_module("agent_discogs.mcp_server.server").build
+
+    async def _run() -> Any:
+        async with client_type(build()) as client:
+            (tool,) = [t for t in (await client.list_tools()).tools if t.name == name]
+            return tool, await client.call_tool(name, arguments)
+
+    tool, result = asyncio.run(_run())
+    jsonschema = importlib.import_module("jsonschema")  # comes with the MCP SDK
+    jsonschema.validate(result.structured_content, tool.output_schema)
+    summary, document = (block.text for block in result.content)
+    assert summary.startswith(f"{name}:")
+    assert json.loads(document) == result.structured_content
+    return result
 
 
 # Where the system has a sandbox, a run of `evals/` is tested in it (macOS).

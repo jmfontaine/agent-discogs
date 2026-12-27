@@ -9,6 +9,7 @@ documents of the CLI (`projections`)."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Self, TypeVar
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
     from agent_discogs.trace import Trace
 
 T = TypeVar("T")
+DocumentT = TypeVar("DocumentT", bound="Document")
 
 # A sixth of the 60 requests a minute Discogs allows: enough for a usual question, and
 # an agent that repeats a call without thought is not refused at once.
@@ -43,6 +45,14 @@ StopReason = Literal["max_requests", "rate_limited", "listing_changed"]
 
 class Document(BaseModel, extra="forbid"):
     """The base of every model a tool publishes."""
+
+
+def typed(model: type[DocumentT], projected: dict[str, Any]) -> DocumentT:
+    """`projected`, a document of `projections`, as the `model` a tool publishes. Half
+    of a surrogate pair, which no answer can carry, becomes a `?`: one bad character
+    must not cost the answer."""
+    text = json.dumps(projected, ensure_ascii=False)
+    return model.model_validate_json(text.encode(errors="replace"))
 
 
 class Reading(Document):
@@ -202,7 +212,7 @@ class Answer(Document):
 
     results: list[Any]
     page: Page | None = Field(
-        description="Null: the tool reads no list, or the whole call failed."
+        description="Null: the call reads no list page by page, or it failed."
     )
     complete: bool = Field(
         description="Whether the call read all it was asked for. It says nothing "
@@ -286,7 +296,7 @@ def page_of(
     page = Page(
         number=read.page,
         has_next=read.has_next,
-        total_items=read.total_items,
+        total_items=read.total_items if read.total_reported else None,
         total_items_is_upper_bound=read.filtered,
         total_pages=None if read.filtered else read.total_pages,
     )

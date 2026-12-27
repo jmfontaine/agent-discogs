@@ -15,6 +15,7 @@ from agent_discogs.mcp_server.contract import Fault
 from agent_discogs.refs import LOOKUPS, TYPE_TO_PREFIX
 
 if TYPE_CHECKING:
+    from agent_discogs.account import UserFeature
     from agent_discogs.errors import Failure
     from agent_discogs.refs import RefProblem
 
@@ -37,6 +38,29 @@ _FIX_ACCESS = (
     "restart it, or on macOS run 'agent-discogs auth login' in a terminal. "
     f"{_NEVER_ASK}"
 )
+
+
+# The arguments that read the user's own data.
+_USER_FEATURES: dict[UserFeature, str] = {
+    "ownership_marks": "`owned`",
+    "wanted_marks": "`wanted`",
+}
+
+
+def _no_user(failure: Failure, feature: UserFeature) -> tuple[str, str]:
+    """Credentials that name no user, for what reads the user's own data."""
+    reader = _USER_FEATURES.get(feature, "This lookup")
+    reads = f"{reader} reads the user's own Discogs account, but"
+    if failure.auth_mode == "none":
+        return f"{reads} this server has no Discogs credentials.", _FIX_ACCESS
+    return (
+        f"{reads} a consumer key and secret name an app, not a user.",
+        (
+            "Only the user can fix this: replace them with DISCOGS_TOKEN (a token from "
+            "discogs.com/settings/developers) where the MCP client configures this "
+            f"server, and restart it. {_NEVER_ASK}"
+        ),
+    )
 
 
 def _rejected(failure: Failure) -> tuple[str, str]:
@@ -100,8 +124,22 @@ def _wording(failure: Failure) -> tuple[str, str]:
                 f"Discogs answered {what} with status {failure.status}.",
                 _AGAIN[failure.retryable],
             )
+        case "auth_required" if failure.feature is not None:
+            return _no_user(failure, failure.feature)
         case "auth_required":
             return _rejected(failure)
+        case "bad_response" if failure.reason == "date_order":
+            return (
+                (
+                    "Discogs did not send the releases in the order they were added, "
+                    "so those added since a day cannot be told."
+                ),
+                (
+                    'Call again with `cache` set to "fresh" and no `max_age_seconds`, '
+                    "since cached answers can be out of order too. If a fresh call "
+                    "fails, use `sort` without `added_since`."
+                ),
+            )
         case "bad_response":
             return (
                 f"Discogs sent an answer for {what} that cannot be read.",
@@ -133,6 +171,11 @@ def _wording(failure: Failure) -> tuple[str, str]:
             return (
                 "The Discogs token in the macOS Keychain could not be read.",
                 "Ask the user to unlock the login keychain, then call again.",
+            )
+        case "not_found" if ref is None:
+            return (
+                "Discogs did not find what this call asked for.",
+                "Check the arguments. A `page` past the last one is not found either.",
             )
         case "not_found":
             return (

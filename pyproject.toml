@@ -161,6 +161,7 @@ ignore-names = [
   "_scoped_client",
   "disposable_keychain", # requested through usefixtures, invisible to deadcode
   "format_help",
+  "_goes_together",      # pydantic runs a validator by decorator, invisible to deadcode
   "get_skill",           # click subcommands are registered by decorator, invisible to deadcode
   "init_profile",
   "login",
