@@ -520,6 +520,30 @@ class TestInventory:
         assert _INVENTORY not in _paths(api.sends)
         assert ask("get_seller_inventory", **asked, max_requests=4)["results"]
 
+    @pytest.mark.parametrize("age", [None, 60])
+    def test_an_age_limit_warns_that_the_next_call_may_not_get_further(
+        self, api: _FakeAPI, monkeypatch: pytest.MonkeyPatch, age: int | None
+    ) -> None:
+        now = [1000.0]
+        monkeypatch.setattr("time.monotonic", lambda: now[0])
+        asked = {"username": "seller", "in_wantlist": True, "max_requests": 2}
+        asked |= {} if age is None else {"max_age_seconds": age}
+        answer = ask("get_seller_inventory", **asked)
+        assert answer["next"]["arguments"] == {**asked, "after": "1:0"}
+        assert answer["page"]["has_next"] is True
+        advice = answer["stop"]["advice"]
+        assert ("If it stops here again, raise" in advice) == (age is not None)
+        sent = [_IDENTITY, _WANTS]
+        now[0] += 61
+        rest = go_on(answer)
+        if age is not None:  # what was read is too old: the same requests, and stop
+            assert (rest["results"], rest["next"]) == ([], answer["next"])
+            sent *= 2
+            now[0] += 59
+            rest = go_on(rest)
+        assert [row["listing"] for row in rest["results"]] == [100, 101, 102, 103, 104]
+        assert _paths(api.sends) == [*sent, _INVENTORY]
+
     def test_a_rate_limit_on_the_wantlist(self, api: _FakeAPI, world: World) -> None:
         world.answers = {_IDENTITY: _status(429)}
         answer = ask("get_seller_inventory", username="seller", in_wantlist=True)
@@ -779,6 +803,12 @@ class TestLists:
         ("get_seller_inventory", {}, "username: "),
         ("get_seller_inventory", {"username": " "}, "username: a seller's"),
         ("get_seller_inventory", {"username": ".."}, "username: a seller's"),
+        ("get_seller_inventory", {"username": "a\ud800"}, "username: a seller's"),
+        (
+            "get_seller_inventory",
+            {"username": "s", "ships_from": "a\ud800"},
+            "ships_from: a country",
+        ),
         (
             "get_seller_inventory",
             {"username": "s", "condition": "Generic"},
@@ -839,6 +869,7 @@ def test_what_a_tool_does_not_take_sends_nothing(
     error = error_of(name, **arguments)
     assert error["code"] == "invalid_argument"
     assert said in error["message"]
+    assert "\ud800" not in error["message"]
     assert api.sends == []
 
 

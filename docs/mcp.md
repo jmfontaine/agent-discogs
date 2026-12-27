@@ -320,7 +320,7 @@ The `reason` of a stop is one of:
 
 | Reason | Meaning | `next` |
 |---|---|---|
-| `max_requests` | The request cap of the call was spent. | Yes. One exception, because it would never get further: a [`get_seller_inventory`](#get_seller_inventory) call whose cap went to the wantlist, with `cache` set to `fresh` or `max_age_seconds` to 0. `advice` says what to do |
+| `max_requests` | The request cap of the call was spent. | Yes. One exception, because it would never get further: a [`get_seller_inventory`](#get_seller_inventory) call whose cap went to the wantlist, with `cache` set to `fresh` or `max_age_seconds` to 0. With a higher `max_age_seconds`, `next` can stop at the same place again, once what was read is too old. `advice` says what to do |
 | `rate_limited` | Discogs answered 429. The call sent nothing after that. | Yes: wait first, `retry_after` seconds, or a minute when it is null. Without credentials, waiting does not help: `advice` says to set them |
 | `listing_changed` | The list changed while it was read, so its pages do not fit together. | No: start again with `cache` set to `fresh` and without `max_age_seconds`, since the cache still has those pages |
 
