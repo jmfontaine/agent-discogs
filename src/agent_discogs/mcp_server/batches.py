@@ -53,6 +53,12 @@ Ref = Annotated[str, AfterValidator(functools.partial(_typed, _ANY_KIND)), _SCHE
 ReleaseRef = Annotated[
     str, AfterValidator(functools.partial(_typed, "@r for a release")), _SCHEMA
 ]
+# For a tool that looks up what the user owns, on the same terms.
+OwnedRef = Annotated[
+    str,
+    AfterValidator(functools.partial(_typed, "@r for a release or @m for a master")),
+    _SCHEMA,
+]
 
 
 class Refs(Capped):
@@ -86,6 +92,15 @@ class Failed(Document):
     status: Literal["failed"]
     error: Fault
 
+    @property
+    def line(self) -> str:
+        """What the text says of it."""
+        error = self.error
+        return (
+            f"{self.position}. {self.ref} failed ({error.code}): "
+            f"{error.message} {error.advice}"
+        )
+
 
 class Batch(Answer):
     """One result per ref that was read, in the order of `refs`."""
@@ -104,7 +119,7 @@ class Batch(Answer):
 BatchT = TypeVar("BatchT", bound=Batch)
 
 
-def _left(tool: str, arguments: Refs, position: int) -> Continuation:
+def from_input(tool: str, arguments: Refs, position: int) -> Continuation:
     """The same call, for the ref at `position` and those after it."""
     left = arguments.model_dump(exclude_unset=True)
     left["refs"] = arguments.refs[position - 1 :]
@@ -140,14 +155,14 @@ def read_refs(
             if outcome.refused:
                 # The last outcome: this ref was not read to the end, and none after it.
                 stop = stopped("max_requests", None, resumable=True)
-                onward = _left(tool, arguments, outcome.position)
+                onward = from_input(tool, arguments, outcome.position)
             elif outcome.failure is not None:
                 error = describe(outcome.failure)
                 results.append(Failed(**place, status="failed", error=error))
                 if error.code == "rate_limited":
                     # The batch would ask for the later refs too: end it here.
                     stop = rate_limited(error)
-                    onward = _left(tool, arguments, outcome.position)
+                    onward = from_input(tool, arguments, outcome.position)
                     break
             elif outcome.result is not None:
                 results.append(outcome.result(**place, status="found"))
@@ -168,9 +183,5 @@ def summarize(answer: Batch) -> list[str]:
     found = len(answer.results) - len(failures)
     return [
         f"{found} found, {len(failures)} failed.",
-        *(
-            f"{r.position}. {r.ref} failed ({r.error.code}): "
-            f"{r.error.message} {r.error.advice}"
-            for r in failures
-        ),
+        *(r.line for r in failures),
     ]

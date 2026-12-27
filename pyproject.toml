@@ -167,6 +167,7 @@ ignore-names = [
   "init_profile",
   "login",
   "logout",
+  "may_be_low",             # a field of the MCP output schema that only clients read, invisible to deadcode
   "_a_price_is_for_sale",   # pydantic runs a validator by decorator, invisible to deadcode
   "_goes_together",
   "_no_useless_cap",

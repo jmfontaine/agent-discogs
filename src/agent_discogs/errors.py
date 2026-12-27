@@ -30,7 +30,7 @@ from agent_discogs import sanitize
 from agent_discogs.account import UnknownFormatError, UserRequiredError
 from agent_discogs.backup_files import BackupFileError
 from agent_discogs.client import NoCacheLocationError
-from agent_discogs.collection import CollectionChangedError
+from agent_discogs.collection import CollectionChangedError, FolderNameError
 from agent_discogs.inventory import UnknownSellerError
 from agent_discogs.keychain import KeychainError
 from agent_discogs.pagination import IncompleteReadError
@@ -73,10 +73,13 @@ Reason = Literal[
     "unknown_format",
     # cache_error: there is no place to keep the cache.
     "no_location",
-    # invalid_argument: a ref the lookup does not take (`ref_problem`), or a
-    # release that stands for its master and has none (`title`).
+    # invalid_argument: a ref the lookup does not take (`ref_problem`), a
+    # release that stands for its master and has none (`title`), or a name that
+    # is no folder's of the user, or several folders' (`folders`).
     "wrong_ref",
     "no_master",
+    "unknown_folder",
+    "ambiguous_folder",
     # not_found: a seller's inventory, by a username Discogs does not know.
     "unknown_seller",
 ]
@@ -129,6 +132,8 @@ class Failure:
     ref_problem: RefProblem | None = None
     # `no_master`: the title of the release.
     title: str | None = None
+    # `unknown_folder` and `ambiguous_folder`: the user's folders to choose from.
+    folders: tuple[str, ...] = ()
     # `cache_error` and `keychain_error`: what could not be done.
     operation: str | None = None
     # `cache_error`: the cache database, and whether the same operation works
@@ -431,6 +436,15 @@ def classify(
             entity=entity,
             detail=redact(str(exc)),
             title=redact(exc.title),
+        )
+
+    if isinstance(exc, FolderNameError):
+        return Failure(
+            "invalid_argument",
+            reason="ambiguous_folder" if exc.ambiguous else "unknown_folder",
+            entity=entity,
+            detail=redact(str(exc)),
+            folders=tuple(map(redact, exc.folders)),
         )
 
     # UnicodeError is a ValueError too, but an encoding failure says nothing

@@ -438,6 +438,18 @@ GIVEN = {"query": "blue", "page": 1, "after": "1:4"}
         ),
         pytest.param(
             PageResult(
+                *([1], 1, 900, 9),
+                filtered=True,
+                stop=ScanStop("rate_limited"),
+                next_cursor="1:100",
+            ),
+            (1, True, 900, None, True),
+            ("rate_limited", None, "Wait a minute first."),
+            {"query": "blue", "after": "1:100"},
+            id="rate limited for a time not given",
+        ),
+        pytest.param(
+            PageResult(
                 *([], 1, None, None), filtered=True, stop=ScanStop("listing_changed")
             ),
             (1, False, None, None, True),

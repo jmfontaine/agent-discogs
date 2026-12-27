@@ -38,7 +38,8 @@ _SCOPES: dict[str, CacheScope | None] = {
     "cached": "cache_only",
     "fresh": "no_cache",
 }
-
+# The longest a client waits before the call in `next`: a minute of the rate limit.
+_NEXT_CALL_SECONDS = 60
 
 # Why a read stops (`pagination.ScanStop`). An input or a row that is not in the cache
 # stops nothing: it fails alone.
@@ -80,6 +81,15 @@ class Reading(Document):
     @property
     def cache_scope(self) -> CacheScope | None:
         return _SCOPES[self.cache]
+
+    @property
+    def next_is_cheaper(self) -> bool:
+        """Whether the same call, made again, takes from the cache what this one read
+        and so gets further under the same cap. With "cached" it sends nothing."""
+        age = self.max_age_seconds
+        return self.cache == "cached" or (
+            self.cache == "normal" and (age is None or age >= _NEXT_CALL_SECONDS)
+        )
 
     @model_validator(mode="after")
     def _one_cache_policy(self) -> Self:

@@ -19,10 +19,12 @@ from agent_discogs.client import Invocation
 from agent_discogs.errors import classify
 from agent_discogs.mcp_server import (
     batches,
+    collection,
     details,
     discographies,
     lists,
     marketplace,
+    ownership,
     prices,
     search,
     tracklist,
@@ -289,6 +291,24 @@ TOOLS: dict[str, Tool[Any, Any]] = {
             answer=lists.Lists,
             run=lists.get_lists,
             summarize=lists.summarize,
+        ),
+        Tool(
+            name=collection.NAME,
+            title="Browse the user's collection",
+            description=collection.DESCRIPTION,
+            arguments=collection.Arguments,
+            answer=collection.Collection,
+            run=collection.get_collection,
+            summarize=collection.summarize,
+        ),
+        Tool(
+            name=ownership.NAME,
+            title="Check what the user owns",
+            description=ownership.DESCRIPTION,
+            arguments=ownership.Arguments,
+            answer=ownership.Ownerships,
+            run=ownership.check_ownership,
+            summarize=ownership.summarize,
         ),
     )
 }
