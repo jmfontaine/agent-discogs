@@ -11,7 +11,7 @@ Install the dependencies first (`uv sync --all-extras --all-groups`). Then run t
 ```bash
 setup() {
   ROOT= PROFILE= REPO=$(pwd -P)
-  TEMPORARY=$(cd "${TMPDIR:-/tmp}" && pwd -P) || return 1
+  TEMPORARY=$(cd "${TMPDIR:-/tmp}" > /dev/null && pwd -P) || return 1
   if [ ! -x "$REPO/.venv/bin/agent-discogs" ] || [ ! -f "$REPO/skills/agent-discogs/SKILL.md" ]; then
     echo "Run this from the root of the repository, with its dependencies installed." >&2
     return 1
