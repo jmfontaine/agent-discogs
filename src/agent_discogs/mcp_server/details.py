@@ -35,8 +35,8 @@ _REF = re.compile(r"@[almr][0-9]{1,18}")
 def _typed(ref: str) -> str:
     if _REF.fullmatch(ref) is None:
         msg = (
-            "a ref is @r for a release, then its Discogs number, such as @r847868; "
-            "a number alone does not say what it names"
+            "a ref is @r for a release, then its Discogs number, such as @r847868 "
+            "(a number alone does not say what it names)"
         )
         raise ValueError(msg)
     return ref
