@@ -49,7 +49,7 @@ from agent_discogs.mcp_server.contract import (
     stopped,
     wait_first,
 )
-from agent_discogs.mcp_server.details import Market
+from agent_discogs.mcp_server.documents import Market
 from agent_discogs.mcp_server.failures import describe
 from agent_discogs.pagination import DEFAULT_LIMIT, MAX_LIMIT, PageResult, ScanStop
 from agent_discogs.projections import (

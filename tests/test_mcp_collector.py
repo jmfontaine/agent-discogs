@@ -782,7 +782,7 @@ class TestLists:
         ("status", "code", "said"),
         [
             (404, "not_found", "no list 9"),
-            (403, "forbidden", "read list 9"),
+            (403, "forbidden", "request for list 9"),
             (401, "auth_required", "for list 9"),
         ],
     )

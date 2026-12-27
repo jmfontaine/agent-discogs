@@ -149,6 +149,8 @@ ignore-names = [
   "barcode",
   "cache_misses",           # fields of the MCP output schema that only clients read, invisible to deadcode
   "cache_stale",
+  "credits",
+  "height",
   "_color_terminal",
   "_fake_api",
   "_fake_clock",

@@ -16,7 +16,7 @@ from agent_discogs import account
 from agent_discogs.account import UserRequiredError
 from agent_discogs.batch import Answer, Outcome, run_batch
 from agent_discogs.client import Invocation
-from agent_discogs.entities import read_artist
+from agent_discogs.entities import read_artist, read_label
 from agent_discogs.errors import Entity
 from agent_discogs.refs import Target
 from agent_discogs.releases import read_release, read_stats
@@ -98,6 +98,29 @@ class TestOrder:
             )
             assert [(o.position, o.result) for o in batch] == [(3, "A3"), (9, "A9")]
         assert _paths(api.sends) == ["/artists/3", "/artists/9"]
+
+    def test_a_batch_of_every_type_needs_typed_refs(self, api: _FakeAPI) -> None:
+        refs = ("@a3", "@r2", "7", "@l404", "nonsense")
+
+        def read(target: Target) -> Answer[str]:
+            read_one = read_label if target.type == "label" else read_artist
+            if target.type == "release":
+                return Answer(read_release(invocation, target.id).release.title)
+            return Answer(read_one(invocation, target.id).name)
+
+        with Invocation() as invocation:
+            found = list(run_batch(invocation, None, enumerate(refs, 1), read))
+        assert [_summary(outcome) for outcome in found] == [
+            (1, "@a3", "result", "A3"),
+            (2, "@r2", "result", "R2"),
+            (3, "7", "error", "invalid_argument"),
+            (4, "@l404", "error", "not_found"),
+            (5, "nonsense", "error", "invalid_argument"),
+        ]
+        failure = found[2].failure
+        assert failure is not None
+        assert "Use a typed ref, such as @r7" in (failure.detail or "")
+        assert _paths(api.sends) == ["/artists/3", "/releases/2", "/labels/404"]
 
 
 class TestIncremental:

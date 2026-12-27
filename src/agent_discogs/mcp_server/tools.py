@@ -18,12 +18,14 @@ from agent_discogs import sanitize
 from agent_discogs.client import Invocation
 from agent_discogs.errors import classify
 from agent_discogs.mcp_server import (
+    batches,
     details,
     discographies,
     lists,
     marketplace,
     prices,
     search,
+    tracklist,
 )
 from agent_discogs.mcp_server.contract import (
     Answer,
@@ -200,12 +202,21 @@ TOOLS: dict[str, Tool[Any, Any]] = {
     for tool in (
         Tool(
             name=details.NAME,
-            title="Get release details",
+            title="Get details",
             description=details.DESCRIPTION,
             arguments=details.Arguments,
             answer=details.Details,
             run=details.get_details,
-            summarize=details.summarize,
+            summarize=batches.summarize,
+        ),
+        Tool(
+            name=tracklist.NAME,
+            title="Get tracklists",
+            description=tracklist.DESCRIPTION,
+            arguments=batches.ReleaseRefs,
+            answer=tracklist.Tracklists,
+            run=tracklist.get_tracklist,
+            summarize=batches.summarize,
         ),
         Tool(
             name=search.NAME,
@@ -241,7 +252,7 @@ TOOLS: dict[str, Tool[Any, Any]] = {
             arguments=prices.StatsArguments,
             answer=prices.MarketStats,
             run=prices.get_market_stats,
-            summarize=details.summarize,
+            summarize=batches.summarize,
         ),
         Tool(
             name=prices.SUGGESTIONS,
@@ -250,7 +261,7 @@ TOOLS: dict[str, Tool[Any, Any]] = {
             arguments=prices.SuggestionsArguments,
             answer=prices.PriceSuggestions,
             run=prices.get_price_suggestions,
-            summarize=details.summarize,
+            summarize=batches.summarize,
         ),
         Tool(
             name=marketplace.WANTLIST,

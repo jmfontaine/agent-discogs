@@ -19,7 +19,7 @@ from discogs_sdk import RequestBudgetExhaustedError
 from agent_discogs import account
 from agent_discogs.errors import Entity, Failure, classify
 from agent_discogs.pagination import max_requests_error
-from agent_discogs.refs import LOOKUPS, Target, resolve
+from agent_discogs.refs import LOOKUPS, Target, resolve, resolve_typed
 
 if TYPE_CHECKING:
     from agent_discogs.account import UserFeature
@@ -30,6 +30,9 @@ T = TypeVar("T")
 # Why an input is incomplete: the reasons a read stops (`pagination.ScanStop`),
 # or a row whose own lookup is not in the cache under `cache_only`.
 StopReason = Literal["max_requests", "rate_limited", "listing_changed", "cache_miss"]
+
+# What a batch over refs of every type is about, which no single lookup names.
+_ANY = "entity"
 
 
 @dataclass(frozen=True)
@@ -73,7 +76,7 @@ class Outcome(Generic[T]):
 
 def run_batch(
     invocation: Invocation,
-    lookup: str,
+    lookup: str | None,
     inputs: Iterable[tuple[int, str]],
     read: Callable[[Target], Answer[T]],
     *,
@@ -82,7 +85,8 @@ def run_batch(
 ) -> Generator[Outcome[T]]:
     """`read` each of `inputs`, a position and a ref, for `lookup` (a
     `refs.LOOKUPS` key), and yield its `Outcome` before the next one is
-    looked up.
+    looked up. A `lookup` of None takes typed refs of every type, which `read`
+    tells apart by `Target.type`; a raw number is then no ref.
 
     What rejects the batch is raised here, before a request and before the
     first outcome is asked for: an unknown lookup, a cap below 1, credentials
@@ -105,19 +109,19 @@ def run_batch(
     Inputs run once each, in the order and at the positions given, a repeated
     ref included, and are taken one at a time. No outcome is kept.
     """
-    if lookup not in LOOKUPS:
+    if lookup is not None and lookup not in LOOKUPS:
         msg = f"unknown lookup {lookup!r}"
         raise ValueError(msg)
     bad_cap = max_requests_error(max_requests)
     if bad_cap:
         raise ValueError(bad_cap)
-    account.connect(invocation, lookup, marks=marks)
+    account.connect(invocation, lookup or _ANY, marks=marks)
     return _outcomes(invocation, lookup, inputs, read, max_requests)
 
 
 def _outcomes(
     invocation: Invocation,
-    lookup: str,
+    lookup: str | None,
     inputs: Iterable[tuple[int, str]],
     read: Callable[[Target], Answer[T]],
     max_requests: int | None,
@@ -139,7 +143,7 @@ def _outcomes(
 
 def _outcome(
     invocation: Invocation,
-    lookup: str,
+    lookup: str | None,
     position: int,
     ref: str,
     read: Callable[[Target], Answer[T]],
@@ -156,13 +160,13 @@ def _outcome(
         return spent and trace.refusals > refusals
 
     try:
-        answer = read(resolve(ref, lookup))
+        answer = read(resolve(ref, lookup) if lookup else resolve_typed(ref))
     except RequestBudgetExhaustedError:
         return Outcome(position, ref, stop_reason="max_requests", refused=True)
     # classify() maps every exception to the facts of a failure, so catching
     # broadly is the point.
     except Exception as exc:  # noqa: BLE001
-        failure = classify(invocation, exc, Entity(lookup, ref))
+        failure = classify(invocation, exc, Entity(lookup or _ANY, ref))
         return Outcome(position, ref, failure=failure, refused=cap_refused())
     # A read that keeps what it has when a request is refused answers in part.
     refused = cap_refused()

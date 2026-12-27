@@ -66,16 +66,20 @@ Starting the server and discovering it reads no credentials and no cache, and se
 
 ### get_details
 
-Reads one or more releases.
+Reads releases, masters, artists and labels, in any mix.
 
 | Argument | Type | Meaning |
 |---|---|---|
-| `refs` | list of 1 to 50 strings, required | Release refs, such as `@r847868`. A ref may repeat. A number without its prefix is refused: it does not say what it names. |
-| `cache`, `max_age_seconds`, `max_requests` | optional | [What every tool takes](#what-every-tool-takes). `max_requests` is 10 by default, and 1 is enough to go on. |
+| `refs` | list of 1 to 50 strings, required | What to read: `@r847868` is a release, `@m3719` a master, `@a3857` an artist and `@l647` a label. A ref may repeat. A number without its prefix is refused: it does not say what it names. |
+| `include` | list of `"notes"`, `"credits"`, `"identifiers"`, `"companies"`, `"images"` | More of each release, at no extra request. `images` are links: the server fetches none. |
+| `master_year` | boolean | The year of each release's master, as `master_year`. |
+| `cache`, `max_age_seconds`, `max_requests` | optional | [What every tool takes](#what-every-tool-takes). `max_requests` is 10 by default, and 1 is enough to go on, or 2 with `master_year`. |
 
-A release costs one request, or none when the cache has it. A call that needs more requests than its cap stops, and `next` holds the call for the refs that are left. The refs after the one that needed another request are not read, not even cached ones.
+`include` and `master_year` are for releases. With one of them, a ref to anything else refuses the whole call before anything is sent: read the masters, artists and labels in another call.
 
-A call also stops at the first release that Discogs refuses for its rate limit, even when that is its last ref. The ref has its `error` in `results`, `complete` is false, and `next` holds that ref again and those after it, cached ones included.
+A ref costs one request, or none when the cache has it. `master_year` adds one for a release that has a master. A call that needs more requests than its cap stops, and `next` holds the call for the refs that are left. The refs after the one that needed another request are not read, not even cached ones.
+
+A call also stops at the first ref that Discogs refuses for its rate limit, even when that is its last one. The ref has its `error` in `results`, `complete` is false, and `next` holds that ref again and those after it, cached ones included.
 
 A call with `{"refs": ["@r847868", "@m3719"]}` answers:
 
@@ -91,14 +95,8 @@ A call with `{"refs": ["@r847868", "@m3719"]}` answers:
     {
       "position": 2,
       "ref": "@m3719",
-      "status": "failed",
-      "error": {
-        "code": "invalid_argument",
-        "message": "@m3719 is another kind of ref: this lookup takes release refs (@r...).",
-        "advice": "Nothing was sent for it. Pass release refs (@r...).",
-        "retryable": null,
-        "retry_after": null
-      }
+      "status": "found",
+      "master": {"ref": "@m3719", "title": "The Downward Spiral", "year": 1994}
     }
   ],
   "page": null,
@@ -107,22 +105,27 @@ A call with `{"refs": ["@r847868", "@m3719"]}` answers:
   "next": null,
   "error": null,
   "cost": {
-    "requests": 1,
+    "requests": 2,
     "cache_hits": 0,
     "cache_misses": 0,
     "cache_stale": 0,
     "oldest_cache_hit_seconds": null,
     "rate_limited": 0,
-    "remaining": 59,
+    "remaining": 58,
     "limit": 60,
     "retry_after": null
   }
 }
 ```
 
-The example shortens `release`. It is the document that `get release --json` prints for the same ref ([JSON output](json-output.md)). A field that Discogs has no value for is left out. Text is as Discogs sent it, except that half of a surrogate pair, which is no character, becomes `?`.
+The example shortens both documents. They are those that `get release`, `get master`, `get artist` and `get label` print with `--json` for the same ref ([JSON output](json-output.md)), with [`--include`](json-output.md#companies-and-images) and `--master-year` too. So `profile` and `notes` are plain text without Discogs' markup, and a long `profile` is cut. Half of a surrogate pair, which is no character, becomes `?`.
 
-`results` has one entry per ref that was read, in the order of `refs`, a repeated ref included. `position` counts from 1. An entry has `release` when its `status` is `found`, and `error` when it is `failed`. A ref to a master, an artist or a label fails alone, without a request.
+`results` has one entry per ref that was read, in the order of `refs`, a repeated ref included. `position` counts from 1. An entry whose `status` is `found` has `release`, `master`, `artist` or `label`, as its ref says. One that is `failed` has an `error`, and does not affect the others.
+
+What is absent and what failed are not the same:
+
+- A field that Discogs has no value for is left out, one that `include` or `master_year` asked for too: a release without images has no `images`, and one without a master no `master_year`.
+- When the master is gone from Discogs, or the cache does not have it under `cached`, the release is there with a `master_year_error`, which has the fields of an [`error`](#errors). Any other failure on the master fails the ref.
 
 A call that stops at its cap keeps what it read and says how to go on. With `{"refs": ["@r847868", "@r352665"], "max_requests": 1}` and nothing cached, `results` has the first release only, and the answer has:
 
@@ -140,6 +143,50 @@ A call that stops at its cap keeps what it read and says how to go on. With `{"r
   }
 }
 ```
+
+When the cap is spent between a release and its master, that release is not in `results`: `next` starts with it. That call takes it from the cache, unless `cache` is `fresh` or it is older than `max_age_seconds` by then.
+
+### get_tracklist
+
+Reads the tracks of releases, and nothing else of them, for an answer that is much shorter than that of `get_details`.
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `refs` | list of 1 to 50 strings, required | Release refs, such as `@r847868`. A ref may repeat. |
+| `cache`, `max_age_seconds`, `max_requests` | optional | [What every tool takes](#what-every-tool-takes). `max_requests` is 10 by default, and 1 is enough to go on. |
+
+A release costs one request, or none when the cache has it, as after `get_details`. A call stops and goes on [as `get_details` does](#get_details), and its `results` have the same shape. With `{"refs": ["@r847868", "@m3719"]}` they are:
+
+```json
+{
+  "results": [
+    {
+      "position": 1,
+      "ref": "@r847868",
+      "status": "found",
+      "release": {
+        "ref": "@r847868",
+        "title": "The Downward Spiral",
+        "tracklist": [{"pos": "1", "title": "Mr. Self Destruct", "duration": "4:30"}]
+      }
+    },
+    {
+      "position": 2,
+      "ref": "@m3719",
+      "status": "failed",
+      "error": {
+        "code": "invalid_argument",
+        "message": "@m3719 is another kind of ref: this lookup takes release refs (@r...).",
+        "advice": "Nothing was sent for it. Pass release refs (@r...).",
+        "retryable": null,
+        "retry_after": null
+      }
+    }
+  ]
+}
+```
+
+The example shortens the tracklist. A row has a `pos`, a `title`, a `duration` and `artists` of its own, each only when Discogs has it. A row with `"type": "heading"` is a title between the tracks. One with `"type": "index"` is a work in parts, such as a suite, and has them in `sub_tracks`. A release without tracks has no `tracklist`. For the tracks of a master, use `get_details`.
 
 ### search
 
@@ -356,7 +403,7 @@ Reads what the Marketplace offers of one or more releases now, with their commun
 
 | Argument | Type | Meaning |
 |---|---|---|
-| `refs` | list of 1 to 50 strings, required | Release refs, as for [`get_details`](#get_details). |
+| `refs` | list of 1 to 50 strings, required | Release refs, as for [`get_tracklist`](#get_tracklist). |
 | `currency` | one of the [currencies](commands.md#--for-sale) Discogs prices in, uppercase | The currency of the lowest price. Without it: the one the user buys in, or USD when the credentials name no user. |
 | `cache`, `max_age_seconds`, `max_requests` | optional | [What every tool takes](#what-every-tool-takes). `max_requests` is 2 or more, since a release takes [two requests](caching-and-budget.md#what-commands-cost). |
 
@@ -389,7 +436,7 @@ Reads what Discogs suggests asking for a copy of one or more releases, for each 
 
 | Argument | Type | Meaning |
 |---|---|---|
-| `refs` | list of 1 to 50 strings, required | Release refs, as for [`get_details`](#get_details). |
+| `refs` | list of 1 to 50 strings, required | Release refs, as for [`get_tracklist`](#get_tracklist). |
 | `cache`, `max_age_seconds`, `max_requests` | optional | [What every tool takes](#what-every-tool-takes). `max_requests` is 3 or more, since a release takes [three requests](caching-and-budget.md#what-commands-cost). |
 
 `release` is the document that `get price --json` prints. A call with `{"refs": ["@r352665"]}` gives this result:
@@ -625,7 +672,7 @@ The `reason` of a stop is one of:
 
 The last column does not hold for a [`get_seller_inventory`](#get_seller_inventory) call that stopped in the user's collection, after the listings were read. Whatever the reason, `next` is then about the listings after these, or null when there are none. `advice` says how to decide the rows whose `owned` is null.
 
-A filtered list goes on from a cursor (`after` in the `arguments` of `next`), and any other one from a page number (`page`). `get_details` reads no list, so its `page` is always null, and it never stops for `listing_changed`.
+A filtered list goes on from a cursor (`after` in the `arguments` of `next`), and any other one from a page number (`page`). `get_details` and `get_tracklist` read no list, so their `page` is always null, and they never stop for `listing_changed`.
 
 ### Errors
 

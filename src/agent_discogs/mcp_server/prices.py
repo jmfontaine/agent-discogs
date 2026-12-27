@@ -7,28 +7,22 @@ first never sends a request for a suggestion."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+import functools
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 from discogs_sdk import CurrencyCode
 from pydantic import Field
 
-from agent_discogs.batch import Answer as Read
-from agent_discogs.mcp_server.contract import (
-    DEFAULT_CAP,
-    Call,
-    Document,
-    cost_of,
-    projected,
-)
-from agent_discogs.mcp_server.details import (
-    Arguments,
-    ArtistRef,
-    Community,
+from agent_discogs.mcp_server.batches import (
+    Batch,
     Failed,
-    Market,
-    RefsAnswer,
+    Found,
+    ReleaseRefs,
     read_refs,
 )
+from agent_discogs.mcp_server.contract import DEFAULT_CAP, Call, Document, projected
+from agent_discogs.mcp_server.documents import ArtistRef, Community, Market
 from agent_discogs.projections import project_price, project_stats
 from agent_discogs.releases import read_price, read_stats
 
@@ -79,7 +73,7 @@ def _cap(least: int) -> Any:
     )
 
 
-class StatsArguments(Arguments):
+class StatsArguments(ReleaseRefs):
     max_requests: int | None = _cap(2)
     currency: CurrencyCode | None = Field(
         None,
@@ -88,7 +82,7 @@ class StatsArguments(Arguments):
     )
 
 
-class SuggestionsArguments(Arguments):
+class SuggestionsArguments(ReleaseRefs):
     """No `currency`: Discogs lets nobody choose that of a suggestion."""
 
     max_requests: int | None = _cap(3)
@@ -124,81 +118,49 @@ class ReleasePrices(Document):
     market: Market | None = None
 
 
-class FoundStats(Document):
-    position: int = Field(description="Its place in `refs`, from 1.")
-    ref: str
-    status: Literal["found"]
+class FoundStats(Found):
     release: ReleaseStats
 
 
-class FoundPrices(Document):
-    position: int = Field(description="Its place in `refs`, from 1.")
-    ref: str
-    status: Literal["found"]
+class FoundPrices(Found):
     release: ReleasePrices
 
 
-class MarketStats(RefsAnswer):
+class MarketStats(Batch):
     """One result per ref that was read, in the order of `refs`."""
 
     results: list[FoundStats | Failed]
 
 
-class PriceSuggestions(RefsAnswer):
+class PriceSuggestions(Batch):
     """One result per ref that was read, in the order of `refs`."""
 
     results: list[FoundPrices | Failed]
 
 
 def get_market_stats(call: Call, arguments: StatsArguments) -> MarketStats:
-    invocation = call.invocation
-
-    def _read(target: Target) -> Read[ReleaseStats]:
-        found = read_stats(invocation, target.id, currency=arguments.currency)
+    def _read(target: Target) -> Callable[..., Found]:
+        found = read_stats(call.invocation, target.id, currency=arguments.currency)
         blocked = bool(found.stats.blocked_from_sale)
         document = project_stats(found.release, found.market, blocked=blocked)
-        return Read(projected(ReleaseStats, document))
+        release = projected(ReleaseStats, document)
+        return functools.partial(FoundStats, release=release)
 
-    def _found(position: int, ref: str, release: ReleaseStats) -> FoundStats:
-        return FoundStats(position=position, ref=ref, status="found", release=release)
-
-    results, stop, onward = read_refs(call, "stats", STATS, arguments, _read, _found)
-    return MarketStats(
-        results=results,
-        page=None,
-        complete=stop is None,
-        stop=stop,
-        next=onward,
-        error=None,
-        cost=cost_of(invocation.trace),
-    )
+    return read_refs(call, STATS, arguments, MarketStats, _read, lookup="stats")
 
 
 def get_price_suggestions(
     call: Call, arguments: SuggestionsArguments
 ) -> PriceSuggestions:
-    invocation = call.invocation
-
-    def _read(target: Target) -> Read[ReleasePrices]:
-        found = read_price(invocation, target.id, details="last")
+    def _read(target: Target) -> Callable[..., Found]:
+        found = read_price(call.invocation, target.id, details="last")
         document = project_price(found.release, found.suggestions, found.stats)
         if found.stats.blocked_from_sale:
             # `Market` says a release is blocked, so leaving it out would deny it.
             document["market"] = {**document.get("market", {}), "blocked": True}
-        return Read(projected(ReleasePrices, document))
+        release = projected(ReleasePrices, document)
+        return functools.partial(FoundPrices, release=release)
 
-    def _found(position: int, ref: str, release: ReleasePrices) -> FoundPrices:
-        return FoundPrices(position=position, ref=ref, status="found", release=release)
-
-    results, stop, onward = read_refs(
-        call, "price", SUGGESTIONS, arguments, _read, _found
-    )
-    return PriceSuggestions(
-        results=results,
-        page=None,
-        complete=stop is None,
-        stop=stop,
-        next=onward,
-        error=None,
-        cost=cost_of(invocation.trace),
+    return read_refs(
+        call, SUGGESTIONS, arguments, PriceSuggestions, _read, lookup="price"
     )
