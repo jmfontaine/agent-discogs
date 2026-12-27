@@ -14,8 +14,8 @@ from agent_discogs.mcp_server.batches import (
     Batch,
     Failed,
     Found,
-    Ref,
     Refs,
+    ReleaseRef,
     read_refs,
 )
 from agent_discogs.mcp_server.contract import DEFAULT_CAP, Call, Document, typed
@@ -43,7 +43,7 @@ DESCRIPTION = (
 
 
 class Arguments(Refs):
-    refs: list[Ref] = Field(
+    refs: list[ReleaseRef] = Field(
         min_length=1,
         max_length=MAX_REFS,
         description="The releases to read, such as @r847868. A ref may repeat.",

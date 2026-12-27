@@ -4,6 +4,7 @@ result per ref, where such a call stops and the call that goes on from there."""
 from __future__ import annotations
 
 import contextlib
+import functools
 import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypeVar
@@ -33,21 +34,24 @@ MAX_REFS = 50
 _REF = re.compile(r"@[almr][0-9]{1,18}")
 
 
-def _typed(ref: str) -> str:
+def _typed(kinds: str, ref: str) -> str:
+    """`ref`, a typed one of any kind, or what a ref of these `kinds` looks like."""
     if _REF.fullmatch(ref) is None:
         msg = (
-            "a ref is @r (release), @m (master), @a (artist) or @l (label), then its "
-            "Discogs number, such as @r847868 (a number alone does not say what it "
-            "names)"
+            f"a ref is {kinds}, then its Discogs number, such as @r847868 (a number "
+            "alone does not say what it names)"
         )
         raise ValueError(msg)
     return ref
 
 
-Ref = Annotated[
-    str,
-    AfterValidator(_typed),
-    WithJsonSchema({"type": "string", "pattern": f"^{_REF.pattern}$"}),
+_ANY_KIND = "@r (release), @m (master), @a (artist) or @l (label)"
+_SCHEMA = WithJsonSchema({"type": "string", "pattern": f"^{_REF.pattern}$"})
+Ref = Annotated[str, AfterValidator(functools.partial(_typed, _ANY_KIND)), _SCHEMA]
+# For a tool that reads releases only. A typed ref of another kind is no mistake of the
+# whole call: it fails alone, at its place.
+ReleaseRef = Annotated[
+    str, AfterValidator(functools.partial(_typed, "@r for a release")), _SCHEMA
 ]
 
 

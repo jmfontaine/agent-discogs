@@ -312,7 +312,7 @@ def test_a_failed_master_is_not_told_as_an_answer_for_the_release(
         ("get_details", {"refs": ["@r1"], "include": ["videos"]}, "include.0: "),
         ("get_details", {"refs": ["@r1"], "master_year": "yes"}, "master_year: "),
         ("get_details", {"refs": ["@r1", "5"]}, "refs.1: a ref is @r (release)"),
-        ("get_tracklist", {"refs": ["1"]}, "refs.0: a ref is @r (release)"),
+        ("get_tracklist", {"refs": ["1"]}, "refs.0: a ref is @r for a release, then"),
         (
             "get_tracklist",
             {"refs": ["@r1"], "master_year": True},
