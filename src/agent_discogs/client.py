@@ -205,6 +205,15 @@ class Invocation:
             self._client = discogs
         return self._client
 
+    def bypass_cache(self) -> None:
+        """Read past the cache from here on, as under `--fresh`, for an operation
+        that must never use it. No cache location is then needed, unless the
+        client is already built. A `cache_only` scope stays: check it first."""
+        if self.cache_scope is None:
+            self.cache_scope = "no_cache"
+            if self._client is not None:
+                self._resources.enter_context(self._client.no_cache())
+
     def cache_client(self) -> Discogs:
         """`client()` for `cache clear`, which must reach the real cache even
         under `--fresh`: with no cache location it raises

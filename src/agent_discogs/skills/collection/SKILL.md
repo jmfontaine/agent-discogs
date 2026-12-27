@@ -1,6 +1,6 @@
 ---
 name: collection
-description: The user's own Discogs collection, lists and ownership marks. Load it when a task asks what the user owns, which of some releases they have, what they own twice, what to pick from it at random, what their collection holds or is worth, how many records they own per label, genre or year, or what is on a list - --owned, get owned, get collection (filters, sort, --count-by, --distinct, --duplicates, --random, --value), get lists, get list.
+description: The user's own Discogs collection, lists and ownership marks. Load it when a task asks what the user owns, which of some releases they have, what they own twice, what to pick from it at random, what their collection holds or is worth, how many records they own per label, genre or year, what is on a list, or for a backup of them or the wantlist - --owned, get owned, get collection (filters, sort, --count-by, --distinct, --duplicates, --random, --value), get lists, get list, backup.
 allowed-tools: Bash(agent-discogs:*)
 ---
 
@@ -30,7 +30,6 @@ The output of each, line by line and in JSON, is in [commands](references/comman
 | Goal | Commands |
 |------|----------|
 | Which of my records are ...? | `get collection --style Techno --format 12\" --max-requests 20` (the filters above; 1 request per 100 records scanned, paste the printed `Continue scan:` for more). By artist: `get collection --artist 'Miles*' --max-requests 20`. What is in my folder X? `get collection --folder X` (alone: server-side pages, 3 requests cold). What did I add lately? `get collection --sort added --desc` |
-| How many records do I own per label / decade / genre? | `get collection --count-by label` (keys: `label`, `year`, `decade`, `format`, `genre`, `style`, `artist`; `--top 10` for the largest; add a filter to count a subset: `--style Techno --count-by label`). `--max-requests N` gives partial counts flagged in the header |
 | Which unofficial CDs, or bootleg CDs, by X do I own? | `search artist "X"` → `get collection --release-type unofficial --format CD --artist-ref @a... --distinct release` (`--format CDr` for CDrs, no `--format` for all; `3 releases in 4 of 250 records`: 3 releases, 4 copies). For *all unofficial*, that is the answer. For *bootlegs* (unreleased live or studio material), these are only candidates, counterfeits and pirates included: follow Unofficial releases in `agent-discogs skills get pressings` before giving a result or total |
 | Which of these do I own? | Add `--owned` to the listing: `search release --artist "Nine Inch Nails" --year 1994 --release-type unofficial --limit 100 --owned` (also `get versions @m... --owned`, `get releases @a... --owned`, `get releases @l... --owned`); for a few refs, `get owned @r... @r...` |
 | Do I own any pressing of X? | `search master "<title>"` → `get owned @m...` (lists the releases you own) |
@@ -153,18 +152,17 @@ Cost: 2 (the username and the folder list) + 1 per 100 copies.
 
 Would need: more than 100 copies a request (Discogs API limit).
 
-### B7 Back up my collection and wantlist
+### B7 Back up my collection, wantlist and lists
 
 Status: works, costly
 
 ```bash
-agent-discogs get collection --json --full --limit 100
-agent-discogs get wantlist --json --full --limit 100
+agent-discogs --wait backup all --output "<directory>"
 ```
 
-Read every page of each (`--page 2`, ... up to `pagination.total_pages`). `--full` keeps every field Discogs sends (`instance_id`, `folder_id`, `notes`, `date_added`). Restoring is by hand on discogs.com: agent-discogs sends no write request.
+One new private, dated JSON file each, where the user chose; `backup collection`, `wantlist`, `lists` or `list <id>...` saves one. Exit 1: `Wantlist: not saved` names what failed; printed paths are saved. Not a full account backup: say what `backup all --help` leaves out.
 
-Cost: 1 (the username) + 1 per 100 copies + 1 per 100 wants.
+Cost: 3 + 1 per 100 copies, 1 per 100 wants, 1 per 100 lists + 1 per list, never cached.
 
 Would need: more than 100 items a request (Discogs API limit).
 
@@ -220,7 +218,7 @@ Status: works, costly
 agent-discogs get collection --json --full --limit 100
 ```
 
-Read every page (`--page 2`, ...). Key each copy on `instance_id`: `id` is the release, shared by every copy of it. A rerun reads what is still cached; `--fresh` reads Discogs again.
+Read every page (`--page 2`, ...). Key each copy on `instance_id`: its copies share the release `id`. `--fresh` reads past the cache.
 
 Cost: 1 (the username) + 1 per 100 copies, every sync.
 

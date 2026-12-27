@@ -91,9 +91,9 @@ With no credentials set, the message reads `Authentication failed: no credential
 
 ## --owned, --in-wantlist, get owned, get collection, get lists and get wantlist need a user
 
-`--owned`, `--wanted`, `--in-wantlist` (on `get inventory`), `get owned`, `get collection`, `get lists`, `get wantlist` and `auth whoami` read the authenticated user's own data (the collection, the wantlist, the lists, the username), so they need credentials that name a user: a token or OAuth. When `agent-discogs status` shows `consumer` or `none`, they fail with `auth_required` before any request is sent (the budget footer is absent):
+`--owned`, `--wanted`, `--in-wantlist` (on `get inventory`), `get owned`, `get collection`, `get lists`, `get wantlist`, `backup` and `auth whoami` read the authenticated user's own data (the collection, the wantlist, the lists, the username), so they need credentials that name a user: a token or OAuth. When `agent-discogs status` shows `consumer` or `none`, they fail with `auth_required` before any request is sent (the budget footer is absent):
 
-- `--owned reads your own Discogs account, but no credentials are set.` (no credentials), or `--owned reads your own Discogs account, but a consumer key/secret identifies an app, not a user.` (`--wanted reads ...`, `--in-wantlist reads ...`, `get owned reads ...`, `get collection reads ...`, `get lists reads ...`, `get wantlist reads ...` and `auth whoami reads ...` for the others);
+- `--owned reads your own Discogs account, but no credentials are set.` (no credentials), or `--owned reads your own Discogs account, but a consumer key/secret identifies an app, not a user.` (`--wanted reads ...`, `--in-wantlist reads ...`, `get owned reads ...`, `get collection reads ...`, `get lists reads ...`, `get wantlist reads ...`, `backup reads ...` and `auth whoami reads ...` for the others);
 - the hint: `Set a token: export DISCOGS_TOKEN=<token> (discogs.com/settings/developers), or use OAuth (DISCOGS_CONSUMER_KEY, DISCOGS_CONSUMER_SECRET, DISCOGS_ACCESS_TOKEN, DISCOGS_ACCESS_TOKEN_SECRET). agent-discogs status shows the credentials in use.` On macOS it starts `Store a token: agent-discogs auth login, in your own terminal, or export DISCOGS_TOKEN=<token> (discogs.com/settings/developers), or use OAuth ...` instead.
 
 Under `--json` this is the usual envelope, without `status`, since no HTTP response exists. A 401 on a request that was sent is the [Authentication failed](#authentication-failed-401) case above; a 403 on the collection keeps the generic `forbidden` error.
@@ -138,6 +138,24 @@ The message is `macOS Keychain error: could not <action>: <detail>`, where the a
 | `Cannot read <path>: line 3 is not valid UTF-8.` | `show` | Save the file as UTF-8 |
 | `<path> is a symbolic link, which agent-discogs does not follow there.` | `init`, `show` | Put the file itself in its place. A directory that leads to it can be a link |
 | `<path> is not a regular file.` | `init`, `show` | Move away what is there, such as a directory, then run `agent-discogs profile init` |
+
+## Backup errors
+
+[`backup`](commands.md#backup) prints an error on stderr and exits 1. `backup all` prints each failed backup on stdout instead, under a line such as `Wantlist: not saved`, and goes on with the next one. After any error, the backup it names added no file, and earlier files are as they were.
+
+| Message | Sent | What to do |
+|---|---|---|
+| `backup reads your own Discogs account, but ...` | nothing | Set a token or OAuth credentials ([above](#--owned---in-wantlist-get-owned-get-collection-get-lists-and-get-wantlist-need-a-user)) |
+| `backup reads everything from Discogs, so it cannot run under --cached. Run it without --cached.` | nothing | Drop `--cached` |
+| `--output needs a directory ('' given).` | nothing | The value is blank: check the variable it comes from. Without `--output`, the command is a usage error (exit 2) |
+| `backup list takes list IDs, plain numbers such as 123 ('Pressings' given). ...` | nothing | Use the numbers `agent-discogs get lists` shows |
+| `List 999 is not one of your own lists, so nothing was saved. ...` | the username and the list of your lists | Check the ID with `agent-discogs --fresh get lists`. Someone else's list cannot be saved, even a public one |
+| `Cannot write a backup in <directory>: <reason>` | nothing, or the whole read when the disk fills up | Check the directory, its permissions and the free space |
+| `The number of copies changed from 250 to 251 while they were read.`, `Discogs sent the copy with ID 1 twice.`, `Discogs counts 250 copies but sent 249.` | up to the page that shows it | The collection, the wantlist or the lists changed during the read, or Discogs sent an incomplete answer. Run the backup again |
+| `The copy with ID 1 is in folder 9, which is not in the list of folders.`, `The copy with ID 1 has a value for field 9, which is not in the list of custom fields.` | up to that copy | A folder or a custom field changed during the read. Run the backup again |
+| `Discogs did not send all the folders.`, `Discogs did not say how many copies there are.`, `Discogs sent a copy without its ID.`, `Discogs sent list 21 without its items.`, `Discogs sent list 21 for list 22.` | up to that answer | Discogs sent an incomplete answer. Run the backup again later |
+
+A failed request keeps its own message, such as [Rate limited](#rate-limited-429): put `--wait` before the command, since a backup is never saved in part.
 
 ## get owned argument errors
 

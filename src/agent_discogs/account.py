@@ -30,6 +30,8 @@ UserFeature = Literal[
     "collection",
     "lists",
     "wantlist",
+    # All of them, saved to files.
+    "backup",
     # The copies the user has of given releases or masters.
     "owned_copies",
     # Rows of something else, marked or filtered with the user's data.
@@ -60,6 +62,7 @@ def require_user(invocation: Invocation, feature: UserFeature) -> None:
 
 # The lookups that read the user's own data whatever else they are asked.
 _USER_LOOKUPS: dict[str, UserFeature] = {
+    "backup": "backup",
     "collection": "collection",
     "lists": "lists",
     "owned": "owned_copies",

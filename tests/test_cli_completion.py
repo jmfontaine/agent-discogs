@@ -60,6 +60,7 @@ class TestCompletion:
     def test_top_level_offers_each_command_once_without_aliases(self) -> None:
         assert complete("agent-discogs ") == [
             "auth",
+            "backup",
             "cache",
             "completion",
             "get",

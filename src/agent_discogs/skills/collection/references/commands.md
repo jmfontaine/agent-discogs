@@ -46,13 +46,15 @@ Your own lists, private ones included, 5 a page (`--limit` 1-100, `--page`), no 
 
 One of your lists, or anyone's public list, by its id, a plain number (a typed ref such as `@r123` is `invalid_argument`: lists have no ref prefix): `List: 123 "Pressings" · private`, `Description:` with the whole description (markup converted, never cut, line breaks kept), then one row per item: `@r847868 "Nine Inch Nails - The Downward Spiral" · comment: check the matrix`. The ref follows the item's type (`@r`, `@m`, `@a`, `@l`); an item of another type reads `id 9 [type] "..."` with no ref. A comment is printed as written, Discogs markup such as `[b]` included. JSON: `{"id","name","description","public","url","items":[{"ref","title","comment"}]}` (`id` and `type` instead of `ref` for another type; `--json --full` is the SDK's list record). Cost: 1 per list, whatever its length. Takes `--max-requests` and the output flags. Needs no user for a public list (any credentials do, a consumer key/secret included); someone else's private list fails with `not_found`, `auth_required` or `forbidden`. Several ids work like several refs.
 
+### `backup collection|wantlist|lists|all --output DIR`, `backup list <id>... --output DIR`
+
+Saves the user's own data to new local files, never changing one: `Collection: 250 copies saved to <path>`. Always asks Discogs (no `--cached`); no `--json` or `--max-requests`. A failed check, a 429 or a write error saves nothing of that part: exit 1. `backup list` takes only the user's own lists. The file: `backup_type`, `format_version`, `created_at`, `username`, `count`, then `folders`, `fields`, `copies`, or `wants`, or `scope`, `lists`. Private: keep it local, do not print it.
+
 ## JSON
 
 Under `--owned`, each release row also has `owned` (copies; `0` when none; `null` when undecided). On `search` and `get inventory` the document has `collection` next to `pagination` (no release row on the page means neither); `get versions` and `get releases` read no collection and have none.
 
 `get collection --json` is `{"pagination":{...},"results":[{"ref","title","artists","year","label","catno","format","genres","styles","master","folder","added","rating","fields"}]}`, one row per copy (`fields` only with `--fields`: `{"Media Condition":"VG+","Notes":"Shelf A3"}`, name to value, line breaks kept); with a filter `pagination` is the filtered-scan envelope (`--folder` alone is not one: it pages server-side, `total_items` the folder's own count).
-
-`get lists --json` is `{"pagination":{...},"results":[{"id","name","description","public","added","changed","url"}]}`; `get list <id> --json` is `{"id","name","description","public","url","items":[{"ref","title","comment"}]}`, each comment exactly as Discogs sent it.
 
 ## The `--owned` collection read (`search`, `get inventory`)
 

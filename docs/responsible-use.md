@@ -30,6 +30,8 @@ When it matters, ask Discogs through its [Help Center](https://support.discogs.c
 | copy Discogs entries or prices into listings on another marketplace | The Terms of Service name cross-listing under [License and Site Access](https://support.discogs.com/hc/en-us/articles/360009334333-Terms-of-Service#licenseandsite) | Describe your copy in your own words |
 | agree a sale away from Discogs to avoid its fees | The Platform Behavior Policy (Marketplace Integrity) forbids it | Complete the order on Discogs |
 
+A [backup](backups.md) of your own collection, wantlist and lists is a private file. The API terms do not say whether you may keep one, or for how long: item 5 limits storage to what your use needs, and item 3 forbids passing on collections and wantlists. Keep backups on your own machine, for yourself, and delete the ones you no longer need. agent-discogs sends them nowhere and has no command that shows them.
+
 A 429 answer means that a minute's requests are used up. Wait, and go on: reaching the limit breaks no term, getting around it can.
 
 The page that agents read, with the questions that the terms leave open, is `agent-discogs skills get core --ref responsible-use`.

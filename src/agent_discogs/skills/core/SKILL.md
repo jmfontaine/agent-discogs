@@ -41,7 +41,7 @@ A link to `references/<name>.md` is that skill's `--ref <name>`. `agent-discogs 
 Recipes for recurring requests, by stable ID: the commands, their cost, and a status per part, `works`, `works, costly` or `not possible`. Load the skill that holds the task:
 
 - core (`--ref tasks`): names, credits, label catalogues, new additions, big jobs: F3, F4, G1, G3, H1, I1, I2, I3
-- collection: what I own, where, how many, and its value: A4, B1, B2, B3, B4, B5, B6, B7, B8, B9, B10, B11, B12, C1, C2, C3, D6, F5, G4
+- collection: what I own, where, how many, its value, backups: A4, B1, B2, B3, B4, B5, B6, B7, B8, B9, B10, B11, B12, C1, C2, C3, D6, F5, G4
 - marketplace: prices, copies for sale, the wantlist, inventories: C4, C5, C6, C7, C8, D1, D2, D3, D4, D5, E1, E2, E3, E5, H2
 - pressings: barcodes, runouts, catalog numbers, originals, matching files: A1, A2, A3, A5, A6, A7, E4, F1, F2
 - tracks: non-album, bonus, appearances, versions, remixes: G2, G5, G6, G7, G8, G9, G10, G11

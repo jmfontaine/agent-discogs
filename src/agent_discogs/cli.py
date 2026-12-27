@@ -13,6 +13,7 @@ import click
 from agent_discogs import style
 from agent_discogs.client import CacheScope, Invocation
 from agent_discogs.commands.auth import auth
+from agent_discogs.commands.backup import backup
 from agent_discogs.commands.cache import cache
 from agent_discogs.commands.completion import completion
 from agent_discogs.commands.get import (
@@ -67,6 +68,9 @@ Commands:
                               Keychain (for a person at a terminal)
   profile path|init|show      Locate, start or print the collector profile: an
                               optional local file of the user's preferences
+  backup all --output DIR     Save your own collection, wantlist and lists to
+                              new local JSON files; or one of: collection,
+                              wantlist, lists, list <id>...
   completion bash|zsh|fish    Print the Tab-completion script for a shell
 
 Get Nouns:
@@ -82,7 +86,7 @@ Refs:
 
 Global options (before the command):
   --cached         Serve only from the cache (a miss: cache_miss);
-                   auth login, which must reach Discogs, refuses it
+                   auth login and backup, which must reach Discogs, refuse it
   --fresh          Bypass the cache for this command
   --wait           After a 429, or once no request is left this minute, wait up
                    to 60s before the next one; retries nothing, and covers this
@@ -429,6 +433,7 @@ def _print_budget(trace: Trace) -> None:
 
 
 cli.add_command(auth)
+cli.add_command(backup)
 cli.add_command(cache)
 cli.add_command(completion)
 cli.add_command(get)

@@ -287,6 +287,22 @@ class TestNoHomeDirectory:
         assert result.stdout.startswith('@r1 [release] "Sides"')
         assert self.sdk.sends == ["/releases/1"]
 
+    def test_a_backup_needs_no_cache(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv("DISCOGS_TOKEN", "fake")
+        self.sdk.respond = lambda request: httpx2.Response(
+            200,
+            json={"id": 1, "username": "me"}
+            if request.url.path == "/oauth/identity"
+            else {"pagination": {"page": 1, "pages": 1, "items": 0}, "wants": []},
+        )
+        result = CliRunner().invoke(
+            cli, ["backup", "wantlist", "--output", str(tmp_path / "out")]
+        )
+        assert result.exit_code == 0, result.output
+        assert result.stdout.startswith("Wantlist: 0 wants saved to ")
+
     @pytest.mark.parametrize(
         ("flags", "hint"),
         [([], f"{_SET_XDG} --fresh skips the cache."), (["--cached"], _SET_XDG)],

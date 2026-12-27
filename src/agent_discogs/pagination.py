@@ -5,8 +5,9 @@ it into the command the CLI prints."""
 
 from __future__ import annotations
 
+import itertools
 import math
-from collections.abc import Callable, Hashable, Mapping
+from collections.abc import Callable, Hashable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
@@ -227,6 +228,54 @@ def fetch_page(listing: Listing, *, page: int, per_page: int) -> PageResult:
         ),
         total_pages=1 if fetched.total_pages is None else fetched.total_pages,
     )
+
+
+class IncompleteReadError(Exception):
+    """What Discogs sent cannot be the whole of what was asked for. The message
+    says why, as a sentence."""
+
+
+def read_complete(
+    listing: Listing, identity: str, one: str, many: str
+) -> Iterator[Any]:
+    """Every row of `listing`, 100 a request, for a caller that can use nothing
+    less: a row is told apart by its `identity` attribute, and `one` and `many`
+    name it in the messages.
+
+    Raises `IncompleteReadError` as soon as the pages cannot be one whole list
+    (a total that is missing or changes, a row without an identity or sent
+    twice), and at the end when Discogs counts more or fewer rows. A failed
+    request raises its own error, a 429 on any page included, so rows already
+    yielded mean nothing until the iterator ends."""
+    seen: set[Hashable] = set()
+    total: int | None = None
+    for page in itertools.count(1):
+        fetched = listing(page=page, per_page=MAX_LIMIT).fetch()
+        found = fetched.total_items
+        if found is None or fetched.total_pages is None:
+            raise IncompleteReadError(f"Discogs did not say how many {many} there are.")
+        total = found if total is None else total
+        if found != total:
+            raise IncompleteReadError(
+                f"The number of {many} changed from {total} to {found} while they "
+                "were read."
+            )
+        for row in fetched.items:
+            key = getattr(row, identity)
+            if key is None:
+                raise IncompleteReadError(f"Discogs sent a {one} without its ID.")
+            if key in seen:
+                raise IncompleteReadError(
+                    f"Discogs sent the {one} with ID {key} twice."
+                )
+            seen.add(key)
+            yield row
+        if page >= fetched.total_pages:
+            break
+    if len(seen) != total:
+        raise IncompleteReadError(
+            f"Discogs counts {total} {many} but sent {len(seen)}."
+        )
 
 
 def _advance(

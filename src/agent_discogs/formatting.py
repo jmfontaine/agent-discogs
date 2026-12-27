@@ -49,6 +49,7 @@ if TYPE_CHECKING:
     from discogs_sdk import AuthMode
     from discogs_sdk.helpers import ReleaseBoundary
 
+    from agent_discogs.backups import Backup, BackupKind
     from agent_discogs.collection import (
         CollectionRead,
         Copies,
@@ -1962,6 +1963,28 @@ def format_whoami(username: str, auth_mode: AuthMode, *, stored: bool) -> str:
             [_label("Auth"), f" {auth_mode} (from the {source})"],
         ]
     )
+
+
+# What a backup holds, by kind: its name, one of its entries and several.
+_BACKUPS: dict[BackupKind, tuple[str, str, str]] = {
+    "collection": ("Collection", "copy", "copies"),
+    "wantlist": ("Wantlist", "want", "wants"),
+    "lists": ("Lists", "list", "lists"),
+}
+
+
+def format_backup(backup: Backup) -> str:
+    """A saved backup: how many entries, and the file they are in."""
+    name, one, many = _BACKUPS[backup.kind]
+    if backup.selection:
+        name = "Selected lists"
+    what = f"{backup.count} {one if backup.count == 1 else many}"
+    return _text([[_label(name), f" {what} saved to {backup.path}"]])
+
+
+def format_backup_failed(kind: BackupKind) -> str:
+    """The line before the error of a backup of `backup all`."""
+    return _text([[_label(_BACKUPS[kind][0]), " not saved"]])
 
 
 def format_tracklist(release: Any) -> str:

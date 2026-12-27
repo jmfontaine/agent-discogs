@@ -28,10 +28,12 @@ from discogs_sdk import (
 
 from agent_discogs import sanitize
 from agent_discogs.account import UnknownFormatError, UserRequiredError
+from agent_discogs.backup_files import BackupFileError
 from agent_discogs.client import NoCacheLocationError
 from agent_discogs.collection import CollectionChangedError
 from agent_discogs.inventory import UnknownSellerError
 from agent_discogs.keychain import KeychainError
+from agent_discogs.pagination import IncompleteReadError
 from agent_discogs.refs import NoMasterError, RefError, RefProblem
 
 if TYPE_CHECKING:
@@ -49,12 +51,14 @@ Code = Literal[
     "collection_changed",
     "connection_error",
     "forbidden",
+    "incomplete_read",
     "invalid_argument",
     "keychain_error",
     "not_found",
     "rate_limited",
     "seller_settings_required",
     "unexpected",
+    "write_failed",
 ]
 
 # What tells apart the failures that share a code and need different advice.
@@ -404,6 +408,12 @@ def classify(
         )
     if isinstance(exc, CollectionChangedError):
         return Failure("collection_changed", entity=entity, detail=redact(str(exc)))
+
+    if isinstance(exc, IncompleteReadError):
+        return Failure("incomplete_read", entity=entity, detail=redact(str(exc)))
+
+    if isinstance(exc, BackupFileError):
+        return Failure("write_failed", entity=entity, detail=redact(str(exc)))
 
     if isinstance(exc, RefError):
         return Failure(

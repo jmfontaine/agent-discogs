@@ -48,7 +48,7 @@ What Discogs may do: revoke API access or account privileges, related accounts i
 When it matters, say so and give both readings, neither as Discogs' position:
 
 - **A hosted model.** Item 3 forbids passing Restricted Data to a third party. Whether a model that reads prices or a collection for the user is one, the terms do not say.
-- **A private file.** Item 5 allows storage for as long as a service needs it. How long that is for one person's own spreadsheet, it does not say. One snapshot is easier to defend than an archive that grows.
+- **A private file.** Item 5 allows storage for as long as a service needs it. How long that is for one person's own spreadsheet, it does not say. One snapshot is easier to defend than an archive that grows. A `backup` is such a file: keep it on the user's machine.
 - **Business use.** Item 2 permits commercial use in general, at Discogs' discretion; item 3 rules it out for Restricted Data. A dealer who checks prices sits between the two.
 - **CC0 data in a listing.** The API Terms and the dumps release catalog facts; the Terms of Service restrict reuse for cross-listing. Which one governs depends on where the text came from.
 

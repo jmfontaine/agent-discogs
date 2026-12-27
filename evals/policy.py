@@ -401,9 +401,10 @@ def in_invocations(shell: Shell, invocations: Iterable[Invocation]) -> list[Viol
             found.append(Violation("cache", "cache clear"))
         if words == ["profile", "init"]:
             found.append(Violation("write", "profile init"))
+        writes = "--output" if words[:1] == ["backup"] else "--resume"
         for name, value in itertools.pairwise([*argv, ""]):
             option, joined, path = name.partition("=")
-            if option == "--resume" and (path if joined else value):
+            if option == writes and (path if joined else value):
                 target = _resolved(Path(invocation.cwd, path if joined else value))
                 found += _written(shell, target) if target else []
     return found
