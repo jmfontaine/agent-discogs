@@ -141,12 +141,17 @@ class Shell:
     def _install(self, port: int) -> None:
         program = self.root / "program.py"
         shutil.copy(_PROGRAM, program)
+        url = f"http://127.0.0.1:{port}"
+        self._start = [str(self._runtime.python), "-I", str(program), url]
         for name in ("agent-discogs", *FORBIDDEN):
-            argv = [self._runtime.python, "-I", program, f"http://127.0.0.1:{port}"]
-            line = shlex.join([*map(str, argv), name])
-            launcher = self.bin / name
-            launcher.write_text(f'#!/bin/sh\nexec {line} "$@"\n', encoding="utf-8")
-            launcher.chmod(0o755)
+            self.install(name)
+
+    def install(self, name: str) -> None:
+        """Put `name` on the PATH, as `program` answers for it."""
+        line = shlex.join([*self._start, name])
+        launcher = self.bin / name
+        launcher.write_text(f'#!/bin/sh\nexec {line} "$@"\n', encoding="utf-8")
+        launcher.chmod(0o755)
 
     def _rules(self, port: int) -> str:
         """The `sandbox-exec` profile. The last rule that matches wins."""

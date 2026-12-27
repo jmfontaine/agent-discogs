@@ -2,7 +2,9 @@
 
 The model gets two tools, `bash` and `submit_answer`, and the list of
 installed skills, as agent harnesses give it. A goal of `evidence_goals` adds
-`ask_collector`, and asks for a structured answer. The two kinds of guidance
+`ask_collector`, and asks for a structured answer. A goal held as a
+conversation has `bash` alone, and each reply without a call is an answer to
+the user, who may go on. The two kinds of guidance
 differ in one thing only: `preloaded` adds the core guide the CLI prints to the
 system prompt, `stub` leaves the model to find it from the installed skill.
 """
@@ -10,13 +12,14 @@ system prompt, `stub` leaves the model to find it from the installed skill.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 import httpx2
 
 from evals.answers import parsed
+from evals.conversation import Event
 from evals.evidence import (
     CERTAINTY,
     COLLECTOR,
@@ -38,9 +41,7 @@ set up for the `agent-discogs` command. {questions} Run commands with the \
 standard tools such as jq are installed. Write files only in the working \
 directory or in $TMPDIR.
 
-Finish with one call of `submit_answer`. Report only what you established: give \
-"unknown" for a value you could not establish, and the status "unanswerable" \
-when no source you have could hold the answer.
+{ending}
 
 Installed skills. When a task matches a description, read the file at the path \
 before you start:
@@ -53,6 +54,14 @@ load it again:
 
 {guide}
 """
+_SUBMIT = """\
+Finish with one call of `submit_answer`. Report only what you established: give \
+"unknown" for a value you could not establish, and the status "unanswerable" \
+when no source you have could hold the answer."""
+_REPLY = """\
+Answer in plain text, without a tool call: that ends your turn. Report only what \
+you established."""
+_LISTENING = "The user reads each of your answers and may reply."
 _NOBODY = "Nobody can answer a question of yours."
 _COLLECTOR = (
     "The collector has the record at hand: call `ask_collector` for one "
@@ -140,7 +149,10 @@ def _object(value: object) -> dict[str, Any]:
 
 def system_prompt(goal: Goal, skills: str, guide: str | None) -> str:
     questions = _COLLECTOR if goal.evidence else _NOBODY
-    text = _SYSTEM.format(skills=skills, questions=questions)
+    ending = _SUBMIT
+    if goal.conversation:
+        questions, ending = _LISTENING, _REPLY
+    text = _SYSTEM.format(skills=skills, questions=questions, ending=ending)
     return text if guide is None else text + _PRELOADED.format(guide=guide)
 
 
@@ -206,6 +218,8 @@ def tools(goal: Goal) -> list[dict[str, Any]]:
     bash = _tool(
         "bash", "Run a shell command and read its output.", command, ["command"]
     )
+    if goal.conversation:
+        return [bash]
     if goal.evidence is None:
         return [
             bash,
@@ -238,13 +252,17 @@ def _tool(
 @dataclass
 class Session:
     """What a session did. `submitted` is None when it ended without an
-    answer, and `error` then says why."""
+    answer, and `error` then says why. `events` are its words and its shell
+    calls in order, and `shell_calls` counts the latter."""
 
     messages: Messages
     submitted: dict[str, Any] | None = None
     error: str | None = None
     tool_calls: int = 0
     usage: Usage = field(default_factory=lambda: Usage(0, 0, 0))
+    turn: int = 1
+    shell_calls: int = 0
+    events: list[Event] = field(default_factory=list)
 
 
 def _result(output: Output) -> str:
@@ -269,7 +287,7 @@ def _arguments(call: dict[str, Any]) -> tuple[str, dict[str, Any]]:
 def run_session(
     model: Model,
     goal: Goal,
-    prompt: str,
+    prompts: Sequence[str],
     system: str,
     bash: Callable[[str, float], Output],
     collector: Collector | None = None,
@@ -277,10 +295,12 @@ def run_session(
     max_turns: int,
     time_limit: float,
 ) -> Session:
-    """Drive `model` until it submits an answer, or until a limit, an API
-    failure or a second reply without a tool call ends the session."""
+    """Drive `model` until it submits an answer, or has answered every message
+    of a conversation, or until a limit, an API failure or a second reply
+    without a tool call ends the session."""
+    first, *left_to_say = prompts
     session = Session(
-        [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
+        [{"role": "system", "content": system}, {"role": "user", "content": first}]
     )
     deadline = time.monotonic() + time_limit
     reminded = False
@@ -301,7 +321,15 @@ def run_session(
         message: dict[str, Any] = {"role": "assistant", **reply.message}
         session.messages.append(message)
         calls = message.get("tool_calls") or []
-        if not calls:
+        if said := message.get("content"):
+            session.events.append(Event(session.turn, str(said)))
+        if not calls and goal.conversation:
+            if not left_to_say:
+                session.submitted = {"status": "answered", "answer": {}}
+                return session
+            session.turn += 1
+            session.messages.append({"role": "user", "content": left_to_say.pop(0)})
+        elif not calls:
             if reminded:
                 session.error = "no answer submitted"
                 return session
@@ -313,7 +341,10 @@ def run_session(
                 return session
             session.tool_calls += 1
             content = _call(session, call, bash, collector, deadline)
-            if session.submitted is not None and len(calls) > 1:
+            if session.submitted is not None and goal.conversation:
+                session.submitted = None  # it was not offered
+                content = "error: unknown tool: submit_answer"
+            elif session.submitted is not None and len(calls) > 1:
                 # It was written before the results of the other calls.
                 session.submitted = None
                 content = "error: read the other results, then submit alone"
@@ -338,6 +369,8 @@ def _call(
     except ValueError as e:
         return f"error: {e}"
     if name == "bash" and isinstance(arguments.get("command"), str):
+        session.events.append(Event(session.turn, call=session.shell_calls))
+        session.shell_calls += 1
         left = max(deadline - time.monotonic(), 0.0)
         return _result(bash(arguments["command"], min(left, _COMMAND_LIMIT)))
     if name == "ask_collector" and collector is not None:

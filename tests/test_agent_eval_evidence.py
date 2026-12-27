@@ -350,7 +350,7 @@ def test_an_answer_sent_with_a_question_has_to_wait_for_the_reply() -> None:
 
     steps: list[Step] = [_ask("runout_side_a"), submitted]
     done = run_session(
-        *(both, goal, "", "", lambda *_: pytest.fail("no command")),
+        *(both, goal, [""], "", lambda *_: pytest.fail("no command")),
         collector,
         max_turns=2,
         time_limit=60,

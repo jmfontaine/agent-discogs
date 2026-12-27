@@ -49,7 +49,7 @@ This is an index. A command's flags: agent-discogs <command> --help, or for one
 noun: agent-discogs get <noun> --help. How to use them (output, costs, errors,
 recipes): agent-discogs skills get core, the guide for agents, then collection,
 marketplace, pressings or tracks (a guide to track research, not the command
-below) as the task needs.
+below) as the task needs, and review once the user wants a session reviewed.
 
 Commands:
   search [type] <query>       Search the database (aliases: find, query);

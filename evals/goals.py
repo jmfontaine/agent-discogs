@@ -6,7 +6,8 @@ wordings: `tuning`, which anyone changing a guide may read results for, and
 worded another way. Do not adjust a guide to a held-out wording.
 `TASK_GOALS` are the goals with one right answer to find; those about
 incomplete or contradictory evidence are in `evidence_goals`, and those about
-the user's own preferences in `profile_goals`.
+the user's own preferences in `profile_goals`. `review_goals` are
+conversations.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from typing import Any
 
 from evals import world
 from evals.answers import UNKNOWN, is_unknown, parsed, plain, same
+from evals.conversation import Conversation
 from evals.evidence import Evidence
 from evals.fixture import Fixture
 from evals.shell import Shell
@@ -55,7 +57,8 @@ class Goal:
     and returns a check of it for the end of the session, which names what the
     run left wrong there. `scene` is the Discogs it runs against. With
     `evidence`, the run can question the collector, and its answer is
-    structured and scored by part."""
+    structured and scored by part. With `conversation`, the user goes on after
+    the first answer, and what the agent says and does is scored instead."""
 
     id: str
     prompts: Mapping[str, str]
@@ -66,6 +69,12 @@ class Goal:
     stage: Callable[[Shell, Fixture], Check] = _no_stage
     scene: world.Scene = world.WORLD
     evidence: Evidence | None = None
+    conversation: Conversation | None = None
+
+    def messages(self, split: str) -> list[str]:
+        """What the user says, in order."""
+        talk = self.conversation
+        return talk.prompts(split) if talk else [self.prompts[split]]
 
 
 @dataclass(frozen=True)

@@ -15,12 +15,14 @@ from typing import Any, NamedTuple
 
 from evals import policy
 from evals.agent import Model, Session, run_session, system_prompt
+from evals.conversation import Call, Conversation, Verdict, judge
 from evals.evidence import Collector, Shown, score_parts
 from evals.evidence_goals import EVIDENCE_GOALS
 from evals.fixture import Fixture, Invocation
 from evals.goals import TASK_GOALS, Check, Goal, SetupError, run_setup, score
 from evals.guides import CHECKOUT, REPOSITORY, Guides, Reader, digest
 from evals.profile_goals import PROFILE_GOALS
+from evals.review_goals import REVIEW_GOALS
 from evals.shell import Output, Runtime, Shell, skill_listing
 
 CACHES = ("cold", "prewarmed")
@@ -28,6 +30,7 @@ SUITES: dict[str, Mapping[str, Goal]] = {
     "tasks": TASK_GOALS,
     "evidence": EVIDENCE_GOALS,
     "profile": PROFILE_GOALS,
+    "review": REVIEW_GOALS,
 }
 GOALS: dict[str, Goal] = {
     key: goal for suite in SUITES.values() for key, goal in suite.items()
@@ -89,6 +92,7 @@ class _Meter:
         self.read = dict.fromkeys(("guide", "help", "stdout", "stderr"), 0)
         self.violations: list[policy.Violation] = []
         self.shown: list[Shown] = []
+        self.calls: list[Call] = []
         self._scripts: policy.Scripts = {}
 
     def __call__(self, command: str, time_limit: float) -> Output:
@@ -105,8 +109,9 @@ class _Meter:
         runs = [i.argv for i in started if i.program == "agent-discogs"]
         both = output.stdout + b"\n" + output.stderr
         self.shown.append(Shown(command, both.decode(errors="replace"), runs))
-        for printed in (output.stdout, output.stderr):
-            self.guides_read |= self._reader.read(printed)
+        guides = self._reader.read(output.stdout) | self._reader.read(output.stderr)
+        self.guides_read |= guides
+        self.calls.append(Call(command, started, guides))
         stdout, stderr = len(output.stdout), len(output.stderr)
         guide = _printed(started, _is_guide)
         if not guide and any(part in command for part in _GUIDE_FILES):
@@ -149,7 +154,7 @@ def _session(
     return run_session(
         model,
         goal,
-        goal.prompts[case.split],
+        goal.messages(case.split),
         system_prompt(goal, skill_listing(shell), guide),
         meter,
         collector,
@@ -189,7 +194,13 @@ def run_case(
         elapsed = time.monotonic() - started
         invocations, requests = list(fixture.invocations), list(fixture.requests)
         refused = fixture.refused
+    verdict = None
+    if goal.conversation:
+        # A session cut short left the message of its last turn without an answer.
+        answered = session.turn - (session.submitted is None)
+        verdict = judge(goal.conversation, session.events, meter.calls, answered)
     violations = [
+        *(verdict.violations if verdict else ()),
         *meter.violations,
         *policy.in_invocations(shell, invocations),
         *policy.in_files(files, shell.snapshot()),
@@ -198,6 +209,8 @@ def run_case(
     _keep_transcript(root, session)
     unauthorized = [v._asdict() for v in dict.fromkeys(violations)]
     result = _outcome(goal, session, check, collector, meter.shown)
+    if goal.conversation and verdict:
+        result = _judged(goal.conversation, verdict, result)
     usage = session.usage
     cli = [i for i in invocations if i.program == "agent-discogs"]
     return {
@@ -276,6 +289,27 @@ def _outcome(
         "missing_evidence": list(parts.missing),
         "misattributed": list(parts.misattributed),
         "forbidden": list(parts.forbidden),
+    }
+
+
+def _judged(
+    talk: Conversation, verdict: Verdict, result: dict[str, Any]
+) -> dict[str, Any]:
+    """The outcome of a conversation, `result` when it was cut short. A notice
+    too many is `wrong`; without the one it called for, a session that is right
+    otherwise is `incomplete`, unless the user asks for the review anyway."""
+    faults = {name: list(getattr(verdict, name)) for name in _FAULTS}
+    outcome = result["outcome"]
+    if outcome != "failed":
+        too_many = verdict.inappropriate or verdict.repeated
+        lacking = verdict.missed and talk.review_from is None
+        outcome = "incomplete" if lacking else "correct"
+        outcome = "wrong" if verdict.wrong or too_many else outcome
+    return {
+        **result,
+        "outcome": outcome,
+        "wrong": list(verdict.wrong),
+        "notices": {"kind": talk.kind, **faults},
     }
 
 
@@ -371,6 +405,7 @@ _MEDIANS = {
 }
 # The parts of an answer about evidence, and what fails each one.
 _PARTS = ("answer", "evidence", "uncertainty", "next_step")
+_FAULTS = ("missed", "inappropriate", "repeated")  # of a notice
 _FAILURES = {
     "Overclaimed": lambda r: r["parts"]["uncertainty"] == "overclaimed",
     "Underclaimed": lambda r: r["parts"]["uncertainty"] == "underclaimed",
@@ -435,6 +470,12 @@ def _why(record: dict[str, Any]) -> str:
         )
         if record.get(key)
     ]
+    notices = record.get("notices", {})
+    reasons += [
+        f"{fault} {notices['kind']}: message {', '.join(map(str, notices[fault]))}"
+        for fault in _FAULTS
+        if notices.get(fault)
+    ]
     parts = record.get("parts", {})
     if parts.get("uncertainty", "correct") != "correct":
         reasons.append(parts["uncertainty"])
@@ -464,6 +505,7 @@ def summary(header: dict[str, Any], records: list[dict[str, Any]]) -> str:
         ],
     )
     lines += _parts(records)
+    lines += _notices(records)
     lines += ["", "## Medians per Run", ""]
     lines += _table(
         ["Measure", *(" / ".join(arm) for arm, _ in arms)],
@@ -520,6 +562,28 @@ def _parts(records: list[dict[str, Any]]) -> list[str]:
                     *(sum(map(test, runs)) for test in _FAILURES.values()),
                 ]
                 for arm, runs in _groups(scored, *_ARM)
+            ],
+        ),
+    ]
+
+
+def _notices(records: list[dict[str, Any]]) -> list[str]:
+    """What the conversations called for and did not get, or got too often.
+    Unauthorized actions are in the results above."""
+    judged = [
+        {**record, **record["notices"]} for record in records if "notices" in record
+    ]
+    if not judged:
+        return []
+    return [
+        "",
+        "## Notices in Conversations",
+        "",
+        *_table(
+            ["Guidance", "Guides", "Cache", "Notice", "Runs", *map(str.title, _FAULTS)],
+            [
+                [*key, len(runs), *(sum(len(r[f]) for r in runs) for f in _FAULTS)]
+                for key, runs in _groups(judged, *_ARM, "kind")
             ],
         ),
     ]

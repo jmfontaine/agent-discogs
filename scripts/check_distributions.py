@@ -44,6 +44,8 @@ WHEEL_REQUIRED = (
     "agent_discogs/skills/pressings/SKILL.md",
     "agent_discogs/skills/pressings/references/discogs-domain.md",
     "agent_discogs/skills/pressings/references/pressings-guide.md",
+    "agent_discogs/skills/review/SKILL.md",
+    "agent_discogs/skills/review/references/reporting.md",
     "agent_discogs/skills/tracks/SKILL.md",
     "agent_discogs/skills/tracks/references/track-research.md",
 )

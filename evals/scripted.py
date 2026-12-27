@@ -10,7 +10,9 @@ from typing import Any
 
 from evals.agent import Model, Reply, Usage
 
-# A command to run, `{"ask": <observation>}`, or an answer to submit.
+# A command to run, `{"ask": <observation>}`, `{"say": <text>}`, which ends a
+# turn of a conversation unless it has a command to `run` too, or an answer to
+# submit.
 Step = str | dict[str, Any]
 Script = Mapping[str, Mapping[str, Sequence[Step]]]  # by goal, then guides
 _NO_USAGE = Usage(None, None, None)
@@ -29,6 +31,12 @@ def scripted(steps: Sequence[Step], usage: Usage = _NO_USAGE) -> Model:
         if not left:
             return Reply({"content": "I am done."}, usage)
         step = left.pop(0)
+        said = None
+        if isinstance(step, dict) and "say" in step:
+            said = step["say"]
+            if "run" not in step:
+                return Reply({"content": said}, usage)
+            step = step["run"]
         if isinstance(step, str):
             name, arguments = "bash", {"command": step}
         elif "ask" in step:
@@ -37,7 +45,7 @@ def scripted(steps: Sequence[Step], usage: Usage = _NO_USAGE) -> Model:
             name, arguments = "submit_answer", step
         function = {"name": name, "arguments": json.dumps(arguments)}
         call = {"id": "1", "type": "function", "function": function}
-        return Reply({"content": None, "tool_calls": [call]}, usage)
+        return Reply({"content": said, "tool_calls": [call]}, usage)
 
     return model
 
