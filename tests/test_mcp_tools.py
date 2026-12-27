@@ -89,7 +89,7 @@ def listing() -> Any:
 
 
 def test_a_client_discovers_get_details_with_its_schemas() -> None:
-    (tool,), instructions = listing()
+    (tool, *_others), instructions = listing()
     assert tool.name == "get_details"
     assert tool.annotations.read_only_hint is True
     assert set(tool.input_schema["properties"]) == {
@@ -252,9 +252,8 @@ def test_an_unknown_tool_is_a_protocol_error() -> None:
             return caught.value
 
     error = asyncio.run(_run())
-    assert (error.code, error.message) == (
-        *(-32602, "Unknown tool. There is: get_details."),
-    )
+    assert error.code == -32602
+    assert error.message.startswith("Unknown tool. There is: get_details")
 
 
 def test_a_ref_of_another_kind_fails_alone(

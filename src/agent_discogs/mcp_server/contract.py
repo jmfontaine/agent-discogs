@@ -9,6 +9,7 @@ documents of the CLI (`projections`)."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Self, TypeVar
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
     from agent_discogs.trace import Trace
 
 T = TypeVar("T")
+DocumentT = TypeVar("DocumentT", bound="Document")
 
 # A sixth of the 60 requests a minute Discogs allows: enough for a usual question, and
 # an agent that repeats a call without thought is not refused at once.
@@ -43,6 +45,14 @@ StopReason = Literal["max_requests", "rate_limited", "listing_changed"]
 
 class Document(BaseModel, extra="forbid"):
     """The base of every model a tool publishes."""
+
+
+def projected(model: type[DocumentT], document: dict[str, Any]) -> DocumentT:
+    """What `projections` made of a Discogs entity, as the `model` a tool publishes.
+    Half of a surrogate pair, which no answer can carry, becomes a `?`: one bad
+    character must not cost the entity."""
+    text = json.dumps(document, ensure_ascii=False)
+    return model.model_validate_json(text.encode(errors="replace"))
 
 
 class Reading(Document):
@@ -244,8 +254,8 @@ _STOPS: dict[StopReason, str] = {
     "reads more in one call.",
     "rate_limited": "Discogs' rate limit is spent.",
     "listing_changed": "The list changed while it was read, so its pages do not fit "
-    'together. Read it from the start with `cache` set to "fresh": the cache still '
-    "has those pages.",
+    'together. Read it from the start with `cache` set to "fresh" and without '
+    "`max_age_seconds`: the cache still has those pages.",
 }
 
 

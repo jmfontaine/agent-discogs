@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from agent_discogs import sanitize
 from agent_discogs.client import Invocation
 from agent_discogs.errors import classify
-from agent_discogs.mcp_server import details
+from agent_discogs.mcp_server import details, lists, marketplace
 from agent_discogs.mcp_server.contract import (
     Answer,
     Call,
@@ -100,15 +100,10 @@ class Tool(Generic[ArgumentsT, AnswerT]):
         return self._result(answer)
 
     def _failure(self, fault: Fault, cost: Cost) -> AnswerT:
-        return self.answer(
-            results=[],
-            page=None,
-            complete=False,
-            stop=None,
-            next=None,
-            error=fault,
-            cost=cost,
-        )
+        """The answer of a call that failed whole: every field a tool adds is null."""
+        fields: dict[str, Any] = dict.fromkeys(self.answer.model_fields)
+        fields |= {"results": [], "complete": False, "error": fault, "cost": cost}
+        return self.answer(**fields)
 
     def _result(self, answer: AnswerT) -> types.CallToolResult:
         """`answer` as structured content, and as text: what a reader must know first,
@@ -204,6 +199,33 @@ TOOLS: dict[str, Tool[Any, Any]] = {
             answer=details.Details,
             run=details.get_details,
             summarize=details.summarize,
+        ),
+        Tool(
+            name=marketplace.WANTLIST,
+            title="Get the user's wantlist",
+            description=marketplace.WANTLIST_DESCRIPTION,
+            arguments=marketplace.WantlistArguments,
+            answer=marketplace.Wantlist,
+            run=marketplace.get_wantlist,
+            summarize=marketplace.summarize_wantlist,
+        ),
+        Tool(
+            name=marketplace.INVENTORY,
+            title="Get a seller's inventory",
+            description=marketplace.INVENTORY_DESCRIPTION,
+            arguments=marketplace.InventoryArguments,
+            answer=marketplace.Inventory,
+            run=marketplace.get_seller_inventory,
+            summarize=marketplace.summarize_inventory,
+        ),
+        Tool(
+            name=lists.NAME,
+            title="Get Discogs lists",
+            description=lists.DESCRIPTION,
+            arguments=lists.Arguments,
+            answer=lists.Lists,
+            run=lists.get_lists,
+            summarize=lists.summarize,
         ),
     )
 }

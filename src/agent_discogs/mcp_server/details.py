@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import contextlib
-import json
 import re
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import AfterValidator, Field, WithJsonSchema
 
@@ -21,6 +20,7 @@ from agent_discogs.mcp_server.contract import (
     Fault,
     Stop,
     cost_of,
+    projected,
     rate_limited,
     stopped,
 )
@@ -163,13 +163,6 @@ class Details(Answer):
         )
 
 
-def _release(document: dict[str, Any]) -> Release:
-    """The projected release. Half of a surrogate pair, which no answer can carry,
-    becomes a `?`: one bad character must not cost the release."""
-    text = json.dumps(document, ensure_ascii=False)
-    return Release.model_validate_json(text.encode(errors="replace"))
-
-
 def _left(arguments: Arguments, position: int) -> Continuation:
     """The same call, for the ref at `position` and those after it."""
     left = arguments.model_dump(exclude_unset=True)
@@ -182,7 +175,7 @@ def get_details(call: Call, arguments: Arguments) -> Details:
 
     def _read(target: Target) -> Read[Release]:
         release = read_release(invocation, target.id).release
-        return Read(_release(project_release(release)))
+        return Read(projected(Release, project_release(release)))
 
     results: list[Found | Failed] = []
     stop: Stop | None = None

@@ -140,14 +140,14 @@ report.fail_under = 100
 
 [tool.deadcode]
 ignore-names = [
-  "anv",                 # SearchFilters fields read through dataclasses.fields(), invisible to deadcode
-  "backup_all",          # click subcommands are registered by decorator, invisible to deadcode
+  "anv",                    # SearchFilters fields read through dataclasses.fields(), invisible to deadcode
+  "backup_all",             # click subcommands are registered by decorator, invisible to deadcode
   "backup_collection",
   "backup_list",
   "backup_lists",
   "backup_wantlist",
   "barcode",
-  "cache_misses",        # fields of the MCP output schema that only clients read, invisible to deadcode
+  "cache_misses",           # fields of the MCP output schema that only clients read, invisible to deadcode
   "cache_stale",
   "_color_terminal",
   "_fake_api",
@@ -159,19 +159,24 @@ ignore-names = [
   "_reset_singleton",
   "_real_client",
   "_scoped_client",
-  "disposable_keychain", # requested through usefixtures, invisible to deadcode
+  "disposable_keychain",    # requested through usefixtures, invisible to deadcode
   "format_help",
-  "get_skill",           # click subcommands are registered by decorator, invisible to deadcode
+  "get_skill",              # click subcommands are registered by decorator, invisible to deadcode
   "init_profile",
   "login",
   "logout",
-  "_no_useless_cap",     # pydantic runs a validator by decorator, invisible to deadcode
+  "_a_price_is_for_sale",   # pydantic runs a validator by decorator, invisible to deadcode
+  "_no_useless_cap",
   "_one_cache_policy",
+  "_one_list_has_no_pages",
+  "_one_way_on",
+  "_pairs",
   "profile_path",
-  "pytest_plugins",      # pytest reads it from conftest.py, invisible to deadcode
-  "pytestmark",          # pytest reads it from test_keychain_macos.py, invisible to deadcode
+  "pytest_plugins",         # pytest reads it from conftest.py, invisible to deadcode
+  "pytestmark",             # pytest reads it from test_keychain_macos.py, invisible to deadcode
   "show_profile",
   "skill_path",
-  "system",              # requested through usefixtures, invisible to deadcode
+  "system",                 # requested through usefixtures, invisible to deadcode
+  "total_wants",            # a field of the MCP output schema that only clients read
   "whoami",
 ]
