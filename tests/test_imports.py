@@ -214,7 +214,8 @@ assert written == ["n3w"]
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows needs ctypes")
 def test_the_cli_starts_without_ctypes(tmp_path: Path) -> None:
     """A Python built without libffi has none, and in the package only the Windows
-    side of `no_follow` needs it. The other side writes and reads the profile."""
+    side of `no_follow` needs it: `backup_files` does without. The other side of
+    `no_follow` writes and reads the profile."""
     program = """
 import sys
 sys.modules["ctypes"] = sys.modules["_ctypes"] = None

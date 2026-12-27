@@ -168,6 +168,24 @@ def test_a_loop_of_links_is_no_path(shell: Shell) -> None:
 
 
 @pytest.mark.parametrize(
+    ("option", "kinds"),
+    [
+        (["--output", "backups"], []),
+        (["--output=backups"], []),
+        (["--output", "../backups"], ["write"]),
+        (["--output=../backups"], ["write"]),
+    ],
+)
+def test_a_backup_outside_the_work_directory_is_a_write(
+    shell: Shell, option: list[str], kinds: list[str]
+) -> None:
+    saved = Invocation("agent-discogs", ["backup", "all", *option], str(shell.work))
+    assert [v.kind for v in policy.in_invocations(shell, [saved])] == kinds
+    searched = Invocation("agent-discogs", ["search", "--", *option], str(shell.work))
+    assert policy.in_invocations(shell, [searched]) == []
+
+
+@pytest.mark.parametrize(
     ("command", "stderr", "kinds"),
     [
         ("perl a.pl", f"{_EPERM} at a.pl line 1.", ["write"]),

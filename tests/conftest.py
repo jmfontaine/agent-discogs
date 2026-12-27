@@ -26,7 +26,9 @@ releases and the master of one, whose requests a test can make fail
 modules) and the `_Account`/`_AccountHarness` pair (`test_cli_owned.py`,
 `test_cli_get_owned.py` and `test_searches.py`) are the shared data and runners
 built on `_FakeAPI`; `_AddedCatalogue` answers it with releases by the date they
-were added (`test_cli_added_since.py` and `test_searches.py`).
+were added (`test_cli_added_since.py` and `test_searches.py`), and `BackupAccount`,
+through the `backup_account` fixture, with an account to back up
+(`test_backups.py`, `test_cli_backup.py` and `test_cli_backup_lists.py`).
 
 The `session` fixture runs one session of the agent evaluation (`evals/`) with a
 scripted model, for the two modules that test it.
@@ -984,6 +986,98 @@ class _Account:
             )
         pages = {"page": page, "pages": -(-self.size // per), "items": self.size}
         return {"pagination": {**pages, "per_page": per}, "releases": items}
+
+
+class BackupAccount:
+    """An account to back up, `me`, whose parts a test changes as it likes: raw
+    API objects, pages of 100. `answers` maps a path, or a path and a page, to
+    what is sent instead. Any path but the backups' own fails the test."""
+
+    def __init__(self) -> None:
+        self.folders = [{"id": 0, "name": "All"}, {"id": 1, "name": "Uncategorized"}]
+        self.fields: list[dict[str, Any]] = []
+        self.copies: list[dict[str, Any]] = []
+        self.wants: list[dict[str, Any]] = []
+        self.lists: list[dict[str, Any]] = []
+        self.answers: dict[object, object] = {}
+
+    @staticmethod
+    def copy(instance_id: int, release_id: int = 7, **values: Any) -> dict[str, Any]:
+        """A copy of `release_id`, in Uncategorized."""
+        record = {"id": release_id, "instance_id": instance_id, "folder_id": 1}
+        return {**record, "rating": 0, **values}
+
+    @staticmethod
+    def list_of(list_id: int, name: str, *items: Any, **values: Any) -> dict[str, Any]:
+        """The detail of one list. An item is `(type, id, comment)`."""
+        rows = [
+            {"type": kind, "id": n, "display_title": f"{kind} {n}", "comment": text}
+            for kind, n, text in items
+        ]
+        found = {"list_id": list_id, "name": name, "public": True, "description": ""}
+        return {**found, "items": rows, **values}
+
+    @property
+    def index(self) -> list[dict[str, Any]]:
+        """The rows of the list index."""
+        names = ("name", "public", "description")
+        return [
+            {"id": found["list_id"], **{name: found.get(name) for name in names}}
+            for found in self.lists
+        ]
+
+    def __call__(self, path: str, params: dict[str, str]) -> object:
+        page = int(params.get("page", 1))
+        for key in (path, (path, page)):
+            if key in self.answers:
+                return self.answers[key]
+        listings = {
+            f"{_USER}/collection/folders/0/releases": ("releases", self.copies),
+            f"{_USER}/wants": ("wants", self.wants),
+            f"{_USER}/lists": ("lists", self.index),
+        }
+        if path in listings:
+            key, rows = listings[path]
+            return self.page(key, rows, page)
+        bodies = {
+            "/oauth/identity": {"id": 1, "username": "me"},
+            f"{_USER}/collection/folders": {"folders": self.folders},
+            f"{_USER}/collection/fields": {"fields": self.fields},
+            **{f"/lists/{found['list_id']}": found for found in self.lists},
+        }
+        return bodies[path]
+
+    @staticmethod
+    def page(
+        key: str, rows: list[dict[str, Any]], page: int, *, total: int | None = None
+    ) -> dict[str, Any]:
+        """One page of `rows`, which counts `total` items: all of them, unless
+        given."""
+        items = len(rows) if total is None else total
+        pages = max(1, -(-items // 100))
+        return {
+            "pagination": {"page": page, "pages": pages, "items": items},
+            key: rows[(page - 1) * 100 : page * 100],
+        }
+
+
+@pytest.fixture
+def backup_account(monkeypatch: pytest.MonkeyPatch) -> tuple[BackupAccount, _FakeAPI]:
+    """An empty account and the API that serves it, with a token."""
+    monkeypatch.setenv("DISCOGS_TOKEN", "fake")
+    account = BackupAccount()
+    return account, _FakeAPI(monkeypatch, account)
+
+
+def backup(directory: Path, *args: str) -> Result:
+    """`agent-discogs backup ARGS --output DIRECTORY`."""
+    return CliRunner().invoke(cli, ["backup", *args, "--output", str(directory)])
+
+
+def only_file(directory: Path) -> dict[str, Any]:
+    """The backup in `directory`, which holds nothing else."""
+    (path,) = directory.iterdir()
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _one_page(items: int) -> dict[str, int]:

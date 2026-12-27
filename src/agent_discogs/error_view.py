@@ -155,6 +155,7 @@ _USER_FEATURES: dict[UserFeature, str] = {
     "collection": "get collection",
     "lists": "get lists",
     "wantlist": "get wantlist",
+    "backup": "backup",
     "owned_copies": "get owned",
     "ownership_marks": "--owned",
     "wanted_marks": "--wanted",
@@ -365,6 +366,8 @@ def _wording(failure: Failure) -> tuple[str, str | None]:  # one per code
                 "Access forbidden. This endpoint may require different permissions.",
                 None,
             )
+        case "incomplete_read":
+            return detail, "Nothing was saved. Run the backup again."
         case "invalid_argument":
             if failure.ref_problem is not None:
                 return _wrong_ref(failure.ref_problem), None
@@ -391,6 +394,14 @@ def _wording(failure: Failure) -> tuple[str, str | None]:  # one per code
             )
         case "unexpected":
             return f"Unexpected error: {detail}", None
+        case "write_failed":
+            return (
+                f"{detail[:1].upper()}{detail[1:]}",
+                (
+                    "Nothing was saved. Check the directory, its permissions and the "
+                    "free space."
+                ),
+            )
 
 
 def describe(failure: Failure) -> ErrorInfo:

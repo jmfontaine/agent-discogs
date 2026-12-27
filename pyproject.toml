@@ -137,6 +137,11 @@ report.fail_under = 100
 [tool.deadcode]
 ignore-names = [
   "anv",                 # SearchFilters fields read through dataclasses.fields(), invisible to deadcode
+  "backup_all",          # click subcommands are registered by decorator, invisible to deadcode
+  "backup_collection",
+  "backup_list",
+  "backup_lists",
+  "backup_wantlist",
   "barcode",
   "_color_terminal",
   "_fake_api",

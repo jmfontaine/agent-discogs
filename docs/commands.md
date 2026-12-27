@@ -10,6 +10,7 @@ Each command, its own flags and its text output. The global flags (`--cached`, `
 - `--wait`: [Waiting out the rate limit with --wait](caching-and-budget.md#waiting-out-the-rate-limit-with---wait);
 - `--color`: [Color](debugging.md#color);
 - error messages: [Errors](errors.md);
+- the files `backup` writes: [Backups](backups.md);
 - questions no command can answer, because the Discogs API has no endpoint for them or the CLI only reads: [What the Discogs API cannot answer](api-limits.md).
 
 ## search
@@ -822,6 +823,31 @@ The file is `$XDG_CONFIG_HOME/agent-discogs/collector.md` when `XDG_CONFIG_HOME`
 `profile show` prints the text without rendering the Markdown. It indents with spaces instead of tabs and escapes control characters and invisible ones ([Discogs text in the text views](debugging.md#discogs-text-in-the-text-views) lists them). When there is no file, it prints nothing on stdout and `No collector profile.` on stderr, and exits 0. An empty file prints nothing on either.
 
 `profile init` never overwrites a file, even an empty one. What can go wrong, and how to recover, is in [Profile errors](errors.md#profile-errors). None of the three commands takes `--json`.
+
+## backup
+
+Save your own collection, wantlist and lists to new JSON files on this machine:
+
+```bash
+agent-discogs backup all --output ~/discogs-backups
+agent-discogs backup collection --output ~/discogs-backups
+agent-discogs backup wantlist --output ~/discogs-backups
+agent-discogs backup lists --output ~/discogs-backups
+agent-discogs backup list 123 456 --output ~/discogs-backups
+```
+
+```
+Collection: 250 copies saved to /home/me/discogs-backups/discogs-collection-2026-12-26T101112Z.json
+```
+
+`backup all` saves the collection, the wantlist and all lists, one file each. It is not a full account backup: your reviews, your ratings of other releases, submissions, contributions, inventory, orders, settings, profile and prices are not in it ([What backup all covers](backups.md#what-backup-all-covers)). `backup list` saves the lists you name by the number `get lists` shows, all of them your own.
+
+- **`--output DIR`** is required, and created when missing. Each backup adds a new dated file, which only you can read on macOS and Linux (on Windows, it has the permissions of the directory), and never changes one that is there.
+- **Whole or nothing.** Everything is read from Discogs, never from the cache, and checked against Discogs' totals. A backup that fails a check, meets a 429 or cannot be written adds no file and exits 1. `backup all` tries all three, prints each outcome on stdout, keeps those that succeed, and exits 1 if any failed.
+- **Cost.** Every page of your data, and every list, is a request on each run ([What commands cost](caching-and-budget.md#what-commands-cost)): put [`--wait`](caching-and-budget.md#waiting-out-the-rate-limit-with---wait) before the command when that is more than a minute's allowance. `--cached` is refused.
+- **Options.** `--output` is the only one: a backup takes no `--json`, `--limit`, `--max-requests` or username.
+
+[Backups](backups.md) has the file format, unattended use, and what a backup can and cannot promise. What can go wrong is in [Backup errors](errors.md#backup-errors).
 
 ## skills
 
