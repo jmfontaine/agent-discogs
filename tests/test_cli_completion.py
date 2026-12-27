@@ -64,6 +64,7 @@ class TestCompletion:
             "completion",
             "get",
             "price",
+            "profile",
             "search",
             "skills",
             "status",

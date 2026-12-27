@@ -1,6 +1,6 @@
 # Command Reference
 
-The commands every task uses: the global flags, `search`, the database nouns of `get`, `auth`, `status`, `cache` and `skills`. The other nouns are in `references/commands.md` of the collection and marketplace skills.
+The commands every task uses: the global flags, `search`, the database nouns of `get`, `auth`, `status`, `cache`, `profile` and `skills`. The other nouns are in `references/commands.md` of the collection and marketplace skills.
 
 ## Global Flags
 
@@ -225,6 +225,16 @@ Show version, auth mode, and cache location. No API call, and the cache is never
 Manage the HTTP response cache. It lives at `$XDG_CACHE_HOME/agent-discogs` when `XDG_CACHE_HOME` is set to an absolute path, and at `~/.cache/agent-discogs` otherwise (an empty or relative value is ignored). `agent-discogs status` prints the path in use, or `unknown (no home directory)` when there is none.
 
 `agent-discogs cache clear` prints `Cache cleared.` (`--json`: `{"cleared":true}`) only when every entry was purged; otherwise it exits 1 with [`cache_error`](errors.md#cache_error) and leaves the database as it was. The hint says what to do.
+
+## profile
+
+The user's own preferences, in one optional Markdown file: `$XDG_CONFIG_HOME/agent-discogs/collector.md` when `XDG_CONFIG_HOME` is an absolute path, otherwise `~/.config/agent-discogs/collector.md`. The three commands work offline and without credentials, and no other command reads the file, so it never changes a result.
+
+- `agent-discogs profile path` prints the path, whether or not the file exists.
+- `agent-discogs profile show` prints the Markdown as the user wrote it, with control characters escaped. No file: nothing on stdout, `No collector profile.` on stderr, exit 0. An empty file prints nothing at all. Neither says anything about the user, and nor do the questions of the untouched template.
+- `agent-discogs profile init` creates the file from that template and prints its path. Run it only when the user asks. It refuses to overwrite any file, even an empty one.
+
+A failure exits 1 with nothing on stdout and a `✗` line on stderr that says what to do: no location, an existing file (`init`), a file that cannot be read or created, a symbolic link or a directory at the path, text that is not UTF-8. Relay it to the user: it does not mean there is no profile. There is no `--json`.
 
 ## skills
 

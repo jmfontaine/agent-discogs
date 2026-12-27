@@ -41,6 +41,10 @@ The message names the cause, never a header's value. `Check your network and ret
 
 `--limit` takes 1-100, `--page` starts at 1, and a search needs a query or at least one non-blank search filter (`--year`, `--catno`, ...; a type prefix or `--release-type` alone is not enough). A blank (empty, or only spaces) `get releases`/`get versions` filter or `--sort` is rejected too, never ignored: `--role needs a credit role, such as Main or Remix ('' given).` These fail before any request, so they cost nothing. Three errors come after lookups: a failed write to a `--resume` file, an unknown or ambiguous `get collection --folder` name (up to 2 requests) and `get versions @r...` on a release with no master (the release, unless cached). A flag the noun does not take fails the same way (`--x does not apply to 'get noun'`), and the error lists what the noun takes: drop the flag. See [Which flags apply where](commands.md#which-flags-apply-where).
 
+## Collector profile
+
+A `profile` command fails (exit 1) when the user's file cannot be located, read or created. The message says how to recover: relay it, and never take it for `No collector profile.`, which is exit 0 ([profile](commands.md#profile)).
+
 ## Exit 1 with no message after `| head`
 
 The reader closed the pipe early; the CLI stops quietly. Nothing failed: rerun without the pipe, or with `--limit`, if you need the full output.

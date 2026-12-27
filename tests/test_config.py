@@ -10,7 +10,7 @@ from click.testing import CliRunner
 
 from agent_discogs import config
 from agent_discogs.cli import cli
-from agent_discogs.config import cache_dir
+from agent_discogs.config import cache_dir, config_dir
 from tests.conftest import no_home
 
 
@@ -47,6 +47,37 @@ class TestCacheDir:
             monkeypatch.setenv("XDG_CACHE_HOME", value)
         monkeypatch.setattr(Path, "home", no_home)
         assert cache_dir() is None
+
+
+class TestConfigDir:
+    @pytest.mark.parametrize("value", [None, "", "relative/config", "~/config"])
+    def test_without_an_absolute_xdg_it_is_in_the_home_directory(
+        self, value: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        if value is None:
+            monkeypatch.delenv("XDG_CONFIG_HOME")
+        else:
+            monkeypatch.setenv("XDG_CONFIG_HOME", value)
+        monkeypatch.setenv("HOME", "set")
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        assert config_dir() == tmp_path / ".config" / "agent-discogs"
+        # A home that is no absolute path would follow the working directory.
+        monkeypatch.setattr(Path, "home", lambda: Path("home"))
+        assert config_dir() is None
+        monkeypatch.setattr(Path, "home", no_home)
+        assert config_dir() is None
+
+    def test_an_empty_home_is_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("XDG_CONFIG_HOME")
+        monkeypatch.setenv("HOME", "")
+        assert config_dir() is None
+
+    def test_absolute_xdg_is_used_without_looking_up_home(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+        monkeypatch.setattr(Path, "home", no_home)
+        assert config_dir() == tmp_path / "agent-discogs"
 
 
 @pytest.mark.parametrize("args", [["--help"], ["skills"]])

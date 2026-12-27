@@ -22,6 +22,7 @@ from agent_discogs.commands.get import (
     price,
     tracks,
 )
+from agent_discogs.commands.profile import profile
 from agent_discogs.commands.search import search
 from agent_discogs.commands.skills import skills
 from agent_discogs.commands.status import status
@@ -64,6 +65,8 @@ Commands:
                               (read-only)
   auth login|logout           Store or remove a Discogs token in the macOS
                               Keychain (for a person at a terminal)
+  profile path|init|show      Locate, start or print the collector profile: an
+                              optional local file of the user's preferences
   completion bash|zsh|fish    Print the Tab-completion script for a shell
 
 Get Nouns:
@@ -110,6 +113,7 @@ Environment:
   NO_COLOR             Non-empty: no color under --color auto
   XDG_CACHE_HOME       Cache under $XDG_CACHE_HOME/agent-discogs when it is an
                        absolute path; otherwise ~/.cache/agent-discogs
+  XDG_CONFIG_HOME      Same rule for the collector profile, in ~/.config
 
 Output:
   A paged text list with more rows says how to read on: a 'Next page:' or
@@ -429,6 +433,7 @@ cli.add_command(cache)
 cli.add_command(completion)
 cli.add_command(get)
 cli.add_command(price)
+cli.add_command(profile)
 cli.add_command(search)
 cli.add_command(skills)
 cli.add_command(status)

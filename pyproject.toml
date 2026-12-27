@@ -151,10 +151,14 @@ ignore-names = [
   "disposable_keychain", # requested through usefixtures, invisible to deadcode
   "format_help",
   "get_skill",           # click subcommands are registered by decorator, invisible to deadcode
+  "init_profile",
   "login",
   "logout",
+  "profile_path",
   "pytest_plugins",      # pytest reads it from conftest.py, invisible to deadcode
   "pytestmark",          # pytest reads it from test_keychain_macos.py, invisible to deadcode
+  "show_profile",
   "skill_path",
+  "system",              # requested through usefixtures, invisible to deadcode
   "whoami",
 ]

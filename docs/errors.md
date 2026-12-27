@@ -124,6 +124,21 @@ A token stored by [`auth login`](commands.md#auth) lives in the macOS login Keyc
 
 The message is `macOS Keychain error: could not <action>: <detail>`, where the action is `read the stored token`, `store the token` (`auth login`) or `remove the stored token` (`auth logout`), and the detail is what `security` said, or the timeout above: a read gives up after 30 seconds without an answer, since the keychain may be waiting for its password in a dialog nobody answers. A failed read is the only one an ordinary command meets, since the Keychain is read only when no `DISCOGS_*` variable selects credentials; its hint offers `DISCOGS_TOKEN` as a way around it. The hint of a failed store or remove is `Unlock the login keychain and retry.` With nothing stored, a locked keychain is no error: commands run as `none`.
 
+## Profile errors
+
+[`profile`](commands.md#profile) prints its errors on stderr, with nothing on stdout, and exits 1. A message can name the file, never quote it. A missing file is no error: `profile show` says `No collector profile.` on stderr and exits 0.
+
+| Message | Commands | What to do |
+|---|---|---|
+| `The collector profile has no location: there is no home directory, and XDG_CONFIG_HOME is not an absolute path.` | all three | Set `XDG_CONFIG_HOME` to an absolute path |
+| `<path> already exists, and profile init never overwrites it.` | `init` | Edit the file, or move it away to start from the template |
+| `Cannot create <path>: <reason>.` | `init` | Check the directories that lead to it, their permissions and the free space, or set `XDG_CONFIG_HOME` to another absolute path. |
+| `Could not finish writing <path>: <reason>.` | `init` | The disk may be full. Check the file, which may be incomplete, and move it away, then run `init` again |
+| `Cannot read <path>: <reason>.` | `show` | Check the permissions of the file and of the directories that lead to it, then retry |
+| `Cannot read <path>: line 3 is not valid UTF-8.` | `show` | Save the file as UTF-8 |
+| `<path> is a symbolic link, which agent-discogs does not follow there.` | `init`, `show` | Put the file itself in its place. A directory that leads to it can be a link |
+| `<path> is not a regular file.` | `init`, `show` | Move away what is there, such as a directory, then run `agent-discogs profile init` |
+
 ## get owned argument errors
 
 `get owned` takes release and master refs; a raw id is a release. Another typed ref fails with `invalid_argument` before any request for it: `@a3857 is an artist, not a release or a master. Use a release or master ref or ID with 'get owned'.` With several refs, that ref's block reports it and the others still run (exit 1). A 429 during the collection read of a master ref is no error: the master answers from the part read, or reads `owned ?` (exit 0; see [get owned](commands.md#a-master-any-pressing)).
