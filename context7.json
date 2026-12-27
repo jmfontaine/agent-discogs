@@ -1,7 +1,7 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "agent-discogs",
-  "description": "Token-efficient Discogs CLI for AI agents (PyPI package agent-discogs): searches the Discogs music database and shows releases, masters, artists, labels, tracklists, credits, price suggestions, your collection (filtered and sorted), its value and which releases you own in it, which wants on your wantlist are for sale, a seller's inventory browsed and filtered by grade, origin, price and your wantlist, and the items and comments of Discogs lists, as compact text or JSON; it also backs up your own collection, wantlist and lists to local JSON files.",
+  "description": "Token-efficient Discogs CLI for AI agents (PyPI package agent-discogs): searches Discogs and shows releases, masters, artists, labels, tracklists, credits, price suggestions, your collection and its value, which releases you own, which of your wants are for sale, a seller's inventory filtered by grade, origin, price and your wantlist, and Discogs lists, as compact text or JSON; it also backs up your collection, wantlist and lists to local JSON files, and runs a local MCP server over stdio.",
   "folders": ["docs"],
   "excludeFolders": ["./reference", "./tests", "./scripts", "./src", "./skills", "./evals"],
   "excludeFiles": [
@@ -20,6 +20,7 @@
   "rules": [
     "This is jmfontaine/agent-discogs, a command-line tool (PyPI package agent-discogs). It is not the discogs-sdk Python library or any other Discogs client.",
     "Install it with `pipx install agent-discogs`, `uv tool install agent-discogs` or `brew install jmfontaine/tap/agent-discogs`; the user authenticates with `agent-discogs auth login` (macOS Keychain) or DISCOGS_TOKEN, set to a personal access token.",
+    "For an MCP client that cannot run shell commands, install the extra (`pipx install \"agent-discogs[mcp]\"`) and have the client start `agent-discogs mcp serve`; an agent with a shell uses the other commands instead.",
     "Run `agent-discogs skills get core` once and read it before relying on these pages (`--ref <name>`: one of its references): it is the authoritative guide for the installed version, while these pages describe the latest main branch.",
     "Then load the skill the task needs: `agent-discogs skills get collection` (collection, lists, ownership), `marketplace` (prices, wantlist for sale, inventories), `pressings` (telling pressings apart) or `tracks` (track research, not the `tracks` command).",
     "Load `agent-discogs skills get review` only when the user asks to review the session, for a better workflow or to report a problem, or accepts an offered review.",

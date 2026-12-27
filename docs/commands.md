@@ -12,6 +12,7 @@ Each command, its own flags and its text output. The global flags (`--cached`, `
 - `--color`: [Color](debugging.md#color);
 - error messages: [Errors](errors.md);
 - the files `backup` writes: [Backups](backups.md);
+- the server `mcp serve` runs for an MCP client: [MCP server](mcp.md);
 - questions no command can answer, because the Discogs API has no endpoint for them or the CLI only reads: [What the Discogs API cannot answer](api-limits.md).
 
 ## search
@@ -889,6 +890,10 @@ Ask the agent to review the conversation, to suggest a better way to use agent-d
 - **Publication.** You approve each issue on its own, after you have seen its destination, title and full text. The [issues](https://github.com/jmfontaine/agent-discogs/issues) are public. Without GitHub access, you get the draft to copy.
 
 These are instructions to the agent. The CLI records nothing about a session, sends nothing but Discogs requests, and has no command that starts a review or files an issue.
+
+## mcp
+
+`agent-discogs mcp serve` runs an MCP server on stdin and stdout, for the MCP client that starts it. It needs the extra `agent-discogs[mcp]` and takes no global option. See [MCP server](mcp.md) for the installation, the client configuration and what the server offers.
 
 ## Shell completion
 

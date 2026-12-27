@@ -1,6 +1,6 @@
 # Command Reference
 
-The global flags, `search`, the database nouns of `get`, `auth`, `status`, `cache`, `profile` and `skills`. The other nouns are in `references/commands.md` of [their skill](#nouns).
+The global flags, `search`, the database nouns of `get`, `auth`, `status`, `cache`, `profile`, `mcp` and `skills`. The other nouns are in `references/commands.md` of [their skill](#nouns).
 
 ## Global Flags
 
@@ -177,18 +177,11 @@ Artist and label profiles (cut to about 300 characters, never inside a ref), rel
 
 `agent-discogs get versions --help` prints what one noun takes: its flags, what cannot be combined, examples. It needs no ref and sends nothing.
 
-Any flag a noun does not take fails with `invalid_argument` before any request, even at its default value. `--after` continues one listing: several refs are rejected.
+Any flag a noun does not take fails with `invalid_argument` before any request, even at its default value.
 
 ### Smart resolution
 
 `get versions @r847868` finds the release's master first. Without one it fails with `invalid_argument`, naming a search for the master by the release's title, unless that is blank.
-
-### Examples
-
-```bash
-agent-discogs get releases @a3857 --role Remix --max-requests 5   # at most 5 requests, header lookup included
-agent-discogs get releases @l647 --year 1999           # label catalogue; client-side scan
-```
 
 ## auth
 
@@ -215,6 +208,10 @@ The user's own preferences, in one optional Markdown file: `$XDG_CONFIG_HOME/age
 - `agent-discogs profile init` creates the file from a template of questions and prints its path. It never overwrites a file, even an empty one.
 
 A failure exits 1 with a `✗` line that says what to do: relay it. A profile may exist. There is no `--json`.
+
+## mcp
+
+`agent-discogs mcp serve` is a server that an MCP client starts itself: never run it to read Discogs. To set one up for the user, read `agent-discogs mcp serve --help`.
 
 ## skills
 

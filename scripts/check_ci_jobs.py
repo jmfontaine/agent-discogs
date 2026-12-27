@@ -41,6 +41,7 @@ PREFIX = "checks / "
 EXPECTED_JOBS = (
     "Build",
     "Lowest dependencies (Python 3.11)",
+    "Lowest dependencies with MCP (Python 3.11)",
     "Quality",
     "Sdist install (Python 3.15)",
     "Test (Python 3.11)",
@@ -50,6 +51,8 @@ EXPECTED_JOBS = (
     "Test (Python 3.15)",
     "Wheel install (Python 3.11)",
     "Wheel install (Python 3.15)",
+    "Wheel install with MCP (Python 3.11)",
+    "Wheel install with MCP (Python 3.15)",
 )
 POLL_SECONDS = 5
 # gh has no time limit of its own.
