@@ -391,6 +391,14 @@ def _parse_max_age(value: str) -> MaxAge:
     return MaxAge(value, int(found[1]) * _UNIT_SECONDS[found[2]])
 
 
+def _last_max_age(
+    _ctx: click.Context, _param: click.Parameter, values: tuple[MaxAge, ...]
+) -> MaxAge | None:
+    """The last `--max-age` given, as for any other option. `multiple` has click
+    parse each one first: alone, it would drop an earlier value unchecked."""
+    return values[-1] if values else None
+
+
 @click.group(cls=AliasGroup, invoke_without_command=True)
 @click.version_option(package_name="agent-discogs", prog_name="agent-discogs")
 @click.option(
@@ -413,6 +421,8 @@ def _parse_max_age(value: str) -> MaxAge:
 @click.option(
     "--max-age",
     type=_parse_max_age,
+    multiple=True,
+    callback=_last_max_age,
     metavar="AGE",
     help="Reuse a cached response only when it was stored at most this long ago: "
     "a whole number and s, m or h (30s, 10m, 1h). Older ones, and those of "

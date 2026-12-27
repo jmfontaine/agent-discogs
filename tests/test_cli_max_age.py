@@ -260,6 +260,19 @@ class TestFlag:
         assert "a whole number and a unit: 30s, 10m or 1h" in result.stderr
         assert sends == []
 
+    def test_every_value_is_checked_and_the_last_one_wins(self, shop: Shop) -> None:
+        for values in (("-1m", "10m"), ("10m", "-1m")):
+            flags = [word for value in values for word in ("--max-age", value)]
+            result, sends = shop.run(*flags, *_PRICE)
+            assert result.exit_code == 2
+            assert "'-1m' is not a duration" in result.stderr
+            assert sends == []
+        shop.store(_RELEASE, 5 * _MINUTE)
+        shop.sdk.sends.clear()
+        argv = ("get", "release", "@r352665")
+        assert shop.run("--max-age", "1m", "--max-age", "10m", *argv)[1] == []
+        assert shop.run("--max-age", "10m", "--max-age", "1m", *argv)[1] == [_RELEASE]
+
     def test_it_excludes_fresh(self, shop: Shop) -> None:
         for flags in (["--fresh", "--max-age", "1h"], ["--max-age", "1h", "--fresh"]):
             result, sends = shop.run(*flags, *_PRICE)
