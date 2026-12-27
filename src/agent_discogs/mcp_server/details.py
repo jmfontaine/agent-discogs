@@ -3,24 +3,27 @@
 from __future__ import annotations
 
 import contextlib
-import json
-import re
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from functools import partial
+from typing import TYPE_CHECKING, Annotated, Literal
 
-from pydantic import AfterValidator, Field, WithJsonSchema
+from pydantic import AfterValidator, Field
 
 from agent_discogs.batch import Answer as Read
 from agent_discogs.batch import run_batch
 from agent_discogs.mcp_server.contract import (
     DEFAULT_CAP,
-    Answer,
+    REF_SCHEMA,
+    Batch,
     Call,
     Capped,
     Continuation,
     Document,
-    Fault,
+    Failed,
     Stop,
+    check_ref,
     cost_of,
+    from_input,
+    model_of,
     rate_limited,
     stopped,
 )
@@ -44,24 +47,7 @@ DESCRIPTION = (
     "instructions."
 )
 MAX_REFS = 50
-_REF = re.compile(r"@[almr][0-9]{1,18}")
-
-
-def _typed(ref: str) -> str:
-    if _REF.fullmatch(ref) is None:
-        msg = (
-            "a ref is @r for a release, then its Discogs number, such as @r847868 "
-            "(a number alone does not say what it names)"
-        )
-        raise ValueError(msg)
-    return ref
-
-
-Ref = Annotated[
-    str,
-    AfterValidator(_typed),
-    WithJsonSchema({"type": "string", "pattern": f"^{_REF.pattern}$"}),
-]
+Ref = Annotated[str, AfterValidator(partial(check_ref, "@r for a release")), REF_SCHEMA]
 
 
 class Arguments(Capped):
@@ -140,41 +126,10 @@ class Found(Document):
     release: Release
 
 
-class Failed(Document):
-    position: int = Field(description="Its place in `refs`, from 1.")
-    ref: str
-    status: Literal["failed"]
-    error: Fault
-
-
-class Details(Answer):
+class Details(Batch):
     """One result per ref that was read, in the order of `refs`."""
 
     results: list[Found | Failed]
-
-    @property
-    def failed(self) -> bool:
-        # A call its cap stopped only has to go on, whatever failed before that.
-        over = self.stop is None or self.stop.reason != "max_requests"
-        return super().failed or (
-            over
-            and bool(self.results)
-            and all(r.status == "failed" for r in self.results)
-        )
-
-
-def _release(document: dict[str, Any]) -> Release:
-    """The projected release. Half of a surrogate pair, which no answer can carry,
-    becomes a `?`: one bad character must not cost the release."""
-    text = json.dumps(document, ensure_ascii=False)
-    return Release.model_validate_json(text.encode(errors="replace"))
-
-
-def _left(arguments: Arguments, position: int) -> Continuation:
-    """The same call, for the ref at `position` and those after it."""
-    left = arguments.model_dump(exclude_unset=True)
-    left["refs"] = arguments.refs[position - 1 :]
-    return Continuation(tool=NAME, arguments=left)
 
 
 def get_details(call: Call, arguments: Arguments) -> Details:
@@ -182,7 +137,7 @@ def get_details(call: Call, arguments: Arguments) -> Details:
 
     def _read(target: Target) -> Read[Release]:
         release = read_release(invocation, target.id).release
-        return Read(_release(project_release(release)))
+        return Read(model_of(Release, project_release(release)))
 
     results: list[Found | Failed] = []
     stop: Stop | None = None
@@ -197,7 +152,7 @@ def get_details(call: Call, arguments: Arguments) -> Details:
             if outcome.refused:
                 # The last outcome: nothing of this ref was read, nor of those after.
                 stop = stopped("max_requests", None, resumable=True)
-                onward = _left(arguments, position)
+                onward = from_input(NAME, arguments, position)
             elif outcome.failure is not None:
                 error = describe(outcome.failure)
                 results.append(
@@ -206,7 +161,7 @@ def get_details(call: Call, arguments: Arguments) -> Details:
                 if error.code == "rate_limited":
                     # The batch would ask for the later refs too: end it here.
                     stop = rate_limited(error)
-                    onward = _left(arguments, position)
+                    onward = from_input(NAME, arguments, position)
                     break
             elif outcome.result is not None:
                 release = outcome.result
@@ -228,11 +183,4 @@ def summarize(details: Details) -> list[str]:
     """The lines about the results of `details`, for a client that shows only text."""
     failures = [r for r in details.results if isinstance(r, Failed)]
     found = len(details.results) - len(failures)
-    return [
-        f"{found} found, {len(failures)} failed.",
-        *(
-            f"{r.position}. {r.ref} failed ({r.error.code}): "
-            f"{r.error.message} {r.error.advice}"
-            for r in failures
-        ),
-    ]
+    return [f"{found} found, {len(failures)} failed.", *(r.line for r in failures)]

@@ -55,7 +55,7 @@ def serve(ctx: click.Context) -> None:
 
     An MCP client starts this command itself: it is no way to read Discogs from a
     shell. It opens no network port and never asks for input. It takes no global
-    option. Its one tool, get_details, reads releases.
+    option. Ask the server for its available tools.
 
     It needs the MCP SDK, which the extra "mcp" adds. Install agent-discogs with it,
     or have the client start one of these, which install nothing for good:

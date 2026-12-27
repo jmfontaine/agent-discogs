@@ -9,11 +9,13 @@ documents of the CLI (`projections`)."""
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Self, TypeVar
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, WithJsonSchema, model_validator
 
 from agent_discogs.errors import Code
 
@@ -25,6 +27,7 @@ if TYPE_CHECKING:
     from agent_discogs.trace import Trace
 
 T = TypeVar("T")
+ModelT = TypeVar("ModelT", bound=BaseModel)
 
 # A sixth of the 60 requests a minute Discogs allows: enough for a usual question, and
 # an agent that repeats a call without thought is not refused at once.
@@ -34,6 +37,30 @@ _SCOPES: dict[str, CacheScope | None] = {
     "cached": "cache_only",
     "fresh": "no_cache",
 }
+# The longest a client waits before the call in `next`: a minute of the rate limit.
+_NEXT_CALL_SECONDS = 60
+
+_REF = re.compile(r"@[almr][0-9]{1,18}")
+REF_SCHEMA = WithJsonSchema({"type": "string", "pattern": f"^{_REF.pattern}$"})
+
+
+def check_ref(kinds: str, ref: str) -> str:
+    """`ref` when it is one; `kinds` says which the tool takes. One of another kind
+    passes: it fails alone, as an input, not the whole call."""
+    if _REF.fullmatch(ref) is None:
+        msg = (
+            f"a ref is {kinds}, then its Discogs number, such as @r847868 "
+            "(a number alone does not say what it names)"
+        )
+        raise ValueError(msg)
+    return ref
+
+
+def model_of(model: type[ModelT], document: dict[str, Any]) -> ModelT:
+    """`document`, a projection, as `model`. Half of a surrogate pair, which no answer
+    can carry, becomes a `?`: one bad character must not cost the answer."""
+    text = json.dumps(document, ensure_ascii=False)
+    return model.model_validate_json(text.encode(errors="replace"))
 
 
 # Why a read stops (`pagination.ScanStop`). An input or a row that is not in the cache
@@ -68,6 +95,15 @@ class Reading(Document):
     @property
     def cache_scope(self) -> CacheScope | None:
         return _SCOPES[self.cache]
+
+    @property
+    def next_is_cheaper(self) -> bool:
+        """Whether the same call, made again, takes from the cache what this one read
+        and so gets further under the same cap. With "cached" it sends nothing."""
+        age = self.max_age_seconds
+        return self.cache == "cached" or (
+            self.cache == "normal" and (age is None or age >= _NEXT_CALL_SECONDS)
+        )
 
     @model_validator(mode="after")
     def _one_cache_policy(self) -> Self:
@@ -161,6 +197,24 @@ class Continuation(Document):
     arguments: dict[str, Any]
 
 
+class Failed(Document):
+    """An input that failed alone."""
+
+    position: int = Field(description="Its place in `refs`, from 1.")
+    ref: str
+    status: Literal["failed"]
+    error: Fault
+
+    @property
+    def line(self) -> str:
+        """What the text says of it."""
+        error = self.error
+        return (
+            f"{self.position}. {self.ref} failed ({error.code}): "
+            f"{error.message} {error.advice}"
+        )
+
+
 class Cost(Document):
     """What the call asked of Discogs."""
 
@@ -221,6 +275,27 @@ class Answer(Document):
         return self.error is not None
 
 
+class Batch(Answer):
+    """The answer of a tool that takes several refs: one result per ref it tried."""
+
+    @property
+    def failed(self) -> bool:
+        # A call its cap stopped only has to go on, whatever failed before that.
+        over = self.stop is None or self.stop.reason != "max_requests"
+        return super().failed or (
+            over
+            and bool(self.results)
+            and all(isinstance(result, Failed) for result in self.results)
+        )
+
+
+def from_input(tool: str, arguments: Reading, position: int) -> Continuation:
+    """The same call, for the one of its `refs` at `position` and those after it."""
+    left = arguments.model_dump(exclude_unset=True)
+    left["refs"] = left["refs"][position - 1 :]
+    return Continuation(tool=tool, arguments=left)
+
+
 def cost_of(trace: Trace | None) -> Cost:
     """The cost of the call `trace` counted; None: it was refused before any lookup."""
     spent = trace.budget() if trace is not None else None
@@ -252,18 +327,22 @@ _STOPS: dict[StopReason, str] = {
 def stopped(reason: StopReason, retry_after: int | None, *, resumable: bool) -> Stop:
     """A stop with its advice: `resumable` says whether the answer has a `next`."""
     then = "Call the tool in `next` to go on." if resumable else "Nothing continues it."
-    wait = "" if retry_after is None else f" Wait {retry_after} seconds first."
+    wait = ""
+    if reason == "rate_limited":
+        time = "a minute" if retry_after is None else f"{retry_after} seconds"
+        wait = f" Wait {time} first."
     return Stop(
         reason=reason, advice=f"{_STOPS[reason]} {then}{wait}", retry_after=retry_after
     )
 
 
 def rate_limited(error: Fault) -> Stop:
-    """The stop of a batch at the input whose 429 is `error`. Its advice is that of the
-    error, which knows the credentials: without any, waiting does not help."""
+    """The stop of a call at the 429 `error`, which left the call, or one input, without
+    an answer. Its advice is that of the error, which knows the credentials: without
+    any, waiting does not help."""
     advice = (
         f"{error.message} This call sent nothing after that. {error.advice} The call "
-        "is in `next`, from the input that was refused on."
+        "that goes on is in `next`."
     )
     return Stop(reason="rate_limited", advice=advice, retry_after=error.retry_after)
 

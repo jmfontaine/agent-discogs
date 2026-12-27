@@ -89,7 +89,7 @@ def listing() -> Any:
 
 
 def test_a_client_discovers_get_details_with_its_schemas() -> None:
-    (tool,), instructions = listing()
+    (tool, *_others), instructions = listing()
     assert tool.name == "get_details"
     assert tool.annotations.read_only_hint is True
     assert set(tool.input_schema["properties"]) == {
@@ -252,9 +252,8 @@ def test_an_unknown_tool_is_a_protocol_error() -> None:
             return caught.value
 
     error = asyncio.run(_run())
-    assert (error.code, error.message) == (
-        *(-32602, "Unknown tool. There is: get_details."),
-    )
+    assert error.code == -32602
+    assert error.message.startswith("Unknown tool. There is: get_details, ")
 
 
 def test_a_ref_of_another_kind_fails_alone(
@@ -271,7 +270,7 @@ def test_a_ref_of_another_kind_fails_alone(
 def test_the_guide_shows_the_answer_a_client_gets(real_sdk: RealSdk) -> None:
     guide = (ROOT / "docs" / "mcp.md").read_text(encoding="utf-8")
     blocks = re.findall(r"```json\n(.*?)```", guide, re.DOTALL)
-    (shown,) = [json.loads(block) for block in blocks if '"results"' in block]
+    shown = json.loads(next(block for block in blocks if '"results"' in block))
     release = {"id": 847868, "title": "The Downward Spiral", "year": 1994}
     headers = {
         "X-Discogs-Ratelimit": "60",
@@ -283,7 +282,7 @@ def test_the_guide_shows_the_answer_a_client_gets(real_sdk: RealSdk) -> None:
     )
     assert details_of(*(r["ref"] for r in shown["results"])) == shown
 
-    (capped,) = [json.loads(block) for block in blocks if '"stop": {' in block]
+    capped = json.loads(next(block for block in blocks if '"stop": {' in block))
     given = {"refs": ["@r847868", "@r352665"], "max_requests": 1, "cache": "fresh"}
     answer = call("get_details", given).structured_content
     del answer["next"]["arguments"]["cache"]
@@ -505,6 +504,18 @@ GIVEN = {"query": "blue", "page": 1, "after": "1:4"}
             ("rate_limited", 7, "Wait 7 seconds"),
             {"query": "blue", "after": "1:100"},
             id="rate limited",
+        ),
+        pytest.param(
+            PageResult(
+                *([1], 1, 900, 9),
+                filtered=True,
+                stop=ScanStop("rate_limited"),
+                next_cursor="1:100",
+            ),
+            (1, True, 900, None, True),
+            ("rate_limited", None, "Wait a minute first."),
+            {"query": "blue", "after": "1:100"},
+            id="rate limited for a time not given",
         ),
         pytest.param(
             PageResult(

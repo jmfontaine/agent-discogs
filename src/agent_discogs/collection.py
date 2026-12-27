@@ -133,20 +133,36 @@ def records(
     )
 
 
+class FolderNameError(ValueError):
+    """A name that is no folder's of the user, or, when `ambiguous`, several
+    folders'. `folders` are the ones to choose from: the names of all of them,
+    or those the name fits, each with its id."""
+
+    def __init__(self, message: str, folders: list[str], *, ambiguous: bool) -> None:
+        super().__init__(message)
+        self.folders: tuple[str, ...] = tuple(folders)
+        self.ambiguous: bool = ambiguous
+
+
 def folder_id(names: dict[int, str], name: str) -> int:
     """The id of the folder `name` names in `names` (the folder list), any
-    case. No folder, or more than one, by that name raises `ValueError`
-    naming the folders."""
+    case. No folder, or more than one, by that name raises `FolderNameError`."""
     wanted = name.casefold()
     found = [(i, folder) for i, folder in names.items() if folder.casefold() == wanted]
     if not found:
-        listed = ", ".join(names.values())
-        raise ValueError(
-            f'--folder "{name}" matches no folder. Your folders: {listed}.'
+        listed = list(names.values())
+        raise FolderNameError(
+            f'--folder "{name}" matches no folder. Your folders: {", ".join(listed)}.',
+            listed,
+            ambiguous=False,
         )
     if len(found) > 1:
-        both = ", ".join(f"{folder} (id {i})" for i, folder in found)
-        raise ValueError(f'--folder "{name}" matches more than one folder: {both}.')
+        both = [f"{folder} (id {i})" for i, folder in found]
+        raise FolderNameError(
+            f'--folder "{name}" matches more than one folder: {", ".join(both)}.',
+            both,
+            ambiguous=True,
+        )
     return found[0][0]
 
 

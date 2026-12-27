@@ -17,14 +17,16 @@ from pydantic import ValidationError
 from agent_discogs import sanitize
 from agent_discogs.client import Invocation
 from agent_discogs.errors import classify
-from agent_discogs.mcp_server import details
+from agent_discogs.mcp_server import collection, details, ownership
 from agent_discogs.mcp_server.contract import (
     Answer,
     Call,
+    Continuation,
     Cost,
     Fault,
     Reading,
     cost_of,
+    rate_limited,
 )
 from agent_discogs.mcp_server.failures import describe
 
@@ -97,6 +99,11 @@ class Tool(Generic[ArgumentsT, AnswerT]):
         except Exception as exc:  # noqa: BLE001
             fault = describe(classify(invocation, exc))
             answer = self._failure(fault, cost_of(invocation.trace))
+            if fault.code == "rate_limited":
+                # Nothing was read, so the call that goes on is this one.
+                same = arguments.model_dump(exclude_unset=True)
+                answer.stop = rate_limited(fault)
+                answer.next = Continuation(tool=self.name, arguments=same)
         return self._result(answer)
 
     def _failure(self, fault: Fault, cost: Cost) -> AnswerT:
@@ -204,6 +211,24 @@ TOOLS: dict[str, Tool[Any, Any]] = {
             answer=details.Details,
             run=details.get_details,
             summarize=details.summarize,
+        ),
+        Tool(
+            name=collection.NAME,
+            title="Browse the user's collection",
+            description=collection.DESCRIPTION,
+            arguments=collection.Arguments,
+            answer=collection.Collection,
+            run=collection.get_collection,
+            summarize=collection.summarize,
+        ),
+        Tool(
+            name=ownership.NAME,
+            title="Check what the user owns",
+            description=ownership.DESCRIPTION,
+            arguments=ownership.Arguments,
+            answer=ownership.Ownerships,
+            run=ownership.check_ownership,
+            summarize=ownership.summarize,
         ),
     )
 }
