@@ -46,7 +46,7 @@ A VG+ copy, when `price` prints only `Mint (M): EUR 100.00` and `Lowest: GBP 5.0
 
 **What `get wantlist --for-sale` cannot filter:** condition, sleeve condition, seller location and shipping. The Discogs API has no endpoint listing a release's copies for sale, only per-release stats (the count and one lowest price across every condition and location), so for those, send the user to the release's Marketplace page on the Discogs website. `get inventory` filters on condition, sleeve and ships-from, but only within one seller you already know.
 
-**No command finds every seller of one release** (the API has no such endpoint): `get inventory` browses a seller you already know, and `price @r...`, `get stats @r...`, `get versions --market` and `get wantlist --for-sale` give a count and a lowest price only. Nothing blocks or rates sellers, handles carts, offers or purchases, or edits your own listings, and the shipping cost is not shown (Discogs sends none on listings).
+**No command finds every seller of one release** (the API has no such endpoint): `get inventory` browses a seller you already know, and `price @r...`, `get stats @r...`, `get versions --market` and `get wantlist --for-sale` give a count and a lowest price only. No command rates sellers, buys, or edits your own listings, and the shipping cost is not shown (Discogs sends none on listings).
 
 ## Common Patterns
 
@@ -61,13 +61,13 @@ A VG+ copy, when `price` prints only `Mint (M): EUR 100.00` and `Lowest: GBP 5.0
 
 ## Budget
 
-What these commands cost; the footer, `--cached` and the per-minute budget are in `agent-discogs skills get core`, section Budget. Prices, listings and wants can be six hours old: `--fresh` reads them as they are now, at the full cost below.
+What these commands cost; the footer, `--cached` and the per-minute budget are in `agent-discogs skills get core`, section Budget. Prices, listings and wants can be six hours old. For prices and copies for sale, `agent-discogs --max-age 10m price @r...` fetches again what was stored over ten minutes ago; keep one limit for a whole comparison. `--fresh` sends everything: after a change to the wantlist.
 
 | Command | Requests |
 |---|---|
 | `price` | 3 per ref (`--json --full`: 2) |
 | `get stats` | 2 per ref (the release, then its Marketplace stats); a release that does not exist costs 1. Another `--currency` is another stats request |
-| `get versions --market` | the listing's own cost, then 1 per row shown (N rows): a server-side page is 1 + N with `--json` and `@m...`, 2 + N as text, 2 + N from `@r...` in either mode, so `--limit 100` is 101 requests with `--json`; a scan of S pages (`--release-type official`, or `unofficial` with `--format`) is S + N with `--json`, 1 + S + N as text or from `@r...`. Rows still cached are free on a rerun; another `--currency` is another request per row. Pass `--max-requests` |
+| `get versions --market` | the listing's own cost, then 1 per row shown (N rows): a server-side page is 1 + N with `--json` and `@m...`, 2 + N as text, 2 + N from `@r...` in either mode, so `--limit 100` is 101 requests with `--json`; a scan of S pages (`--release-type official`, or `unofficial` with `--format`) is S + N with `--json`, 1 + S + N as text or from `@r...`. Another `--currency` is another request per row. Pass `--max-requests` |
 | `get wantlist` | 1 for the username + 1 per page of up to 100 wants (`--limit`) |
 | `get wantlist --for-sale` | on top of that: 1 per want checked (its Marketplace stats), wants read 100 per request; ~1 request per want when few are for sale. Pass `--max-requests` |
 | `get inventory <username>` | 1 per page of up to 100 listings (`--limit`); no username request |
@@ -76,7 +76,7 @@ What these commands cost; the footer, `--cached` and the per-minute budget are i
 | `--wanted` on `get versions`, `get releases` | 0: each row carries your want count |
 | `--wanted` on `search` | on top of the listing: 1 for the username (shared with `--owned`) + 1 per 100 wants, then free while cached; nothing when the page has no release row |
 
-`get wantlist --for-sale` is the expensive one: 1 request per want, so cap it (`--max-requests 60` is a minute of budget) and continue with the printed `Continue scan:`. A `get inventory` filter over a big seller is nearly as bad (500 requests for 50,000 listings): cap it the same way.
+`get wantlist --for-sale` is the expensive one: 1 request per want, so cap it (`--max-requests 60` is a minute of budget) and continue with the printed `Continue scan:`. Cap a `get inventory` filter too.
 
 ## Tasks
 
@@ -114,7 +114,7 @@ Status: works, costly
 agent-discogs get versions @m3719 --format Vinyl --market --currency EUR --limit 20 --max-requests 30
 ```
 
-Compare the `for sale:` tails yourself; narrow with `--format` and `--country` first. For the numbers of this moment, `agent-discogs --fresh get versions ...`.
+Compare the `for sale:` tails yourself; narrow with `--format` and `--country` first. For recent numbers, `agent-discogs --max-age 10m get versions ...`; for this moment's, `--fresh`.
 
 Cost: 2 (the master's title and the page; 1 with `--json`) + 1 per row.
 
@@ -169,7 +169,7 @@ agent-discogs get wantlist --for-sale --max-price 25 --currency EUR --max-reques
 
 Keeps the wants with copies for sale whose lowest price is at most 25 EUR; paste the printed `Next page:` or `Continue scan:` for more.
 
-Why not alerts, condition, country: the API has no alerts, and for a release only a count for sale and one lowest price over every condition and country. Rerun the check later, with `--fresh` for current prices; for conditions and countries, send the user to the release's Marketplace page.
+Why not alerts, condition, country: the API has no alerts, and for a release only a count for sale and one lowest price over every condition and country. Rerun the check later, with `--max-age 10m` for recent prices; for conditions and countries, send the user to the release's Marketplace page.
 
 Cost: 1 (the username) + 1 per 100 wants read + 1 per want checked.
 

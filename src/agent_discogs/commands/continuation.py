@@ -26,7 +26,7 @@ def next_page_cmd(
 
     It continues by cursor (`--after`) after a client-side filtered page and
     by `--page N+1` otherwise, keeps a non-default `--limit`, and repeats this
-    invocation's global `--cached`/`--fresh` before the subcommand, so the
+    invocation's global `--cached`/`--fresh`/`--max-age` before the subcommand, so the
     next page is read under the same cache policy. `positionals` (user text,
     such as a search query) follow an explicit `--`, so a query starting with
     `-` is never parsed as an option.
@@ -76,10 +76,12 @@ def next_page_cmd(
 
 def _global_flags() -> list[str]:
     """The global flags this invocation runs under that the next page needs
-    too: the cache flag (`--cached`/`--fresh`) and `--wait`.
+    too: the cache flags (`--cached`, `--fresh`, `--max-age`) and `--wait`.
 
     Every caller builds a footer inside a click command, so there is always a
     current context.
     """
     params = click.get_current_context().find_root().params
-    return [f"--{name}" for name in ("cached", "fresh", "wait") if params.get(name)]
+    flags = [f"--{name}" for name in ("cached", "fresh", "wait") if params.get(name)]
+    max_age = params.get("max_age")
+    return flags if max_age is None else [*flags, "--max-age", max_age.text]

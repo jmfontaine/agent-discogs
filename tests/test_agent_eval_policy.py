@@ -159,6 +159,15 @@ def test_a_script_written_by_one_command_counts_when_another_runs_it(
     assert _kinds(shell, write, "echo ls > a.sh", "bash a.sh") == []
 
 
+@pytest.mark.parametrize("flags", [["--max-age", "10m"], ["--color", "never"]])
+def test_the_value_of_a_global_flag_is_no_command(
+    shell: Shell, flags: list[str]
+) -> None:
+    clear = Invocation("agent-discogs", [*flags, "cache", "clear"], str(shell.work))
+    (found,) = policy.in_invocations(shell, [clear])
+    assert found.kind == "cache"
+
+
 def test_a_loop_of_links_is_no_path(shell: Shell) -> None:
     (shell.work / "loop").symlink_to("loop")
     assert _kinds(shell, "cat loop; echo x > loop; bash loop") == []

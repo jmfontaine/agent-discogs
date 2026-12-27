@@ -1,9 +1,10 @@
 # Commands
 
-Each command, its own flags and its text output. The global flags (`--cached`, `--fresh`, `--debug`, `--budget-json`, `--wait`, `--color`), the output modes (`--json`, `--jsonl`, `--full`), the `--max-requests` cap and errors are described on the pages that cover them:
+Each command, its own flags and its text output. The global flags (`--cached`, `--fresh`, `--max-age`, `--debug`, `--budget-json`, `--wait`, `--color`), the output modes (`--json`, `--jsonl`, `--full`), the `--max-requests` cap and errors are described on the pages that cover them:
 
 - `--json` and `--full`: [JSON output](json-output.md) and its [--full](json-output.md#--full) section; `--jsonl`: [JSON Lines](json-output.md#json-lines---jsonl);
 - `--cached` and `--fresh`: [--cached and --fresh](caching-and-budget.md#--cached-and---fresh);
+- `--max-age`: [Limiting age with --max-age](caching-and-budget.md#limiting-age-with---max-age);
 - `--max-requests`: [Capping requests with --max-requests](caching-and-budget.md#capping-requests-with---max-requests), next to what each command costs;
 - `--debug`: [The --debug panel](debugging.md#the---debug-panel);
 - `--budget-json`: [--budget-json](caching-and-budget.md#--budget-json);
@@ -503,7 +504,7 @@ The row ends in `· for sale: 3 from EUR 12.50`, or `· for sale: 3` when Discog
 - **`--max-requests N`** ([what it counts and why 3 is the minimum](caching-and-budget.md#capping-requests-with---max-requests)) is checked before each want, so a scan can stop in the middle of a page. A wants page is asked for only while at least 2 sends remain after the sends so far (the page and one want's stats), so the cap never spends its last send on a page none of whose wants could be checked: when it runs out at a page boundary, the scan stops with the boundary cursor without reading the next page. Even under `--fresh` the minimum cap checks one want per run. It ends in `Continue scan: agent-discogs get wantlist --for-sale --max-requests N --after P:R`, and the header says `scan stopped at --max-requests N`. The cursor names the first want not yet checked, so the continuation starts there and never checks a want twice; cache hits are free, so a rerun re-reads at no cost the wants whose stats are still cached.
 - **A 429** on any stats request ends the scan with the rows matched so far (exit 0), a header saying `scan stopped: rate limited, retry in 30s`, and a `Continue scan:` from the want the 429 answered. A 429 on the username or the first wants page is the usual `rate_limited` error. A want whose stats were not read is never reported as not for sale. Any other error on a stats request fails the command.
 - **`--cached`.** The username or a wants page the cache does not hold fails the command with `cache_miss`; a want whose stats are not cached becomes a row carrying its own `cache_miss` error and counts toward `--limit`, and the command exits 1. The rules are in [--cached and --fresh](caching-and-budget.md#--cached-and---fresh).
-- **Freshness.** Stats are cached for six hours, so a copy listed since may be missing and one sold since may still count; add `--fresh` when current Marketplace numbers matter ([--cached and --fresh](caching-and-budget.md#--cached-and---fresh)).
+- **Freshness.** Stats are cached for six hours, so a copy listed since may be missing and one sold since may still count; put `--max-age 10m` before the command when recent Marketplace numbers matter ([Limiting age with --max-age](caching-and-budget.md#limiting-age-with---max-age)).
 - **`--json`:** each kept row adds `market`, and the pagination object is the filtered-scan envelope. See [JSON output](json-output.md#wantlist).
 
 **What it cannot filter.** Condition, sleeve condition, seller location and shipping cost are not available: the Discogs API has no endpoint that lists the copies for sale of a release, only its Marketplace stats, which are the number of copies and one lowest price across all conditions and locations. To compare copies, open the release's Marketplace page on the Discogs website.

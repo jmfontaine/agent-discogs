@@ -5,8 +5,9 @@ and of `python -m agent_discogs`."""
 from __future__ import annotations
 
 import functools
+import re
 import sys
-from typing import Any
+from typing import Any, NamedTuple
 
 import click
 
@@ -87,7 +88,10 @@ Refs:
 Global options (before the command):
   --cached         Serve only from the cache (a miss: cache_miss);
                    auth login and backup, which must reach Discogs, refuse it
-  --fresh          Bypass the cache for this command
+  --fresh          Bypass the cache for this command, after a known change
+  --max-age AGE    Reuse only responses cached at most this long ago (30s, 10m,
+                   1h), and fetch and cache the rest: 10m suits prices, while
+                   catalogue data needs no limit
   --wait           After a 429, or once no request is left this minute, wait up
                    to 60s before the next one; retries nothing, and covers this
                    command only
@@ -354,9 +358,45 @@ _GLOBAL_OPTIONS = {
     "--budget-json": "--budget-json",
     "--cached": "--cached",
     "--fresh": "--fresh",
+    "--max-age": "--max-age 10m",
     "--wait": "--wait",
     "--color": "--color never",
 }
+
+
+class MaxAge(NamedTuple):
+    """The value of `--max-age`: as typed, for a printed continuation, and in
+    seconds."""
+
+    text: str
+    seconds: int
+
+
+_UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600}
+# Nine digits are decades in any unit, and more could overflow a float.
+_DURATION = re.compile(r"([0-9]{1,9})([smh])")
+
+
+def _parse_max_age(value: str) -> MaxAge:
+    """The value of `--max-age`: a whole number and one unit, `30s`, `10m` or
+    `1h`. Nothing else, a bare number included, whose unit would be a guess."""
+    found = _DURATION.fullmatch(value)
+    if found is None:
+        shown = value if len(value) <= 20 else f"{value[:20]}..."  # noqa: PLR2004
+        msg = (
+            f"{shown!r} is not a duration, which is a whole number and a unit: "
+            "30s, 10m or 1h."
+        )
+        raise click.BadParameter(msg)
+    return MaxAge(value, int(found[1]) * _UNIT_SECONDS[found[2]])
+
+
+def _last_max_age(
+    _ctx: click.Context, _param: click.Parameter, values: tuple[MaxAge, ...]
+) -> MaxAge | None:
+    """The last `--max-age` given, as for any other option. `multiple` has click
+    parse each one first: alone, it would drop an earlier value unchecked."""
+    return values[-1] if values else None
 
 
 @click.group(cls=AliasGroup, invoke_without_command=True)
@@ -372,11 +412,25 @@ _GLOBAL_OPTIONS = {
     is_flag=True,
     help="End stderr with the request budget as one JSON line, prefixed "
     "'api-budget: ' (requests, cache hits and misses, 429s, the allowance "
-    "left and the last Retry-After; null when unknown). None when no request "
+    "left, the last Retry-After, the age of the oldest cached response used "
+    "and how many --max-age refused; null when unknown). None when no request "
     "was made.",
 )
 @click.option("--cached", is_flag=True, help="Serve only from cache; fail on a miss.")
 @click.option("--fresh", is_flag=True, help="Bypass the cache for this command.")
+@click.option(
+    "--max-age",
+    type=_parse_max_age,
+    multiple=True,
+    callback=_last_max_age,
+    metavar="AGE",
+    help="Reuse a cached response only when it was stored at most this long ago: "
+    "a whole number and s, m or h (30s, 10m, 1h). Older ones, and those of "
+    "unknown age, are fetched and cached again; under --cached they are misses. "
+    "Leave it out for catalogue data, use about 10m for prices and copies for "
+    "sale, and --fresh after a change you know of. Nothing is kept longer than "
+    "the usual six hours.",
+)
 @click.option(
     "--wait",
     is_flag=True,
@@ -397,6 +451,7 @@ def cli(
     budget_json: bool,
     cached: bool,
     fresh: bool,
+    max_age: MaxAge | None,
     wait: bool,
     color: style.Mode,
 ) -> None:
@@ -404,6 +459,12 @@ def cli(
     style.configure(ctx, color)
     if cached and fresh:
         msg = "--cached and --fresh are mutually exclusive."
+        raise click.UsageError(msg)
+    if fresh and max_age is not None:
+        msg = (
+            "--fresh and --max-age are mutually exclusive: --fresh reuses no cached "
+            "response, whatever its age."
+        )
         raise click.UsageError(msg)
     # Close callbacks run last registered first: registered before the report, the
     # invocation closes after the report has printed, so the --debug panel
@@ -414,7 +475,11 @@ def cli(
     scope: CacheScope | None = "cache_only" if cached else None
     if fresh:
         scope = "no_cache"
-    invocation = Invocation(cache_scope=scope, paced=wait)
+    invocation = Invocation(
+        cache_scope=scope,
+        max_age=None if max_age is None else max_age.seconds,
+        paced=wait,
+    )
     if budget_json:
         ctx.call_on_close(functools.partial(_print_budget, invocation.trace))
     ctx.obj = ctx.with_resource(invocation)

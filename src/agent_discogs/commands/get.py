@@ -46,6 +46,7 @@ from agent_discogs.commands.get_collection import (
 )
 from agent_discogs.commands.get_common import (
     fresh,
+    max_age,
     option_flag,
     parse_currency,
     price_error,
@@ -569,7 +570,10 @@ NOUN_HELP: dict[str, NounHelp] = {
         "Discogs' suggested price per condition, the copies for sale and the "
         "lowest price.",
         f"{_RELEASE_REF} The account needs seller settings; get stats does not.",
-        ("agent-discogs get price @r847868",),
+        (
+            "agent-discogs get price @r847868",
+            "agent-discogs --max-age 10m get price @r847868",
+        ),
     ),
     "release": NounHelp(
         "One pressing: artists, first label (every label with --json), format, "
@@ -1135,6 +1139,8 @@ def _run_options(options: GetOptions, mode: Mode) -> dict[str, Any]:
         "--cached": given["cached"],
         "--fresh": given["fresh"],
     }
+    if (limit := max_age()) is not None:
+        changed["--max-age"] = limit
     return changed | {flag: True for flag, on in flags.items() if on}
 
 
@@ -1465,6 +1471,7 @@ def _print_refs(
                         ref,
                         partial=output is not None,
                         fresh=fresh(),
+                        max_age=max_age(),
                     )
                 )
 
@@ -2098,7 +2105,8 @@ def price(
     and names the first ref it cannot finish. --jsonl writes each ref's record
     as it ends; with --resume FILE, the same command run again finishes the
     run, each record at its original position. FILE takes one command at a
-    time."""
+    time. Cached prices can be six hours old: agent-discogs --max-age 10m
+    price REF reads again those cached more than ten minutes ago."""
     _shortcut(
         invocation,
         "price",

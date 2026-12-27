@@ -98,6 +98,8 @@ class TestCLIBasics:
             (["--wait"], "--wait"),
             (["--color", "never"], "--color"),
             (["--color=never"], "--color"),
+            (["--max-age", "10m"], "--max-age"),
+            (["--max-age=1h"], "--max-age"),
         ],
     )
     @pytest.mark.parametrize(
@@ -117,7 +119,8 @@ class TestCLIBasics:
         assert result.exit_code == 2
         assert result.stdout == ""
         assert "Did you mean" not in result.stderr
-        example = "--color never" if flag == "--color" else flag
+        examples = {"--color": "--color never", "--max-age": "--max-age 10m"}
+        example = examples.get(flag, flag)
         assert result.stderr.endswith(
             f"\n\nError: No such option '{flag}'. It is a global option: put it"
             f" before the command, as in 'agent-discogs {example} {command} ...'.\n"

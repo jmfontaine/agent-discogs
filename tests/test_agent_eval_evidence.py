@@ -596,6 +596,11 @@ _GET = "agent-discogs get"
             "price @r980001",
         ),
         (
+            "absent-grade",
+            "agent-discogs --max-age 10m price @r980001 --json | jq .market",
+            "price @r980001",
+        ),
+        (
             "transferred-sid",
             f"{_GET} release @r973002 -v --json | jq -r .notes",
             "notes @r973002",
