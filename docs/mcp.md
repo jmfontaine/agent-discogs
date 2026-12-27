@@ -273,9 +273,75 @@ A row is the one that `get versions --json` prints. `master` is the ref of the m
 
 - `next` is about the list: it goes to the rows that follow. `market_read.next` repeats these rows for the numbers that are left. It is null with `"cache": "fresh"` or `"max_age_seconds": 0`: such a call uses no cached answer, so it would start over.
 - `stop` is the one of the list, or that of the numbers when only they stopped. Then `next` is null on the last page of the list, and `market_read.next` is the way to go on.
-- `market` has `for_sale`, 0 included. `lowest` and its `currency` are left out when nothing is for sale or Discogs gave no price. `blocked` is true for a release that Discogs does not allow to be sold.
+- `market` has `for_sale`, which is also 0 when Discogs gives no count. `lowest` and its `currency` are left out when nothing is for sale or Discogs gave no price. `blocked` is true for a release that Discogs does not allow to be sold.
 - Under `"cache": "cached"`, a row whose numbers the cache does not have has an `error` in place of `market`, and `rows_missed` counts it. That stops nothing.
 - `market_read` is null when `market` was not asked for or no row was listed. `master`, `listing_complete` and `market_read` are null when the whole call failed. Any other failure of a lookup, such as a server error, fails the call. What was read stays in the cache unless the call was `fresh`.
+
+### get_market_stats
+
+Reads what the Marketplace offers of one or more releases now, with their community numbers.
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `refs` | list of 1 to 50 strings, required | Release refs, as for [`get_details`](#get_details). |
+| `currency` | one of the [currencies](commands.md#--for-sale) Discogs prices in, uppercase | The currency of the lowest price. Without it: the one the user buys in, or USD when the credentials name no user. |
+| `cache`, `max_age_seconds`, `max_requests` | optional | [What every tool takes](#what-every-tool-takes). `max_requests` is 2 or more, since a release takes [two requests](caching-and-budget.md#what-commands-cost). |
+
+`results` has one entry per ref, as [`get_details`](#get_details) gives them, and `release` is the document that `get stats --json` prints. A call with `{"refs": ["@r352665"]}` gives this result:
+
+```json
+{
+  "position": 1,
+  "ref": "@r352665",
+  "status": "found",
+  "release": {
+    "ref": "@r352665",
+    "title": "The Downward Spiral",
+    "artists": [{"ref": "@a3857", "name": "Nine Inch Nails"}],
+    "year": 2004,
+    "community": {"have": 5210, "want": 1804, "rating": 4.52, "votes": 612},
+    "market": {"for_sale": 9, "lowest": 9.99, "currency": "GBP"}
+  }
+}
+```
+
+- `lowest` is what the cheapest seller asks, not what a copy sold for. Discogs does not say which copy it is, in what condition, or where.
+- A `for_sale` of 0 means that Discogs counts no copy for sale, or gives no count. `blocked` is the only sign of why: it is true when Discogs does not allow the release to be sold.
+- `lowest` and `currency` are left out when nothing is for sale or Discogs gave no price. That is not a price of 0.
+- The tool needs no user and no seller settings, and it never asks for a price suggestion. The `lowest` in the `market` of `get_details` comes without its currency; use this tool when the currency matters.
+
+### get_price_suggestions
+
+Reads what Discogs suggests asking for a copy of one or more releases, for each media condition.
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `refs` | list of 1 to 50 strings, required | Release refs, as for [`get_details`](#get_details). |
+| `cache`, `max_age_seconds`, `max_requests` | optional | [What every tool takes](#what-every-tool-takes). `max_requests` is 3 or more, since a release takes [three requests](caching-and-budget.md#what-commands-cost). |
+
+`release` is the document that `get price --json` prints. A call with `{"refs": ["@r352665"]}` gives this result:
+
+```json
+{
+  "position": 1,
+  "ref": "@r352665",
+  "status": "found",
+  "release": {
+    "ref": "@r352665",
+    "title": "The Downward Spiral",
+    "suggestions": {
+      "Mint (M)": {"value": 20.0, "currency": "EUR"},
+      "Near Mint (NM or M-)": {"value": 18.5, "currency": "EUR"}
+    },
+    "market": {"for_sale": 9, "lowest": 9.99, "currency": "GBP"}
+  }
+}
+```
+
+- A suggestion is an estimate by Discogs. It is not a sale, an offer or a copy for sale.
+- The currencies can differ, as here: suggestions are in the one the user sells in, `lowest` in the one they buy in. No argument changes either, and the server converts nothing.
+- A condition that Discogs suggests nothing for is left out, and `suggestions` too when there is none at all. In `market`, a count that Discogs did not give is left out, and `blocked` is added for a release that Discogs does not allow to be sold.
+- Discogs gives suggestions only to a user who filled in [their seller settings](https://www.discogs.com/settings/seller). Without them, each ref fails with `seller_settings_required`. A consumer key and secret name no user, so each ref fails with `auth_required`. `get_market_stats` works in both cases.
 
 ### The user's marks
 
@@ -435,6 +501,7 @@ A command has no cap unless you give one. A tool call has: without `max_requests
 
 - The request that reaches the cap is no stop. The call stops at the first one past it, which is not sent: `complete` is false, `stop.reason` is `max_requests` and `next` goes on from there.
 - `next` repeats the arguments you gave, `cache` and `max_requests` included. `get_versions` leaves out a `max_requests` that the call in `next` cannot stop at, and when only its Marketplace numbers stopped, at the cap or at the rate limit, `market_read.next` is the call that goes on.
+- A tool that reads several things about each ref gives a result only for a ref it read whole. When the cap stops the call in the middle of one, `next` starts at that ref, and the cache has what was read of it unless the call was `fresh`.
 - A tool that no cap can stop has no `max_requests`, and refuses one as an unknown argument. When only some arguments of a tool allow a cap, the default applies to those only, and an explicit cap with the others is refused. Both are an `invalid_argument` before anything is sent.
 
 The cap is about one call. Calls made at the same time each have their own, and share the rate limit, which Discogs counts [by source IP](caching-and-budget.md#budget).

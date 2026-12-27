@@ -17,7 +17,13 @@ from pydantic import ValidationError
 from agent_discogs import sanitize
 from agent_discogs.client import Invocation
 from agent_discogs.errors import classify
-from agent_discogs.mcp_server import details, discographies, lists, marketplace
+from agent_discogs.mcp_server import (
+    details,
+    discographies,
+    lists,
+    marketplace,
+    prices,
+)
 from agent_discogs.mcp_server.contract import (
     Answer,
     Call,
@@ -217,6 +223,24 @@ TOOLS: dict[str, Tool[Any, Any]] = {
             answer=discographies.Versions,
             run=discographies.get_versions,
             summarize=discographies.summarize_versions,
+        ),
+        Tool(
+            name=prices.STATS,
+            title="Read what sellers ask now",
+            description=prices.STATS_DESCRIPTION,
+            arguments=prices.StatsArguments,
+            answer=prices.MarketStats,
+            run=prices.get_market_stats,
+            summarize=details.summarize,
+        ),
+        Tool(
+            name=prices.SUGGESTIONS,
+            title="Read price suggestions",
+            description=prices.SUGGESTIONS_DESCRIPTION,
+            arguments=prices.SuggestionsArguments,
+            answer=prices.PriceSuggestions,
+            run=prices.get_price_suggestions,
+            summarize=details.summarize,
         ),
         Tool(
             name=marketplace.WANTLIST,

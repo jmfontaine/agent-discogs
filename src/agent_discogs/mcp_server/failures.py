@@ -32,6 +32,11 @@ _REPORT = (
 )
 _NEVER_ASK = "Never ask for a credential in the conversation."
 _MARKS = ("ownership_marks", "wanted_marks")
+_USE_A_USER = (
+    "Only the user can fix this: set DISCOGS_TOKEN (a token from "
+    "discogs.com/settings/developers) where the MCP client configures this server and "
+    "restart it."
+)
 _FIX_ACCESS = (
     "Only the user can fix this: set DISCOGS_TOKEN (a token from "
     "discogs.com/settings/developers) where the MCP client configures this server and "
@@ -51,6 +56,7 @@ def _named(entity: Entity | None) -> str | None:
 
 def _rejected(failure: Failure) -> tuple[str, str]:
     """A 401, or credentials that name no user: the ones in use are to correct."""
+    kind = failure.entity.kind if failure.entity is not None else None
     if failure.auth_mode == "none":
         return "This server has no Discogs credentials.", _FIX_ACCESS
     if failure.reason == "no_user":
@@ -65,10 +71,17 @@ def _rejected(failure: Failure) -> tuple[str, str]:
                 "secret this server has name an app, not a user."
             ),
             # A stored token is no way out: the environment wins over it.
+            f"{_USE_A_USER} {_NEVER_ASK}{without}",
+        )
+    if failure.auth_mode == "consumer" and kind == "price":
+        return (
             (
-                "Only the user can fix this: set DISCOGS_TOKEN (a token from "
-                "discogs.com/settings/developers) where the MCP client configures "
-                f"this server, and restart it. {_NEVER_ASK}{without}"
+                "Price suggestions need the credentials of a user, and this server's "
+                "name an application."
+            ),
+            (
+                f"{_USE_A_USER} `get_market_stats` gives the lowest price asked "
+                f"without a user. {_NEVER_ASK}"
             ),
         )
     if failure.stored_token:
@@ -227,6 +240,17 @@ def _wording(failure: Failure) -> tuple[str, str]:
             return _not_found(failure)
         case "rate_limited":
             return _rate_limited(failure)
+        case "seller_settings_required":
+            return (
+                (
+                    "Discogs gives price suggestions only to a user who filled in "
+                    "their seller settings, and this one did not."
+                ),
+                (
+                    "Only the user can fix this, at discogs.com/settings/seller. "
+                    "`get_market_stats` works without them."
+                ),
+            )
         case "invalid_argument" if failure.ref_problem is not None:
             return _wrong_ref(failure.ref_problem)
         case "invalid_argument" if failure.reason == "no_master":
