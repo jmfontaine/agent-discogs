@@ -69,12 +69,13 @@ def _try_names(directory: Path) -> None:
     token = secrets.token_hex(8)
     first, second = (directory / f".check-{n}.{token}.partial" for n in (1, 2))
     fd = open_new(first)
-    given = False
     try:
         os.close(fd)
         given = _give_name(first, second)
-    finally:  # only the one that is ours
-        (second if given else first).unlink(missing_ok=True)
+    except OSError:
+        first.unlink()
+        raise
+    (second if given else first).unlink()  # the other is not ours
 
 
 def publish(directory: Path, name: str, content: bytes) -> Path:
@@ -82,8 +83,8 @@ def publish(directory: Path, name: str, content: bytes) -> Path:
     where the system has file modes, and return its path: `<name>.json`, or
     `<name>-2.json` and so on when that is taken. The final name appears with the
     whole file or not at all, whatever interrupts this: an interruption right after
-    that leaves the file. A killed process can leave the temporary one,
-    `.<name>.*.partial`."""
+    that leaves the file. A killed process, or an interruption while the file gets
+    its name, can leave the temporary one, `.<name>.*.partial`."""
     # A name of its own, so two backups never write to the same file.
     partial = directory / f".{name}.{secrets.token_hex(8)}.partial"
     try:
@@ -93,17 +94,27 @@ def publish(directory: Path, name: str, content: bytes) -> Path:
                 file.write(content)
                 file.flush()
                 os.fsync(file.fileno())
-            path, number = directory / f"{name}.json", 1
+        except BaseException:
+            _remove(partial)
+            raise
+        path, number = directory / f"{name}.json", 1
+        try:
             while not _give_name(partial, path):
                 number += 1
                 path = directory / f"{name}-{number}.json"
-        except BaseException:
-            with contextlib.suppress(OSError):
-                partial.unlink()
+        # Not on an interruption: it may follow the rename, and what has the
+        # temporary name then is not ours.
+        except OSError:
+            _remove(partial)
             raise
     except OSError as e:
         raise BackupFileError(directory, e) from e
     return path
+
+
+def _remove(partial: Path) -> None:
+    with contextlib.suppress(OSError):
+        partial.unlink()
 
 
 def _give_name(partial: Path, path: Path) -> bool:
@@ -127,8 +138,7 @@ def _give_name(partial: Path, path: Path) -> bool:
                 raise no_link from None
             raise OSError(no_rename.errno, _NO_SAFE_NAME) from None
     else:
-        with contextlib.suppress(OSError):
-            partial.unlink()
+        _remove(partial)
     return True
 
 
