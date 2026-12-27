@@ -1,0 +1,183 @@
+"""What every tool answers with, whatever it reads: how complete the answer is, where it
+stopped, the call that continues it, its error and its cost.
+
+The models are the published output schemas, so their docstrings and descriptions are
+read by clients. A field of this contract is always sent, null when it does not apply
+or is not known. A field of Discogs data is left out when Discogs has no value, as in
+the documents of the CLI (`projections`)."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Literal
+
+from pydantic import BaseModel, Field
+
+from agent_discogs.errors import Code
+
+if TYPE_CHECKING:
+    from agent_discogs.pagination import PageResult
+    from agent_discogs.trace import Trace
+
+
+# Why a read stops (`pagination.ScanStop`). An input or a row that is not in the cache
+# stops nothing: it fails alone.
+StopReason = Literal["max_requests", "rate_limited", "listing_changed"]
+
+
+class Document(BaseModel, extra="forbid"):
+    """The base of every model a tool publishes."""
+
+
+class Fault(Document):
+    """Why something failed, and what to do about it."""
+
+    code: Code = Field(description="Stable: branch on this, not on the message.")
+    message: str
+    advice: str
+    retryable: bool | None = Field(
+        description="Whether the same call may succeed later. Null: not known."
+    )
+    retry_after: int | None = Field(
+        description="Seconds to wait before another call, when Discogs said."
+    )
+
+
+class Stop(Document):
+    """Why the call ended before it read all it was asked for."""
+
+    reason: StopReason
+    advice: str
+    retry_after: int | None = Field(
+        description="Seconds to wait before another call, when Discogs said."
+    )
+
+
+class Continuation(Document):
+    """The call that goes on from here."""
+
+    tool: str
+    arguments: dict[str, Any]
+
+
+class Cost(Document):
+    """What the call asked of Discogs."""
+
+    requests: int = Field(description="Requests sent, failed ones included.")
+    cache_hits: int = Field(description="Answers the local cache gave, for free.")
+    cache_misses: int = Field(description="Lookups refused: not in the cache.")
+    cache_stale: int = Field(
+        description="Cached answers not used: too old for the call, or of unknown age."
+    )
+    oldest_cache_hit_seconds: int | None = Field(
+        description="Age of the oldest cached answer used. Null: none, or not known."
+    )
+    rate_limited: int = Field(description="Requests refused by the rate limit.")
+    remaining: int | None = Field(
+        description="Requests left this minute, as Discogs last reported."
+    )
+    limit: int | None = Field(description="Requests allowed per minute.")
+    retry_after: int | None = Field(description="From the last refusal, in seconds.")
+
+
+class Page(Document):
+    """Where the rows stand in their list."""
+
+    number: int
+    has_next: bool = Field(
+        description="The read can go on: see `next`. It may find no further row."
+    )
+    total_items: int | None = Field(description="Null: not known.")
+    total_items_is_upper_bound: bool = Field(
+        description="`total_items` counts the list before it was filtered."
+    )
+    total_pages: int | None = Field(
+        description="Null: not known, as for every filtered list."
+    )
+
+
+class Answer(Document):
+    """The part every tool's answer has. A tool adds its `results`."""
+
+    results: list[Any]
+    page: Page | None = Field(
+        description="Null: the tool reads no list, or the whole call failed."
+    )
+    complete: bool = Field(
+        description="Whether the call read all it was asked for. It says nothing "
+        "about failed inputs, or about the pages after this one."
+    )
+    stop: Stop | None
+    next: Continuation | None = Field(
+        description="Null: nothing is left, or nothing continues this read."
+    )
+    error: Fault | None = Field(description="Why the whole call failed.")
+    cost: Cost
+
+    @property
+    def failed(self) -> bool:
+        """Whether the call gave nothing the client can use (`isError`)."""
+        return self.error is not None
+
+
+def cost_of(trace: Trace | None) -> Cost:
+    """The cost of the call `trace` counted; None: it was refused before any lookup."""
+    spent = trace.budget() if trace is not None else None
+    if spent is not None:
+        return Cost.model_validate(spent)
+    return Cost(
+        requests=0,
+        cache_hits=0,
+        cache_misses=0,
+        cache_stale=0,
+        oldest_cache_hit_seconds=None,
+        rate_limited=0,
+        remaining=None,
+        limit=None,
+        retry_after=None,
+    )
+
+
+_STOPS: dict[StopReason, str] = {
+    "max_requests": "The request cap of this call is spent.",
+    "rate_limited": "Discogs' rate limit is spent.",
+    "listing_changed": "The list changed while it was read, so its pages do not fit "
+    "together. The cache holds those pages for up to six hours: until then, a read "
+    "from the start finds them again.",
+}
+
+
+def stopped(reason: StopReason, retry_after: int | None, *, resumable: bool) -> Stop:
+    """A stop with its advice: `resumable` says whether the answer has a `next`."""
+    then = "Call the tool in `next` to go on." if resumable else "Nothing continues it."
+    wait = "" if retry_after is None else f" Wait {retry_after} seconds first."
+    return Stop(
+        reason=reason, advice=f"{_STOPS[reason]} {then}{wait}", retry_after=retry_after
+    )
+
+
+def page_of(
+    read: PageResult, tool: str, arguments: dict[str, Any]
+) -> tuple[Page, Stop | None, Continuation | None]:
+    """The `page`, `stop` and `next` of a list `tool` read with `arguments`.
+
+    A list filtered here goes on from a cursor (`after`), any other one by page number
+    (`page`). Its `total_pages` is left out: it counts the pages Discogs sends, which
+    are not those of the filtered list."""
+    onward = None
+    if read.has_next:
+        kept = {k: v for k, v in arguments.items() if k not in ("after", "page")}
+        key, value = (
+            ("after", read.next_cursor) if read.filtered else ("page", read.page + 1)
+        )
+        onward = Continuation(tool=tool, arguments={**kept, key: value})
+    page = Page(
+        number=read.page,
+        has_next=read.has_next,
+        total_items=read.total_items,
+        total_items_is_upper_bound=read.filtered,
+        total_pages=None if read.filtered else read.total_pages,
+    )
+    if read.stop is None:
+        return page, None, onward
+    stop = stopped(read.stop.reason, read.stop.retry_after, resumable=read.has_next)
+    return page, stop, onward

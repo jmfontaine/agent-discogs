@@ -46,7 +46,7 @@ def test_a_client_discovers_the_identity_and_only_what_is_served() -> None:
     info, capabilities, listed = ask(_discover)
     assert (info.name, info.version) == ("agent-discogs", VERSION)
     assert set(capabilities.model_dump(exclude_none=True)) == {"tools"}
-    assert listed.tools == []
+    assert [tool.name for tool in listed.tools] == ["get_details"]
 
 
 @pytest.fixture
@@ -72,7 +72,8 @@ def test_an_sdk_client_starts_the_process_and_discovers_it(
                 return client.server_info, await client.list_tools()
 
     info, listed = asyncio.run(_discover())
-    assert (info.version, listed.tools) == (VERSION, [])
+    assert info.version == VERSION
+    assert [tool.name for tool in listed.tools] == ["get_details"]
     assert (tmp_path / "stderr").read_text() == ""
 
 
@@ -123,6 +124,11 @@ def exchange(
     return {answer["id"]: answer for answer in map(json.loads, lines)}
 
 
+def _tool_call(number: int, name: str, arguments: Any) -> dict[str, Any]:
+    params = {"name": name, "arguments": arguments}
+    return {"jsonrpc": "2.0", "id": number, "method": "tools/call", "params": params}
+
+
 def test_the_process_writes_only_messages_and_stops_when_stdin_closes(
     home: dict[str, str], tmp_path: Path
 ) -> None:
@@ -132,13 +138,21 @@ def test_the_process_writes_only_messages_and_stops_when_stdin_closes(
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
         {"jsonrpc": "2.0", "id": 3, "method": "no/such/method"},
         {"jsonrpc": "2.0", "id": 4, "method": 5},
+        _tool_call(5, "get_details", ["@r1"]),
+        _tool_call(6, "no_such_tool", {}),
+        _tool_call(7, "get_details", {"refs": ["1"]}),
     ]
     log = tmp_path / "stderr"
     answers = exchange(messages, home, log)
     assert answers[1]["result"]["serverInfo"]["version"] == VERSION
-    assert answers[2]["result"] == {"tools": []}
+    assert [tool["name"] for tool in answers[2]["result"]["tools"]] == ["get_details"]
     assert answers[3]["error"]["code"] == -32601  # method not found
     assert answers[4]["error"]["code"] == -32600  # invalid request
+    # A call the protocol cannot read, and one to a tool there is not, are errors of
+    # the request; arguments the tool does not take are the result of a call.
+    assert answers[5]["error"]["code"] == -32602
+    assert answers[6]["error"]["code"] == -32602
+    assert answers[7]["result"]["isError"] is True
     # The malformed message is logged, and AGENT_DISCOGS_DEBUG adds no report.
     assert len(log.read_text().splitlines()) == 1
     assert list((tmp_path / "home").iterdir()) == []  # no cache was opened
