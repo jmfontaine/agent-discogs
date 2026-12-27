@@ -295,16 +295,22 @@ def _check_reads(search: Search) -> None:
     parse_cursor(search.cursor)
 
 
+def check_search(search: Search) -> None:
+    """Raise what `run_search()` raises for a `search` it cannot send, without an
+    invocation: `check_terms()`, then how it is read."""
+    check_terms(search)
+    _check_reads(search)
+
+
 def run_search(invocation: Invocation, search: Search) -> SearchPage | AddedReleases:
     """The page `search` asks for, or an `AddedReleases` when it has a date.
 
-    Nothing is sent for a `search` that fails its checks (`check_terms()`, then
-    how it is read) or that marks rows without a user behind the credentials
+    Nothing is sent for a `search` that fails its checks (`check_search()`) or
+    that marks rows without a user behind the credentials
     (`UserRequiredError`). A failed request is raised, except where a scan or a
     read for the marks can stop with what it has.
     """
-    check_terms(search)
-    _check_reads(search)
+    check_search(search)
     features: tuple[tuple[UserFeature, bool], ...] = (
         ("ownership_marks", search.owned),
         ("wanted_marks", search.wanted),

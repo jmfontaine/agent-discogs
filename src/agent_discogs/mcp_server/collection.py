@@ -17,9 +17,10 @@ from agent_discogs.mcp_server.contract import (
     Capped,
     Document,
     cost_of,
-    model_of,
     page_of,
+    projected,
 )
+from agent_discogs.mcp_server.documents import NamedRef
 from agent_discogs.pagination import DEFAULT_LIMIT, MAX_LIMIT, parse_cursor
 from agent_discogs.projections import project_record
 
@@ -182,17 +183,12 @@ class Arguments(Chosen):
         return self
 
 
-class Credit(Document):
-    ref: str | None = None
-    name: str | None = None
-
-
 class Copy(Document):
     """One copy the user owns. A field without a value is left out."""
 
     ref: str = Field(description="The release. Two copies of it have the same ref.")
     title: str | None = Field(None, description="The artists, then the title.")
-    artists: list[Credit] | None = None
+    artists: list[NamedRef] | None = None
     year: int | None = None
     label: str | None = Field(None, description="The first label.")
     catno: str | None = None
@@ -218,7 +214,7 @@ class Collection(Answer):
         None,
         description="With a filter: how far into the list it got, in records from the "
         "start, the calls this one goes on from included. Copies after that may match "
-        "too. Null: no filter.",
+        "too. Null: no filter, or the call failed.",
     )
 
 
@@ -251,7 +247,7 @@ def get_collection(call: Call, arguments: Arguments) -> Collection:
     page, stop, onward = page_of(read, NAME, given)
     return Collection(
         results=[
-            model_of(Copy, project_record(record, found.folders, found.fields))
+            projected(Copy, project_record(record, found.folders, found.fields))
             for record in read.items
         ],
         records_checked=(

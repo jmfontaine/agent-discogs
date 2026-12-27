@@ -131,7 +131,9 @@ class PageResult:
     unfiltered API total (an upper bound), and continuation is expressed by
     `next_cursor` rather than by page arithmetic. Both totals are None when
     the scan stopped before it read any listing page, so nothing is known
-    about the listing yet. `stop` says why the scan stopped short; the caller
+    about the listing yet. `total_reported` is false when Discogs left the
+    total out of the first page read, so `total_items` only counts that page's
+    rows. `stop` says why the scan stopped short; the caller
     then presents the cursor as "continue scanning" rather than "next page".
     `duplicates_dropped` counts the rows left out for repeating the row
     Discogs sent just before them (`DropRepeats`); the totals still count
@@ -146,6 +148,7 @@ class PageResult:
     stop: ScanStop | None = None
     next_cursor: str | None = None
     duplicates_dropped: int = 0
+    total_reported: bool = True
 
     @property
     def capped(self) -> bool:
@@ -227,6 +230,7 @@ def fetch_page(listing: Listing, *, page: int, per_page: int) -> PageResult:
             len(fetched.items) if fetched.total_items is None else fetched.total_items
         ),
         total_pages=1 if fetched.total_pages is None else fetched.total_pages,
+        total_reported=fetched.total_items is not None,
     )
 
 
@@ -414,6 +418,7 @@ def fetch_filtered_page(
     seen: set[Hashable] = set()
     distinct = 0
     changed = False
+    total_reported = True
 
     # A `keep` that sends needs one send left after the page, or the page
     # would be read and none of its rows checked.
@@ -440,6 +445,7 @@ def fetch_filtered_page(
             # fetch_page always reports both totals.
             total_items, last_page = result.total_items, result.total_pages or 0
             total_pages = last_page
+            total_reported = result.total_reported
         if totals_only:
             break
 
@@ -502,4 +508,5 @@ def fetch_filtered_page(
         filtered=True,
         stop=stop,
         next_cursor=next_cursor,
+        total_reported=total_reported,
     )

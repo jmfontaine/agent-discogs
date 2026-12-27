@@ -6,7 +6,6 @@ The whole module skips where the `mcp` extra is not installed."""
 
 from __future__ import annotations
 
-import asyncio
 import json
 import re
 from collections.abc import Callable
@@ -18,13 +17,9 @@ from click.testing import CliRunner
 
 pytest.importorskip("mcp")
 
-import jsonschema  # comes with the MCP SDK
-from mcp import Client
-
 from agent_discogs.cli import cli
 from agent_discogs.collection import RECORD_SORTS
 from agent_discogs.mcp_server import collection
-from agent_discogs.mcp_server.server import build
 from agent_discogs.mcp_server.tools import TOOLS
 from tests.conftest import (
     _FIELDS,
@@ -36,6 +31,7 @@ from tests.conftest import (
     _Collection,
     _FakeAPI,
     _paths,
+    call_tool,
 )
 
 _IDENTITY = "/oauth/identity"
@@ -53,26 +49,10 @@ def serve(monkeypatch: pytest.MonkeyPatch) -> Callable[..., _FakeAPI]:
     return _serve
 
 
-async def _ask(name: str, arguments: dict[str, Any]) -> Any:
-    async with Client(build()) as client:
-        (tool,) = [t for t in (await client.list_tools()).tools if t.name == name]
-        return tool, await client.call_tool(name, arguments)
-
-
 @pytest.fixture
 def mcp_call() -> Ask:
-    """`mcp_call(tool, **arguments)`: the result of one call, through the SDK's own
-    client, checked for what every result has: it fits the published schema, and its
-    JSON text says the same as its structured content."""
-
-    def _call(name: str, **arguments: Any) -> Any:
-        tool, result = asyncio.run(_ask(name, arguments))
-        jsonschema.validate(result.structured_content, tool.output_schema)
-        _summary, document = (block.text for block in result.content)
-        assert json.loads(document) == result.structured_content
-        return result
-
-    return _call
+    """`mcp_call(tool, **arguments)`: the checked result of one call."""
+    return lambda name, **arguments: call_tool(name, arguments)
 
 
 @pytest.fixture
@@ -227,7 +207,7 @@ class TestCopies:
         serve(respond)
         error = mcp_call("get_collection", page=9).structured_content["error"]
         assert error["code"] == "not_found"
-        assert "A page past the end of a list does not exist" in error["advice"]
+        assert "a `page` past the last one is not found" in error["advice"]
 
     def test_a_filtered_read_goes_on_where_it_stopped(
         self, serve: Callable[..., _FakeAPI], mcp_call: Ask
@@ -254,6 +234,21 @@ class TestCopies:
         assert "100 of 250 records checked. Copies in the rest may match" in texts[0]
         assert "Stopped early (max_requests)" in texts[0]
         assert "250 of 250 records checked.\n" in texts[1]
+
+    def test_the_highest_page_a_cursor_takes_still_goes_on(
+        self, serve: Callable[..., _FakeAPI], ask: Ask
+    ) -> None:
+        """Its page only counts what was shown: the row moves on, and no call gets a
+        cursor that the next one refuses."""
+        serve(_Collection())
+        given = {"style": "Techno", "limit": 1}
+        whole = ask("get_collection", style="Techno", limit=3)["results"]
+        answer = ask("get_collection", after="999999999:0", **given)
+        first, cursor = answer["results"], answer["next"]["arguments"]["after"]
+        assert cursor.startswith("999999999:")
+        answer = _follow(ask, answer)
+        assert first + answer["results"] == whole[:2]
+        assert answer["next"]["arguments"]["after"] != cursor
 
     def test_a_list_shorter_than_it_says_is_not_counted_in_full(
         self, serve: Callable[..., _FakeAPI], ask: Ask
@@ -308,13 +303,12 @@ class TestCopies:
         result = mcp_call("get_collection", **given)
         answer = result.structured_content
         assert (result.is_error, answer["error"]["code"]) == (True, "rate_limited")
-        assert (answer["stop"]["reason"], answer["stop"]["retry_after"]) == (
-            *("rate_limited", 30),
-        )
-        assert answer["next"] == {"tool": "get_collection", "arguments": given}
+        assert "Wait 30 seconds, then call again" in answer["error"]["advice"]
+        assert (answer["stop"], answer["next"]) == (None, None)
+        assert answer["records_checked"] is None
         sent = len(api.sends)
         world.throttle = ()
-        again = mcp_call(answer["next"]["tool"], **answer["next"]["arguments"])
+        again = mcp_call("get_collection", **given)
         assert len(again.structured_content["results"]) == 5
         assert sent <= 4
 
@@ -642,7 +636,7 @@ class TestEachCall:
         result = mcp_call(name, **arguments)
         error = result.structured_content["error"]
         assert (result.is_error, error["code"]) == (True, "auth_required")
-        said = "name an application" if consumer else "has no Discogs credentials"
+        said = "name an app, not a user" if consumer else "has no Discogs credentials"
         assert said in error["message"]
         assert "DISCOGS_TOKEN" in error["advice"]
         assert api.sends == []
