@@ -10,15 +10,13 @@ from typing import TYPE_CHECKING
 from pydantic import Field
 
 from agent_discogs.mcp_server.batches import (
-    MAX_REFS,
     Batch,
     Failed,
     Found,
-    Refs,
-    ReleaseRef,
+    ReleaseRefs,
     read_refs,
 )
-from agent_discogs.mcp_server.contract import DEFAULT_CAP, Call, Document, typed
+from agent_discogs.mcp_server.contract import DEFAULT_CAP, Call, Document, projected
 from agent_discogs.mcp_server.documents import Track
 from agent_discogs.projections import project_tracklist
 from agent_discogs.releases import read_release
@@ -42,14 +40,6 @@ DESCRIPTION = (
 )
 
 
-class Arguments(Refs):
-    refs: list[ReleaseRef] = Field(
-        min_length=1,
-        max_length=MAX_REFS,
-        description="The releases to read, such as @r847868. A ref may repeat.",
-    )
-
-
 class ReleaseTracks(Document):
     """A release, with only its title and its tracks."""
 
@@ -68,10 +58,10 @@ class Tracklists(Batch):
     results: list[FoundTracks | Failed]
 
 
-def get_tracklist(call: Call, arguments: Arguments) -> Tracklists:
+def get_tracklist(call: Call, arguments: ReleaseRefs) -> Tracklists:
     def _read(target: Target) -> Callable[..., Found]:
         release = read_release(call.invocation, target.id).release
-        tracks = typed(ReleaseTracks, project_tracklist(release))
+        tracks = projected(ReleaseTracks, project_tracklist(release))
         return functools.partial(FoundTracks, release=tracks)
 
     return read_refs(call, NAME, arguments, Tracklists, _read, lookup="tracklist")

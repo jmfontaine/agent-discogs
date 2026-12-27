@@ -26,7 +26,7 @@ from agent_discogs.mcp_server import batches, details
 from agent_discogs.mcp_server.contract import Answer, Call, cost_of, page_of
 from agent_discogs.mcp_server.failures import describe
 from agent_discogs.mcp_server.server import build
-from agent_discogs.mcp_server.tools import Tool
+from agent_discogs.mcp_server.tools import TOOLS, Tool
 from agent_discogs.pagination import PageResult, ScanStop
 from tests.conftest import FakeKeychain, RealSdk, ReleaseCatalogue, call_tool
 
@@ -189,9 +189,8 @@ def test_an_unknown_tool_is_a_protocol_error() -> None:
             return caught.value
 
     error = asyncio.run(_run())
-    assert (error.code, error.message) == (
-        *(-32602, "Unknown tool. There is: get_details, get_tracklist, search."),
-    )
+    assert error.code == -32602
+    assert error.message == f"Unknown tool. There is: {', '.join(TOOLS)}."
 
 
 def test_the_guide_shows_the_answer_a_client_gets(real_sdk: RealSdk) -> None:

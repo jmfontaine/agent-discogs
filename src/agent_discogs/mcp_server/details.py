@@ -19,7 +19,7 @@ from agent_discogs.mcp_server.batches import (
     Refs,
     read_refs,
 )
-from agent_discogs.mcp_server.contract import DEFAULT_CAP, Call, typed
+from agent_discogs.mcp_server.contract import DEFAULT_CAP, Call, projected
 from agent_discogs.mcp_server.documents import Artist, Label, Master, Release
 from agent_discogs.mcp_server.failures import describe
 from agent_discogs.projections import (
@@ -120,10 +120,10 @@ class Details(Batch):
 
 def _release(invocation: Invocation, release_id: int, arguments: Arguments) -> Release:
     read = read_release(invocation, release_id, master_year=arguments.master_year)
-    projected = project_release(
+    document = project_release(
         read.release, include=arguments.include, master_year=read.master_year
     )
-    release = typed(Release, projected)
+    release = projected(Release, document)
     if read.master_failure is not None:
         release.master_year_error = describe(read.master_failure)
     return release
@@ -135,13 +135,13 @@ def get_details(call: Call, arguments: Arguments) -> Details:
     def _read(target: Target) -> Callable[..., Found]:
         if target.type == "master":
             master = project_master(read_master(invocation, target.id))
-            return functools.partial(FoundMaster, master=typed(Master, master))
+            return functools.partial(FoundMaster, master=projected(Master, master))
         if target.type == "artist":
             artist = project_artist(read_artist(invocation, target.id))
-            return functools.partial(FoundArtist, artist=typed(Artist, artist))
+            return functools.partial(FoundArtist, artist=projected(Artist, artist))
         if target.type == "label":
             label = project_label(read_label(invocation, target.id))
-            return functools.partial(FoundLabel, label=typed(Label, label))
+            return functools.partial(FoundLabel, label=projected(Label, label))
         release = _release(invocation, target.id, arguments)
         return functools.partial(FoundRelease, release=release)
 

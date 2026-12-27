@@ -62,6 +62,16 @@ class Refs(Capped):
     refs: list[Ref] = Field(min_length=1, max_length=MAX_REFS)
 
 
+class ReleaseRefs(Refs):
+    """The arguments of a tool that reads releases only."""
+
+    refs: list[ReleaseRef] = Field(
+        min_length=1,
+        max_length=MAX_REFS,
+        description="The releases to read, such as @r847868. A ref may repeat.",
+    )
+
+
 class Found(Document):
     """A ref that was read. A tool adds the field that holds what it names."""
 

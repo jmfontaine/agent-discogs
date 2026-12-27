@@ -17,7 +17,16 @@ from pydantic import ValidationError
 from agent_discogs import sanitize
 from agent_discogs.client import Invocation
 from agent_discogs.errors import classify
-from agent_discogs.mcp_server import batches, details, search, tracklist
+from agent_discogs.mcp_server import (
+    batches,
+    details,
+    discographies,
+    lists,
+    marketplace,
+    prices,
+    search,
+    tracklist,
+)
 from agent_discogs.mcp_server.contract import (
     Answer,
     Call,
@@ -100,10 +109,10 @@ class Tool(Generic[ArgumentsT, AnswerT]):
         return self._result(answer)
 
     def _failure(self, fault: Fault, cost: Cost) -> AnswerT:
-        # Every other field is null, those a tool adds included.
-        values: dict[str, Any] = dict.fromkeys(self.answer.model_fields)
-        values |= {"results": [], "complete": False, "error": fault, "cost": cost}
-        return self.answer(**values)
+        """The answer of a call that failed whole: every field a tool adds is null."""
+        fields: dict[str, Any] = dict.fromkeys(self.answer.model_fields)
+        fields |= {"results": [], "complete": False, "error": fault, "cost": cost}
+        return self.answer(**fields)
 
     def _result(self, answer: AnswerT) -> types.CallToolResult:
         """`answer` as structured content, and as text: what a reader must know first,
@@ -204,7 +213,7 @@ TOOLS: dict[str, Tool[Any, Any]] = {
             name=tracklist.NAME,
             title="Get tracklists",
             description=tracklist.DESCRIPTION,
-            arguments=tracklist.Arguments,
+            arguments=batches.ReleaseRefs,
             answer=tracklist.Tracklists,
             run=tracklist.get_tracklist,
             summarize=batches.summarize,
@@ -217,6 +226,69 @@ TOOLS: dict[str, Tool[Any, Any]] = {
             answer=search.Results,
             run=search.search,
             summarize=search.summarize,
+        ),
+        Tool(
+            name=discographies.RELEASES,
+            title="List an artist's or a label's releases",
+            description=discographies.RELEASES_DESCRIPTION,
+            arguments=discographies.ReleasesArguments,
+            answer=discographies.Releases,
+            run=discographies.get_releases,
+            summarize=discographies.summarize_releases,
+        ),
+        Tool(
+            name=discographies.VERSIONS,
+            title="List the versions of an album",
+            description=discographies.VERSIONS_DESCRIPTION,
+            arguments=discographies.VersionsArguments,
+            answer=discographies.Versions,
+            run=discographies.get_versions,
+            summarize=discographies.summarize_versions,
+        ),
+        Tool(
+            name=prices.STATS,
+            title="Read what sellers ask now",
+            description=prices.STATS_DESCRIPTION,
+            arguments=prices.StatsArguments,
+            answer=prices.MarketStats,
+            run=prices.get_market_stats,
+            summarize=batches.summarize,
+        ),
+        Tool(
+            name=prices.SUGGESTIONS,
+            title="Read price suggestions",
+            description=prices.SUGGESTIONS_DESCRIPTION,
+            arguments=prices.SuggestionsArguments,
+            answer=prices.PriceSuggestions,
+            run=prices.get_price_suggestions,
+            summarize=batches.summarize,
+        ),
+        Tool(
+            name=marketplace.WANTLIST,
+            title="Get the user's wantlist",
+            description=marketplace.WANTLIST_DESCRIPTION,
+            arguments=marketplace.WantlistArguments,
+            answer=marketplace.Wantlist,
+            run=marketplace.get_wantlist,
+            summarize=marketplace.summarize_wantlist,
+        ),
+        Tool(
+            name=marketplace.INVENTORY,
+            title="Get a seller's inventory",
+            description=marketplace.INVENTORY_DESCRIPTION,
+            arguments=marketplace.InventoryArguments,
+            answer=marketplace.Inventory,
+            run=marketplace.get_seller_inventory,
+            summarize=marketplace.summarize_inventory,
+        ),
+        Tool(
+            name=lists.NAME,
+            title="Get Discogs lists",
+            description=lists.DESCRIPTION,
+            arguments=lists.Arguments,
+            answer=lists.Lists,
+            run=lists.get_lists,
+            summarize=lists.summarize,
         ),
     )
 }
