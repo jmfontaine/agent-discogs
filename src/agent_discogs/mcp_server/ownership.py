@@ -18,7 +18,6 @@ from agent_discogs import account
 from agent_discogs.batch import Answer as Read
 from agent_discogs.batch import run_batch
 from agent_discogs.collection import (
-    CollectionRead,
     copies,
     folder_names,
     folders_of,
@@ -33,7 +32,7 @@ from agent_discogs.mcp_server.batches import (
     Refs,
     from_input,
 )
-from agent_discogs.mcp_server.collection import counted
+from agent_discogs.mcp_server.collection import Coverage, counted, coverage_of, extent
 from agent_discogs.mcp_server.contract import (
     DEFAULT_CAP,
     Call,
@@ -41,7 +40,6 @@ from agent_discogs.mcp_server.contract import (
     Document,
     Fault,
     Stop,
-    StopReason,
     cost_of,
     projected,
     rate_limited,
@@ -79,15 +77,6 @@ class Arguments(Refs):
         description="The releases and masters to check, such as @r847868 for one "
         "pressing or @m3719 for any version of an album. A ref may repeat.",
     )
-
-
-class Coverage(Document):
-    """How much of the collection was read."""
-
-    complete: bool
-    records_read: int = Field(description="One record per copy.")
-    total_records: int | None = Field(description="Null: not known.")
-    stop_reason: StopReason | None = Field(description="Null: all of it was read.")
 
 
 class OwnedRelease(Document):
@@ -133,15 +122,6 @@ class Ownerships(Batch):
     """One result per ref that was checked, in the order of `refs`."""
 
     results: list[Checked | Failed]
-
-
-def coverage_of(read: CollectionRead) -> Coverage:
-    return Coverage(
-        complete=read.complete,
-        records_read=read.records_read,
-        total_records=read.total_records,
-        stop_reason=None if read.stop is None else read.stop.reason,
-    )
 
 
 def _folder_names(invocation: Invocation) -> dict[int, str]:
@@ -281,10 +261,7 @@ def _line(result: Checked) -> str:
     """What the text says of one ref. Folder names stay in the data."""
     found, head = result.ownership, f"{result.position}. {result.ref}:"
     read = found.collection
-    part = ""
-    if read is not None and not read.complete:
-        size = "an unknown number" if read.total_records is None else read.total_records
-        part = f"{read.records_read} of {size} records read"
+    part = "" if read is None or read.complete else extent(read)
     if found.owned is None:
         return f"{head} not known; no copy in the part searched ({part})."
     if found.owned == 0:

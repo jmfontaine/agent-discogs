@@ -164,6 +164,7 @@ ignore-names = [
   "disposable_keychain",    # requested through usefixtures, invisible to deadcode
   "format_help",
   "get_skill",              # click subcommands are registered by decorator, invisible to deadcode
+  "_goes_with_the_view",    # pydantic runs a validator by decorator, invisible to deadcode
   "init_profile",
   "login",
   "logout",
@@ -185,5 +186,6 @@ ignore-names = [
   "skill_path",
   "system",                 # requested through usefixtures, invisible to deadcode
   "total_wants",            # a field of the MCP output schema that only clients read
+  "ungrouped",              # a field of the MCP output schema that only clients read, invisible to deadcode
   "whoami",
 ]

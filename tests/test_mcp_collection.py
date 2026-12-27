@@ -13,11 +13,9 @@ from typing import Any, get_args
 
 import httpx2
 import pytest
-from click.testing import CliRunner
 
 pytest.importorskip("mcp")
 
-from agent_discogs.cli import cli
 from agent_discogs.collection import RECORD_SORTS
 from agent_discogs.mcp_server import collection
 from agent_discogs.mcp_server.tools import TOOLS
@@ -31,53 +29,17 @@ from tests.conftest import (
     _Collection,
     _FakeAPI,
     _paths,
-    call_tool,
+    fresh_json,
 )
 
 _IDENTITY = "/oauth/identity"
 Ask = Callable[..., Any]
+Serve = Callable[..., _FakeAPI]
 
 
-@pytest.fixture
-def serve(monkeypatch: pytest.MonkeyPatch) -> Callable[..., _FakeAPI]:
-    """Discogs as the user `me` sees it, over the collection given."""
-
-    def _serve(world: Callable[[str, dict[str, str]], object]) -> _FakeAPI:
-        monkeypatch.setenv("DISCOGS_TOKEN", "fake")
-        return _FakeAPI(monkeypatch, world)
-
-    return _serve
-
-
-@pytest.fixture
-def mcp_call() -> Ask:
-    """`mcp_call(tool, **arguments)`: the checked result of one call."""
-    return lambda name, **arguments: call_tool(name, arguments)
-
-
-@pytest.fixture
-def ask(mcp_call: Ask) -> Ask:
-    """The structured content of a call that is no error."""
-
-    def _ask(name: str, **arguments: Any) -> dict[str, Any]:
-        result = mcp_call(name, **arguments)
-        assert not result.is_error, result
-        return result.structured_content
-
-    return _ask
-
-
-def _cli(api: _FakeAPI, *argv: str) -> tuple[Any, list[Any]]:
-    """The document of `--fresh get ... --json`, and what it sent."""
-    api.sends.clear()
-    result = CliRunner().invoke(cli, ["--fresh", "get", *argv, "--json"])
-    assert result.exit_code == 0, result.output
-    return json.loads(result.stdout), list(api.sends)
-
-
-def _follow(ask: Ask, answer: dict[str, Any]) -> dict[str, Any]:
+def _follow(mcp_answer: Ask, answer: dict[str, Any]) -> dict[str, Any]:
     onward = answer["next"]
-    return ask(onward["tool"], **onward["arguments"])
+    return mcp_answer(onward["tool"], **onward["arguments"])
 
 
 def _ownerships(answer: dict[str, Any]) -> list[Any]:
@@ -123,29 +85,27 @@ class TestTheCliAndTheToolsAgree:
     )
     def test_a_page_of_copies(
         self,
-        serve: Callable[..., _FakeAPI],
-        ask: Ask,
+        serve_user: Serve,
+        mcp_answer: Ask,
         arguments: dict[str, Any],
         argv: list[str],
     ) -> None:
-        api = serve(_Collection())
-        answer = ask("get_collection", cache="fresh", **arguments)
+        api = serve_user(_Collection())
+        answer = mcp_answer("get_collection", cache="fresh", **arguments)
         sent = list(api.sends)
-        document, cli_sent = _cli(api, "collection", *argv)
+        document, cli_sent = fresh_json(api, "collection", *argv)
         assert answer["results"] == document["results"] != []
         assert answer["page"]["total_items"] == document["pagination"]["total_items"]
         onward = answer["next"]["arguments"] if answer["next"] else {}
         assert onward.get("after") == document["pagination"].get("next_cursor")
         assert sent == cli_sent
 
-    def test_which_refs_the_user_owns(
-        self, serve: Callable[..., _FakeAPI], ask: Ask
-    ) -> None:
-        api = serve(_Account())
+    def test_which_refs_the_user_owns(self, serve_user: Serve, mcp_answer: Ask) -> None:
+        api = serve_user(_Account())
         refs = ["@r3", "@m77", "@r9", "@m88", "@r6", "@r3"]
-        answer = ask("check_ownership", refs=refs, cache="fresh")
+        answer = mcp_answer("check_ownership", refs=refs, cache="fresh")
         sent = list(api.sends)
-        document, cli_sent = _cli(api, "owned", *refs)
+        document, cli_sent = fresh_json(api, "owned", *refs)
         for result, shown in zip(answer["results"], document, strict=True):
             found = result["ownership"]
             assert result["ref"] == shown.pop("ref")
@@ -165,37 +125,37 @@ class TestTheCliAndTheToolsAgree:
 
 class TestCopies:
     def test_two_copies_of_a_release_are_two_results(
-        self, serve: Callable[..., _FakeAPI], ask: Ask
+        self, serve_user: Serve, mcp_answer: Ask
     ) -> None:
-        serve(_Collection())
-        answer = ask("get_collection", limit=100, max_requests=5, title="Record *")
-        answer["results"] += _follow(ask, answer)["results"]
+        serve_user(_Collection())
+        answer = mcp_answer(
+            "get_collection", limit=100, max_requests=5, title="Record *"
+        )
+        answer["results"] += _follow(mcp_answer, answer)["results"]
         first, second = [r for r in answer["results"] if r["ref"] == "@r7"]
         assert (first["folder"], second["folder"]) == ("Vinyl", "Uncategorized")
         assert (first["rating"], "rating" in second) == (4, False)
 
     def test_the_users_notes_are_read_only_when_asked_for(
-        self, serve: Callable[..., _FakeAPI], ask: Ask
+        self, serve_user: Serve, mcp_answer: Ask
     ) -> None:
-        api = serve(_Collection())
-        assert "fields" not in ask("get_collection")["results"][3]
+        api = serve_user(_Collection())
+        assert "fields" not in mcp_answer("get_collection")["results"][3]
         assert _FIELDS not in _paths(api.sends)
-        copy = ask("get_collection", custom_fields=True)["results"][3]
+        copy = mcp_answer("get_collection", custom_fields=True)["results"][3]
         assert copy["fields"] == {"Media Condition": "VG+", "Notes": "Shelf A3"}
 
-    def test_pages_go_on_by_number(
-        self, serve: Callable[..., _FakeAPI], ask: Ask
-    ) -> None:
-        serve(_Collection(8))
-        first = ask("get_collection", sort="title")
+    def test_pages_go_on_by_number(self, serve_user: Serve, mcp_answer: Ask) -> None:
+        serve_user(_Collection(8))
+        first = mcp_answer("get_collection", sort="title")
         assert first["next"]["arguments"] == {"sort": "title", "page": 2}
         assert (first["records_checked"], first["complete"]) == (None, True)
-        second = _follow(ask, first)
+        second = _follow(mcp_answer, first)
         assert len(first["results"]) + len(second["results"]) == 8
         assert second["next"] is None
 
     def test_a_page_past_the_end_says_so(
-        self, serve: Callable[..., _FakeAPI], mcp_call: Ask
+        self, serve_user: Serve, mcp_call: Ask
     ) -> None:
         world = _Collection(8)
 
@@ -204,16 +164,16 @@ class TestCopies:
                 return httpx2.Response(404, json={"message": "Page 9 not found"})
             return world(path, params)
 
-        serve(respond)
+        serve_user(respond)
         error = mcp_call("get_collection", page=9).structured_content["error"]
         assert error["code"] == "not_found"
         assert "a `page` past the last one is not found" in error["advice"]
 
     def test_a_filtered_read_goes_on_where_it_stopped(
-        self, serve: Callable[..., _FakeAPI], mcp_call: Ask
+        self, serve_user: Serve, mcp_call: Ask
     ) -> None:
         """Every match once and in order, each page asked for once."""
-        api = serve(_Collection())
+        api = serve_user(_Collection())
         given = {"style": "Techno", "limit": 100, "max_requests": 3}
         found, checked, texts, costs = [], [], [], []
         while given:
@@ -227,7 +187,7 @@ class TestCopies:
         assert _paths(api.sends) == [_IDENTITY, _FOLDER_LIST, *[_RECORDS] * 3]
         assert [params["page"] for _path, params in api.sends[2:]] == ["1", "2", "3"]
         assert costs == [(3, 0), (2, 2)]
-        whole, _sent = _cli(api, "collection", "--style=Techno", "--limit=100")
+        whole, _sent = fresh_json(api, "collection", "--style=Techno", "--limit=100")
         assert found == [copy["ref"] for copy in whole["results"]]
         assert len(found) == 12
         assert checked == [100, 250]
@@ -236,22 +196,22 @@ class TestCopies:
         assert "250 of 250 records checked.\n" in texts[1]
 
     def test_the_highest_page_a_cursor_takes_still_goes_on(
-        self, serve: Callable[..., _FakeAPI], ask: Ask
+        self, serve_user: Serve, mcp_answer: Ask
     ) -> None:
         """Its page only counts what was shown: the row moves on, and no call gets a
         cursor that the next one refuses."""
-        serve(_Collection())
+        serve_user(_Collection())
         given = {"style": "Techno", "limit": 1}
-        whole = ask("get_collection", style="Techno", limit=3)["results"]
-        answer = ask("get_collection", after="999999999:0", **given)
+        whole = mcp_answer("get_collection", style="Techno", limit=3)["results"]
+        answer = mcp_answer("get_collection", after="999999999:0", **given)
         first, cursor = answer["results"], answer["next"]["arguments"]["after"]
         assert cursor.startswith("999999999:")
-        answer = _follow(ask, answer)
+        answer = _follow(mcp_answer, answer)
         assert first + answer["results"] == whole[:2]
         assert answer["next"]["arguments"]["after"] != cursor
 
     def test_a_list_shorter_than_it_says_is_not_counted_in_full(
-        self, serve: Callable[..., _FakeAPI], ask: Ask
+        self, serve_user: Serve, mcp_answer: Ask
     ) -> None:
         world = _Collection()
 
@@ -261,15 +221,15 @@ class TestCopies:
                 del answer["releases"][-1]
             return answer
 
-        serve(respond)
-        answer = ask("get_collection", year="1950")
+        serve_user(respond)
+        answer = mcp_answer("get_collection", year="1950")
         assert (answer["results"], answer["next"]) == ([], None)
         assert (answer["records_checked"], answer["page"]["total_items"]) == (249, 250)
 
     def test_a_cap_spent_before_the_first_record_claims_nothing(
-        self, serve: Callable[..., _FakeAPI], mcp_call: Ask
+        self, serve_user: Serve, mcp_call: Ask
     ) -> None:
-        api = serve(_Collection())
+        api = serve_user(_Collection())
         result = mcp_call("get_collection", year="2001", max_requests=1)
         answer = result.structured_content
         assert (answer["results"], answer["complete"]) == ([], False)
@@ -283,10 +243,10 @@ class TestCopies:
         assert _paths(api.sends) == [_IDENTITY, _FOLDER_LIST, _RECORDS]
 
     def test_a_later_429_keeps_the_copies_found(
-        self, serve: Callable[..., _FakeAPI], ask: Ask
+        self, serve_user: Serve, mcp_answer: Ask
     ) -> None:
-        serve(_Collection(throttle=("page:2",)))
-        answer = ask("get_collection", style="Techno", limit=100)
+        serve_user(_Collection(throttle=("page:2",)))
+        answer = mcp_answer("get_collection", style="Techno", limit=100)
         assert len(answer["results"]) == 4
         assert (answer["records_checked"], answer["complete"]) == (100, False)
         stop = answer["stop"]
@@ -295,10 +255,10 @@ class TestCopies:
 
     @pytest.mark.parametrize("cut", ["identity", "folders", "fields", "page:1"])
     def test_a_429_before_the_first_copy_says_how_to_go_on(
-        self, serve: Callable[..., _FakeAPI], mcp_call: Ask, cut: str
+        self, serve_user: Serve, mcp_call: Ask, cut: str
     ) -> None:
         world = _Collection(throttle=(cut,))
-        api = serve(world)
+        api = serve_user(world)
         given = {"style": "Techno", "custom_fields": True}
         result = mcp_call("get_collection", **given)
         answer = result.structured_content
@@ -313,7 +273,7 @@ class TestCopies:
         assert sent <= 4
 
     def test_broken_text_does_not_cost_the_page(
-        self, serve: Callable[..., _FakeAPI], ask: Ask
+        self, serve_user: Serve, mcp_answer: Ask
     ) -> None:
         record = _Collection.record(0)
         record["basic_information"]["title"] = "a\ud800b"
@@ -323,15 +283,15 @@ class TestCopies:
             body = world(path, params)
             return httpx2.Response(200, content=json.dumps(body).encode())
 
-        serve(respond)
-        (copy,) = ask("get_collection")["results"]
+        serve_user(respond)
+        (copy,) = mcp_answer("get_collection")["results"]
         assert copy["title"] == "Artist - a?b"
 
 
 class TestFolders:
     def test_an_unknown_folder_names_the_ones_there_are(
         self,
-        serve: Callable[..., _FakeAPI],
+        serve_user: Serve,
         mcp_call: Ask,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
@@ -341,7 +301,7 @@ class TestFolders:
         def respond(path: str, params: dict[str, str]) -> object:
             return httpx2.Response(200, content=json.dumps(world(path, params)))
 
-        api = serve(respond)
+        api = serve_user(respond)
         result = mcp_call("get_collection", folder="s3cret")
         assert result.is_error
         error = result.structured_content["error"]
@@ -351,22 +311,20 @@ class TestFolders:
         assert caplog.text == ""
         assert _paths(api.sends) == [_IDENTITY, _FOLDER_LIST]
 
-    def test_a_name_two_folders_have(
-        self, serve: Callable[..., _FakeAPI], mcp_call: Ask
-    ) -> None:
+    def test_a_name_two_folders_have(self, serve_user: Serve, mcp_call: Ask) -> None:
         folders = [{"id": 8, "name": "Jazz"}, {"id": 9, "name": "jazz"}]
-        serve(_Collection(folders=folders))
+        serve_user(_Collection(folders=folders))
         result = mcp_call("get_collection", folder="JAZZ", artist="x")
         error = result.structured_content["error"]
         assert "Jazz (id 8), jazz (id 9)" in error["message"]
 
     @pytest.mark.parametrize("ref", ["@r3", "@m77"])
     def test_copies_are_known_without_the_folder_names(
-        self, serve: Callable[..., _FakeAPI], ask: Ask, ref: str
+        self, serve_user: Serve, mcp_answer: Ask, ref: str
     ) -> None:
         world = _Account(throttle=("folders",))
-        api = serve(world)
-        answer = ask("check_ownership", refs=[ref, "@r2"])
+        api = serve_user(world)
+        answer = mcp_answer("check_ownership", refs=[ref, "@r2"])
         (result,) = answer["results"]
         found = result["ownership"]
         assert found["may_be_low"] is False
@@ -377,7 +335,7 @@ class TestFolders:
         stop = answer["stop"]
         assert (stop["reason"], stop["retry_after"]) == ("rate_limited", 30)
         world.throttle = ()
-        named, other = _follow(ask, answer)["results"]
+        named, other = _follow(mcp_answer, answer)["results"]
         assert "Vinyl" in json.dumps(named)
         assert other["ownership"]["folders"] == ["Uncategorized"]
 
@@ -388,8 +346,8 @@ class TestFolders:
     )
     def test_a_folder_list_that_fails_costs_no_copy(
         self,
-        serve: Callable[..., _FakeAPI],
-        ask: Ask,
+        serve_user: Serve,
+        mcp_answer: Ask,
         caplog: pytest.LogCaptureFixture,
         ref: str,
         status: int,
@@ -402,8 +360,8 @@ class TestFolders:
                 return httpx2.Response(status, json=body)
             return world(path, params)
 
-        api = serve(respond)
-        answer = ask("check_ownership", refs=[ref, "@r2"])
+        api = serve_user(respond)
+        answer = mcp_answer("check_ownership", refs=[ref, "@r2"])
         assert _ownerships(answer) == [2 if ref == "@r3" else 3, 1]
         assert answer["results"][1]["ownership"]["folders"] == ["folder 1"]
         assert (answer["complete"], answer["stop"]) == (True, None)
@@ -413,18 +371,18 @@ class TestFolders:
 
     def test_a_cap_leaves_the_folder_names_out(
         self,
-        serve: Callable[..., _FakeAPI],
-        ask: Ask,
+        serve_user: Serve,
+        mcp_answer: Ask,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        serve(_Account())
-        answer = ask("check_ownership", refs=["@r3"], max_requests=2)
+        serve_user(_Account())
+        answer = mcp_answer("check_ownership", refs=["@r3"], max_requests=2)
         (result,) = answer["results"]
         assert result["ownership"]["owned"] == 2
         assert result["ownership"]["folders"] == ["folder 5", "folder 1"]
         assert answer["stop"]["reason"] == "max_requests"
         assert caplog.text == ""  # an expected stop
-        (named,) = _follow(ask, answer)["results"]
+        (named,) = _follow(mcp_answer, answer)["results"]
         assert named["ownership"]["folders"] == ["Vinyl", "Uncategorized"]
 
 
@@ -438,13 +396,13 @@ class TestOwnershipOfAPart:
     )
     def test_no_match_in_a_part_is_unknown_and_a_match_may_be_low(
         self,
-        serve: Callable[..., _FakeAPI],
+        serve_user: Serve,
         mcp_call: Ask,
         world: _Account,
         arguments: dict[str, Any],
         reason: str,
     ) -> None:
-        serve(world)
+        serve_user(world)
         owned = {}
         for ref in ("@m77", "@m88"):
             # Fresh, so each call meets the stop itself.
@@ -467,21 +425,21 @@ class TestOwnershipOfAPart:
         assert "1. @m88: not known; no copy in the part" in owned["@m88"][1]
 
     def test_the_call_in_next_reads_further(
-        self, serve: Callable[..., _FakeAPI], ask: Ask
+        self, serve_user: Serve, mcp_answer: Ask
     ) -> None:
         """The pages it read come from the cache, until the count is whole."""
-        api = serve(_Account())
-        answer = ask("check_ownership", refs=["@m88", "@m77"], max_requests=2)
+        api = serve_user(_Account())
+        answer = mcp_answer("check_ownership", refs=["@m88", "@m77"], max_requests=2)
         seen = [_ownerships(answer)]
         while answer["next"]:
-            answer = _follow(ask, answer)
+            answer = _follow(mcp_answer, answer)
             seen.append(_ownerships(answer))
         # The third call names the folders, which the cap of the second left out.
         assert seen == [[None], [0, 3], [3]]
         assert len(api.sends) == 5
 
     def test_a_page_that_is_gone_is_not_a_master_that_is_not_there(
-        self, serve: Callable[..., _FakeAPI], mcp_call: Ask
+        self, serve_user: Serve, mcp_call: Ask
     ) -> None:
         world = _Account()
 
@@ -490,15 +448,15 @@ class TestOwnershipOfAPart:
                 return httpx2.Response(404, json={"message": "Page 3 not found"})
             return world(path, params)
 
-        serve(respond)
+        serve_user(respond)
         result = mcp_call("check_ownership", refs=["@m77"])
         (failed,) = result.structured_content["results"]
         assert failed["error"]["code"] == "not_found"
         assert "Discogs has no" not in failed["error"]["message"]
         assert '`cache` set to "fresh"' in failed["error"]["advice"]
 
-    def test_a_known_zero(self, serve: Callable[..., _FakeAPI], mcp_call: Ask) -> None:
-        serve(_Account())
+    def test_a_known_zero(self, serve_user: Serve, mcp_call: Ask) -> None:
+        serve_user(_Account())
         result = mcp_call("check_ownership", refs=["@m88", "@r9"])
         for checked in result.structured_content["results"]:
             assert checked["ownership"]["owned"] == 0
@@ -506,31 +464,31 @@ class TestOwnershipOfAPart:
         assert "1. @m88: not owned.\n2. @r9: not owned.\n" in result.content[0].text
 
     def test_a_fresh_read_its_cap_stopped_has_no_next(
-        self, serve: Callable[..., _FakeAPI], ask: Ask
+        self, serve_user: Serve, mcp_answer: Ask
     ) -> None:
         """Nothing is kept for it, so it would stop at the same place for ever."""
-        serve(_Account())
+        serve_user(_Account())
         given = {"cache": "fresh", "max_requests": 3}
-        answer = ask("check_ownership", refs=["@m77", "@r2"], **given)
+        answer = mcp_answer("check_ownership", refs=["@m77", "@r2"], **given)
         assert answer["next"] is None
         assert "A higher `max_requests`" in answer["stop"]["advice"]
         # A ref that cost nothing gives the next call no more of the cap.
-        answer = ask("check_ownership", refs=["@a5", "@m77"], **given)
+        answer = mcp_answer("check_ownership", refs=["@a5", "@m77"], **given)
         assert answer["next"] is None
         # Nor does a master, whose collection the next one reads again.
         four = {**given, "max_requests": 4}
-        answer = ask("check_ownership", refs=["@m88", "@m77"], **four)
+        answer = mcp_answer("check_ownership", refs=["@m88", "@m77"], **four)
         assert (_ownerships(answer), answer["next"]) == ([0, 3], None)
         # A release after it needs no such read.
-        answer = ask("check_ownership", refs=["@m88", "@r2"], **four)
+        answer = mcp_answer("check_ownership", refs=["@m88", "@r2"], **four)
         assert answer["next"]["arguments"]["refs"] == ["@r2"]
         # After a release, the read has more of the cap to itself.
-        answer = ask("check_ownership", refs=["@r2", "@m77"], **given)
+        answer = mcp_answer("check_ownership", refs=["@r2", "@m77"], **given)
         assert _ownerships(answer) == [1, None]
         assert answer["next"]["arguments"]["refs"] == ["@m77"]
 
     def test_a_read_that_failed_frees_its_requests(
-        self, serve: Callable[..., _FakeAPI], ask: Ask
+        self, serve_user: Serve, mcp_answer: Ask
     ) -> None:
         """The next master had to read the collection again, from what was left."""
         world, broken = _Account(), [True]
@@ -541,15 +499,15 @@ class TestOwnershipOfAPart:
                 return httpx2.Response(503, json={})
             return world(path, params)
 
-        serve(respond)
+        serve_user(respond)
         given = {"cache": "fresh", "max_requests": 4}
-        answer = ask("check_ownership", refs=["@m77", "@m88"], **given)
+        answer = mcp_answer("check_ownership", refs=["@m77", "@m88"], **given)
         assert _ownerships(answer) == ["api_error", None]
         assert answer["next"]["arguments"]["refs"] == ["@m88"]
-        assert _ownerships(_follow(ask, answer)) == [0]
+        assert _ownerships(_follow(mcp_answer, answer)) == [0]
 
     def test_a_changed_list_does_not_end_the_batch(
-        self, serve: Callable[..., _FakeAPI], ask: Ask
+        self, serve_user: Serve, mcp_answer: Ask
     ) -> None:
         world = _Account()
 
@@ -559,8 +517,8 @@ class TestOwnershipOfAPart:
                 answer["pagination"]["items"] = 249
             return answer
 
-        serve(respond)
-        answer = ask("check_ownership", refs=["@m88", "@r3"])
+        serve_user(respond)
+        answer = mcp_answer("check_ownership", refs=["@m88", "@r3"])
         unknown, known = [r["ownership"] for r in answer["results"]]
         assert (unknown["owned"], known["owned"]) == (None, 2)
         assert unknown["collection"]["stop_reason"] == "listing_changed"
@@ -568,9 +526,9 @@ class TestOwnershipOfAPart:
         assert '`cache` set to "fresh"' in answer["stop"]["advice"]
 
     def test_a_429_on_the_username_is_reported_once(
-        self, serve: Callable[..., _FakeAPI], mcp_call: Ask
+        self, serve_user: Serve, mcp_call: Ask
     ) -> None:
-        api = serve(_Account(throttle=("identity",)))
+        api = serve_user(_Account(throttle=("identity",)))
         result = mcp_call("check_ownership", refs=["@r3", "@m77"])
         answer = result.structured_content
         assert result.is_error
@@ -583,29 +541,29 @@ class TestOwnershipOfAPart:
 
 class TestEachCall:
     def test_nothing_read_is_kept_in_memory(
-        self, serve: Callable[..., _FakeAPI], ask: Ask
+        self, serve_user: Serve, mcp_answer: Ask
     ) -> None:
-        api = serve(_Account())
+        api = serve_user(_Account())
         for _ in range(2):
             api.sends.clear()
-            ask("check_ownership", refs=["@m77"], cache="fresh")
+            mcp_answer("check_ownership", refs=["@m77"], cache="fresh")
             assert _paths(api.sends) == [_IDENTITY, *[_RECORDS] * 3, _FOLDER_LIST]
 
     def test_a_low_cap_takes_nothing_from_a_cached_read(
-        self, serve: Callable[..., _FakeAPI], ask: Ask
+        self, serve_user: Serve, mcp_answer: Ask
     ) -> None:
-        api = serve(_Collection())
+        api = serve_user(_Collection())
         given = {"style": "Techno", "limit": 100, "max_age_seconds": 30}
-        whole = ask("get_collection", **given)
+        whole = mcp_answer("get_collection", **given)
         api.sends.clear()
-        again = ask("get_collection", cache="cached", max_requests=1, **given)
+        again = mcp_answer("get_collection", cache="cached", max_requests=1, **given)
         assert again["results"] == whole["results"]
         assert api.sends == []
 
     def test_what_the_cache_lacks_is_no_answer(
-        self, serve: Callable[..., _FakeAPI], mcp_call: Ask
+        self, serve_user: Serve, mcp_call: Ask
     ) -> None:
-        api = serve(_Account())
+        api = serve_user(_Account())
         mcp_call("check_ownership", refs=["@m77"], max_requests=2)
         api.sends.clear()
         result = mcp_call("check_ownership", refs=["@m77", "@r3"], cache="cached")
@@ -621,14 +579,14 @@ class TestEachCall:
     @pytest.mark.parametrize("consumer", [False, True])
     def test_credentials_that_name_no_user_send_nothing(
         self,
-        serve: Callable[..., _FakeAPI],
+        serve_user: Serve,
         monkeypatch: pytest.MonkeyPatch,
         mcp_call: Ask,
         name: str,
         arguments: dict[str, Any],
         consumer: bool,  # a parameter of the cases
     ) -> None:
-        api = serve(_Account())
+        api = serve_user(_Account())
         monkeypatch.delenv("DISCOGS_TOKEN")
         if consumer:
             monkeypatch.setenv("DISCOGS_CONSUMER_KEY", "key")
@@ -683,13 +641,13 @@ class TestEachCall:
     )
     def test_what_cannot_be_asked_sends_nothing(
         self,
-        serve: Callable[..., _FakeAPI],
+        serve_user: Serve,
         mcp_call: Ask,
         name: str,
         arguments: dict[str, Any],
         said: str,
     ) -> None:
-        api = serve(_Collection())
+        api = serve_user(_Collection())
         result = mcp_call(name, **arguments)
         error = result.structured_content["error"]
         assert (result.is_error, error["code"]) == (True, "invalid_argument")
@@ -698,10 +656,10 @@ class TestEachCall:
         assert api.sends == []
 
     def test_a_ref_of_another_kind_fails_alone(
-        self, serve: Callable[..., _FakeAPI], ask: Ask
+        self, serve_user: Serve, mcp_answer: Ask
     ) -> None:
-        serve(_Account())
-        wrong, found = ask("check_ownership", refs=["@a5", "@r2"])["results"]
+        serve_user(_Account())
+        wrong, found = mcp_answer("check_ownership", refs=["@a5", "@r2"])["results"]
         assert "release refs (@r...) or master refs" in wrong["error"]["message"]
         assert found["ownership"]["owned"] == 1
 
@@ -714,7 +672,10 @@ class TestEachCall:
     ],
 )
 def test_the_guide_shows_the_answer_a_client_gets(
-    serve: Callable[..., _FakeAPI], ask: Ask, name: str, arguments: dict[str, Any]
+    serve_user: Serve,
+    mcp_answer: Ask,
+    name: str,
+    arguments: dict[str, Any],
 ) -> None:
     guide = (REPO_ROOT / "docs" / "mcp.md").read_text(encoding="utf-8")
     block = re.search(r"```json\n(.*?)```", guide.split(f"#### {name}")[1], re.DOTALL)
@@ -736,8 +697,8 @@ def test_the_guide_shows_the_answer_a_client_gets(
             return {"releases": rows, "pagination": {"page": 1, "pages": 1, "items": 1}}
         return world(path, params)
 
-    serve(respond)
-    answer = ask(name, **arguments)
+    serve_user(respond)
+    answer = mcp_answer(name, **arguments)
     assert {key: answer[key] for key in shown} == shown
 
 

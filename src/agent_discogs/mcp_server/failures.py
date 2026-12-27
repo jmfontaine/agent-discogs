@@ -146,8 +146,8 @@ def _wrong_folder(failure: Failure) -> tuple[str, str]:
         return (
             f"`folder` names more than one folder of the user: {names}.",
             (
-                "Leave `folder` out: each copy then names its folder. Or ask the user "
-                "to rename one of them."
+                "Leave `folder` out: get_collection then names the folder of each "
+                "copy. Or ask the user to rename one of them."
             ),
         )
     return (
@@ -245,6 +245,17 @@ def _wording(failure: Failure) -> tuple[str, str]:
                     "as recent as `max_age_seconds` asks. Discogs was not asked."
                 ),
                 'Call again without `cache` set to "cached" to ask Discogs.',
+            )
+        case "collection_changed":
+            return (
+                (
+                    "The collection changed while copies were drawn from it, so there "
+                    "is no draw: a page of it holds fewer copies than it should."
+                ),
+                (
+                    'Call again with `cache` set to "fresh" and no `max_age_seconds` '
+                    "to draw from it as it is now."
+                ),
             )
         case "connection_error":
             return (

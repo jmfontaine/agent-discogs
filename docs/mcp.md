@@ -603,7 +603,7 @@ With `list_id`, any credentials read a public list. Discogs shows a private one 
 
 ### The user's collection
 
-Two tools read the collection of the user whose credentials the server has. Neither takes a username or a credential, so they never read the collection of anyone else. Credentials that name no user (none, or a consumer key and secret) are refused before any request.
+These tools read the collection of the user whose credentials the server has. None of them takes a username or a credential, so they never read the collection of anyone else. Credentials that name no user (none, or a consumer key and secret) are refused before any request.
 
 Their answers are personal data: what the user owns, the names of their folders and, only when asked for, their notes. An MCP client passes all of it to the model it runs.
 
@@ -731,6 +731,74 @@ An entry has `ownership` when its `status` is `checked`, and `error` when it is 
 - When the folder names cannot be read, the copies are still reported, with their folders by number (`folder 5`). Only a spent cap or a rate limit also stops the call there.
 - A collection that changes while it is read ends the search for masters with `listing_changed`. The release refs are still checked.
 
+#### analyze_collection
+
+Says what the collection, one folder of it or a filtered part is made of, in one call. It takes the `folder` and the filters of [`get_collection`](#get_collection), and:
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `view` | string, required | The analysis: one of the views below. |
+| `count_by` | `"label"`, `"year"`, `"decade"`, `"format"`, `"genre"`, `"style"` or `"artist"` | For `counts`, which needs it. |
+| `top` | whole number, 1 or more | For `counts`: only the largest ones, this many. |
+| `group_by` | `"release"` (default) or `"master"` | For `distinct` and `duplicates`. By master, every version of an album is one. |
+| `sample_size` | whole number, 1 to 100 | For `random`, which needs it: how many copies to draw. |
+| `cache`, `max_age_seconds`, `max_requests` | optional | [What every tool takes](#what-every-tool-takes). `max_requests` is 10 by default, and refused with a `random` draw without a filter, which cannot stop at a part. |
+
+An argument that does not go with the view is refused before anything is sent.
+
+| `view` | One result per | The command it matches |
+|---|---|---|
+| `counts` | value of `count_by`, most copies first | [`--count-by`](commands.md#--count-by) |
+| `distinct` | release or master | [`--distinct`](commands.md#--distinct) |
+| `duplicates` | release or master owned more than once | [`--duplicates`](commands.md#--duplicates) |
+| `random` | copy drawn, in the order of the collection | [`--random`](commands.md#--random) |
+
+The results are those of the command with `--json`, and the requests are [those of the command](caching-and-budget.md#what-commands-cost) too. Every view reads the whole collection or folder, 100 records a request, except a `random` draw without a filter: it reads the first page, for the size, then only the pages that hold a pick.
+
+With `{"view": "counts", "count_by": "style", "max_requests": 3}`, nothing cached and a collection of 250 records, the username and two pages spend the cap:
+
+```json
+{
+  "results": [
+    {"value": "House", "count": 192},
+    {"value": "Techno", "count": 8}
+  ],
+  "totals": {"copies": 200, "groups": 2, "without_value": 0},
+  "collection": {
+    "complete": false,
+    "records_read": 200,
+    "total_records": 250,
+    "stop_reason": "max_requests"
+  },
+  "complete": false,
+  "next": {
+    "tool": "analyze_collection",
+    "arguments": {"view": "counts", "count_by": "style", "max_requests": 3}
+  }
+}
+```
+
+- `totals` says what the results come from: the `copies` that were read and that the filters keep, the number of `groups`, which is that of the results before `top`, and the copies `without_value` or `without_master`. A `random` draw is from these `copies`.
+- `collection` says how much was read. It is null for a `random` draw without a filter, which is always from all of the collection or folder.
+- **When `complete` is false**, the results are those of the part that was read. Counts may be low, a release that seems to be owned once may have another copy, and an empty `results` does not mean that there are no matches or duplicates. A filtered `random` draw is then from the matches in that part.
+- An analysis has no cursor. `next` is the same call: it starts again, takes the pages that were read from the cache, while they are recent enough, and gets further. With `fresh`, or a `max_age_seconds` below 60 with `normal`, it may read everything again. A call that spent its cap would then stop at the same place, so its `next` is null: pass a higher `max_requests`.
+- A `random` draw without a filter fails with `collection_changed` when a page holds fewer copies than it should. It never returns fewer copies than it picked.
+
+#### get_collection_value
+
+Says what Discogs estimates the whole collection to be worth, in the currency of the user's Discogs account. It takes `cache` and `max_age_seconds` only: Discogs has no value for a folder or a filtered part, so a `folder`, a filter or a `max_requests` is refused.
+
+```json
+{
+  "results": [
+    {"currency": "EUR", "minimum": 75.5, "median": 100.25, "maximum": 1250.0}
+  ],
+  "complete": true
+}
+```
+
+There is one result, or an error: a value or a currency that cannot be read is a `bad_response`. The requests are those of [`get collection --value`](caching-and-budget.md#what-commands-cost).
+
 ## What every tool takes
 
 These arguments choose what one call may use. The next call starts from the defaults again.
@@ -751,7 +819,7 @@ A command has no cap unless you give one. A tool call has: without `max_requests
 
 - The request that reaches the cap is no stop. The call stops at the first one past it, which is not sent: `complete` is false, `stop.reason` is `max_requests` and `next` goes on from there.
 - A filtered `get_collection` read stops once its cap is spent, before a page that the cache may have. The call in `next` reads that page.
-- `next` repeats the arguments you gave, `cache` and `max_requests` included. Where only the same call reads further, `next` is null, or it goes on with other rows: `stop.advice` then says what to do. When [`check_ownership`](#check_ownership) stopped at its first ref and has a `next`, it is the same call. `get_versions` leaves out a `max_requests` that the call in `next` cannot stop at, and when only its Marketplace numbers stopped, at the cap or at the rate limit, `market_read.next` is the call that goes on.
+- `next` repeats the arguments you gave, `cache` and `max_requests` included. Where only the same call reads further, `next` is null, or it goes on with other rows: `stop.advice` then says what to do. When [`check_ownership`](#check_ownership) stopped at its first ref and has a `next`, it is the same call. When [`analyze_collection`](#analyze_collection) has a `next`, it is the same call. `get_versions` leaves out a `max_requests` that the call in `next` cannot stop at, and when only its Marketplace numbers stopped, at the cap or at the rate limit, `market_read.next` is the call that goes on.
 - A tool that reads several things about each ref gives a result only for a ref it read whole. [`check_ownership`](#check_ownership) is the exception: it also gives what it knows of the ref where it stopped. When the cap stops the call in the middle of one, `next` starts at that ref, and the cache has what was read of it unless the call was `fresh`.
 - A tool that no cap can stop has no `max_requests`, and refuses one as an unknown argument. When only some arguments of a tool allow a cap, the default applies to those only, and an explicit cap with the others is refused. Both are an `invalid_argument` before anything is sent.
 
@@ -787,7 +855,7 @@ The `reason` of a stop is one of:
 
 | Reason | Meaning | `next` |
 |---|---|---|
-| `max_requests` | The request cap of the call was spent. | Yes, with four exceptions. For [the marks](#marks) and [the dates](#releases-added-since-a-day) of a `search`, only the same call reads further. The Marketplace numbers of [`get_versions`](#get_versions) go on with `market_read.next`, which is null with `cache` set to `fresh` or `max_age_seconds` to 0. A [`get_seller_inventory`](#get_seller_inventory) call whose cap went to the wantlist, with `cache` set to `fresh` or `max_age_seconds` to 0, would never get further. With a higher `max_age_seconds`, `next` can stop at the same place again, once what was read is too old. [`check_ownership`](#check_ownership) has no `next` when that call would stop at the same place. `advice` says what to do |
+| `max_requests` | The request cap of the call was spent. | Yes, with four exceptions. For [the marks](#marks) and [the dates](#releases-added-since-a-day) of a `search`, only the same call reads further. The Marketplace numbers of [`get_versions`](#get_versions) go on with `market_read.next`, which is null with `cache` set to `fresh` or `max_age_seconds` to 0. A [`get_seller_inventory`](#get_seller_inventory) call whose cap went to the wantlist, with `cache` set to `fresh` or `max_age_seconds` to 0, would never get further. With a higher `max_age_seconds`, `next` can stop at the same place again, once what was read is too old. [`check_ownership`](#check_ownership) and [`analyze_collection`](#analyze_collection) have no `next` when that call would stop at the same place. `advice` says what to do |
 | `rate_limited` | Discogs answered 429. The call sent nothing after that. | As above, but wait first, `retry_after` seconds, or a minute when it is null. Without credentials, waiting does not help: `advice` says to set them |
 | `listing_changed` | The list changed while it was read, so its pages do not fit together. | Not for that list: read it again with `cache` set to `fresh` and without `max_age_seconds`, since the cache still has those pages. When it is the user's own list, read for marks, `next` can still hold the rows after these |
 
@@ -803,7 +871,7 @@ The `reason` of a stop is one of:
 
 The last column does not hold for a [`get_seller_inventory`](#get_seller_inventory) call that stopped in the user's collection, after the listings were read. Whatever the reason, `next` is then about the listings after these, or null when there are none. `advice` says how to decide the rows whose `owned` is null.
 
-A filtered list goes on from a cursor (`after` in the `arguments` of `next`), and any other one from a page number (`page`). `get_details`, `get_tracklist` and `check_ownership` answer for refs, so their `page` is always null. The first two never stop for `listing_changed`.
+A filtered list goes on from a cursor (`after` in the `arguments` of `next`), and any other one from a page number (`page`). `get_details`, `get_tracklist` and `check_ownership` answer for refs, so their `page` is always null. The first two never stop for `listing_changed`. `page` is also null for `analyze_collection` and `get_collection_value`, which read all they need in one call.
 
 ### Errors
 

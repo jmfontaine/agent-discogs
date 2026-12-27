@@ -30,6 +30,10 @@ were added (`test_cli_added_since.py` and `test_searches.py`), and `BackupAccoun
 through the `backup_account` fixture, with an account to back up
 (`test_backups.py`, `test_cli_backup.py` and `test_cli_backup_lists.py`).
 
+`mcp_call` and `mcp_answer` are `call_tool()` as fixtures, `serve_user` answers them
+from a `_Collection` or an `_Account`, and `fresh_json()` is the CLI's answer to
+compare with (`test_mcp_collection.py` and `test_mcp_analysis.py`).
+
 `call_tool()` calls a tool of the MCP server, for the `test_mcp_*.py` modules.
 
 The `session` fixture runs one session of the agent evaluation (`evals/`) with a
@@ -1166,3 +1170,40 @@ def session(tmp_path: Path) -> Session:
         return record, "\n".join(answers)
 
     return _run
+
+
+@pytest.fixture
+def mcp_call() -> Callable[..., Any]:
+    """`mcp_call(tool, **arguments)`: the result of one `call_tool()`."""
+    return lambda name, **arguments: call_tool(name, arguments)
+
+
+@pytest.fixture
+def mcp_answer(mcp_call: Callable[..., Any]) -> Callable[..., Any]:
+    """`mcp_call`, for the structured content of a call that is no error."""
+
+    def _answer(name: str, **arguments: Any) -> Any:
+        result = mcp_call(name, **arguments)
+        assert not result.is_error, result
+        return result.structured_content
+
+    return _answer
+
+
+@pytest.fixture
+def serve_user(monkeypatch: pytest.MonkeyPatch) -> Callable[..., _FakeAPI]:
+    """Discogs as the user `me` sees it, over the collection given."""
+
+    def _serve(world: Callable[[str, dict[str, str]], object]) -> _FakeAPI:
+        monkeypatch.setenv("DISCOGS_TOKEN", "fake")
+        return _FakeAPI(monkeypatch, world)
+
+    return _serve
+
+
+def fresh_json(api: _FakeAPI, *argv: str) -> tuple[Any, list[Any]]:
+    """The document of `--fresh get ... --json`, and what it sent."""
+    api.sends.clear()
+    result = CliRunner().invoke(cli, ["--fresh", "get", *argv, "--json"])
+    assert result.exit_code == 0, result.output
+    return json.loads(result.stdout), list(api.sends)
