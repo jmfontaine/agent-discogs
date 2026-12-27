@@ -89,7 +89,8 @@ _output = click.option(
     metavar="DIR",
     required=True,
     help="Directory for the new file, created if missing. Files already there "
-    "are never changed.",
+    "are never changed. A drive that cannot promise that is refused, such as an "
+    "exFAT or FAT one on macOS: use another directory, then copy the file.",
 )
 
 

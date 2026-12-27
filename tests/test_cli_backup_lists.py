@@ -4,6 +4,7 @@ user's own."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import httpx2
@@ -177,6 +178,46 @@ def test_a_list_that_is_not_the_users_own_is_never_fetched(
     )
     assert [path for path, _ in api.sends] == [IDENTITY, LISTS, LISTS]
     assert files(tmp_path / "out") == []
+
+
+@pytest.mark.parametrize("kind", [["lists"], ["list", "21", "121"]])
+def test_a_backup_reads_past_a_stale_index_and_stale_items(
+    lists: Account, tmp_path: Path, kind: list[str]
+) -> None:
+    account, _ = lists
+    out = tmp_path / "out"
+    assert backup(out, "lists").exit_code == 0
+    assert backup(out, "list", "21", "22").exit_code == 0
+    earlier = {path: path.read_bytes() for path in files(out)}
+    # Now cached: both pages of the index, and the items of two lists.
+    pages = [["--limit", "100", "--page", page, "--json"] for page in ("1", "2")]
+    cached = [*(["lists", *page] for page in pages), ["list", "21"], ["list", "22"]]
+    for argv in cached:
+        assert CliRunner().invoke(cli, ["get", *argv]).exit_code == 0
+    # List 22 is gone, 121 is new, and 21 has other items.
+    del account.lists[21]
+    items = [("release", 7, "Changed"), ("master", 61, "New")]
+    account.lists[20] = account.list_of(21, "Renamed", *items)
+    account.lists.append(account.list_of(121, "New", ("artist", 4, "")))
+    # The cache still answers with what was there before.
+    for argv in cached:
+        assert CliRunner().invoke(cli, ["--cached", "get", *argv]).exit_code == 0
+    stale = CliRunner().invoke(cli, ["--cached", "get", "list", "21"])
+    assert "Best one." in stale.stdout
+
+    result = backup(out, *kind)
+    assert result.exit_code == 0, result.output
+    (path,) = (path for path in files(out) if path not in earlier)
+    saved = {row["id"]: row for row in json.loads(path.read_text("utf-8"))["lists"]}
+    every = [*range(1, 22), *range(23, 122)]
+    assert list(saved) == (every if kind == ["lists"] else [21, 121])
+    assert saved[21]["name"] == "Renamed"
+    assert [(row["id"], row["comment"]) for row in saved[21]["items"]] == [
+        (7, "Changed"),
+        (61, "New"),
+    ]
+    assert [row["id"] for row in saved[121]["items"]] == [4]
+    assert {path: path.read_bytes() for path in earlier} == earlier
 
 
 def test_an_id_on_two_index_pages_saves_nothing(lists: Account, tmp_path: Path) -> None:

@@ -453,6 +453,29 @@ def test_a_directory_that_takes_no_file_is_refused_before_any_request(
     assert api.sends == []
 
 
+def test_a_file_system_without_a_safe_step_is_refused_before_any_request(
+    populated: Account, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, api = populated
+    out = tmp_path / "out"
+    assert backup(out, "all").exit_code == 0
+    earlier = {path: path.read_bytes() for path in out.iterdir()}
+    api.sends.clear()
+
+    def _unsupported(*_: object) -> None:
+        raise OSError(errno.ENOTSUP, "Operation not supported")
+
+    monkeypatch.setattr(Path, "hardlink_to", _unsupported)
+    monkeypatch.setattr(sys, "platform", "sunos5")  # no exclusive rename known
+    error = text_error(backup(out, "all"))
+    assert error.startswith(
+        f"✗ Cannot write a backup in {out}: its file system cannot add a finished "
+        "file without a risk to the others; use a directory on another one\n"
+    )
+    assert api.sends == []
+    assert {path: path.read_bytes() for path in out.iterdir()} == earlier
+
+
 def test_a_file_that_cannot_be_written_is_a_failed_backup(
     populated: Account, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
