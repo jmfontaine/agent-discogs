@@ -18,11 +18,14 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_ci_jobs.py"
 _CHECKS = (
     "Build",
     "Lowest dependencies (Python 3.11)",
+    "Lowest dependencies with MCP (Python 3.11)",
     "Quality",
     "Sdist install (Python 3.15)",
     *(f"Test (Python 3.{minor})" for minor in range(11, 16)),
     "Wheel install (Python 3.11)",
     "Wheel install (Python 3.15)",
+    "Wheel install with MCP (Python 3.11)",
+    "Wheel install with MCP (Python 3.15)",
 )
 
 # Answers the nth call with the nth file, then keeps repeating the last one. An

@@ -1,10 +1,15 @@
 #!/usr/bin/env python
 """Check that an environment holds the lowest versions agent-discogs allows.
 
+Usage::
+
+    python scripts/check_dependency_floors.py [<extra>...]
+
 Run with the interpreter of the environment CI resolves with
 ``--resolution lowest-direct``. For each runtime dependency in
-``pyproject.toml`` whose marker applies, it prints the installed version next
-to the declared minimum (the ``>=`` bound) and fails unless the two are equal,
+``pyproject.toml``, those of each extra named included, whose marker applies,
+it prints the installed version next to the declared minimum (the ``>=``
+bound) and fails unless the two are equal,
 so the test run that follows really exercises every floor. A dependency with
 no ``>=`` bound fails too: the lowest resolution would then pick whatever
 ancient release the index still has. ``packaging`` comes with pytest, which
@@ -30,11 +35,13 @@ def floor(requirement: Requirement) -> Version | None:
     return max(bounds, default=None)
 
 
-def main() -> int:
+def main(extras: list[str]) -> int:
     project = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]
+    optional = project["optional-dependencies"]
+    entries = [*project["dependencies"], *(e for x in extras for e in optional[x])]
     print(f"Python {sys.version.split()[0]}")
     problems: list[str] = []
-    for entry in project["dependencies"]:
+    for entry in entries:
         requirement = Requirement(entry)
         if requirement.marker is not None and not requirement.marker.evaluate():
             continue
@@ -56,4 +63,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

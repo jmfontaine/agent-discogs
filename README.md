@@ -65,6 +65,10 @@ npx skills add jmfontaine/agent-discogs
 
 The installed skill is a thin pointer; the usage guides themselves ship inside the package and are served by `agent-discogs skills get core`, plus `collection`, `marketplace`, `pressings`, `tracks` (track research) and `review` ([session reviews](#session-reviews)) for the tasks that need them, so agents always read instructions that match the version they run (see [skills](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md#skills)).
 
+### MCP server
+
+For an agent that cannot run shell commands, `agent-discogs mcp serve` serves a local MCP client over stdin and stdout. It needs the `mcp` extra, for example `pipx install "agent-discogs[mcp]"`. See [MCP server](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md) for the client configuration and what the server offers.
+
 ## Authentication
 
 Get a personal access token from [your Discogs developer settings](https://www.discogs.com/settings/developers). On macOS, store it in the login Keychain, in your own terminal:
@@ -190,6 +194,7 @@ Smart resolution: `get versions @r352665` auto-resolves the release to its maste
 
 - [Commands](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md): `search` (filters, sorting, client-side scans, `--added-since`, `--owned`, `--wanted`), `get` and its nouns (`get stats`, `get owned`, `get collection` and its filters, `get wantlist` and its `--for-sale` scan, `get inventory` and its grade, origin, price and `--in-wantlist` filters, `get lists` and `get list`), `tracks` / `price`, `auth`, `status`, `cache`, `profile`, `skills`, shell completion.
 - [Backups](https://github.com/jmfontaine/agent-discogs/blob/main/docs/backups.md): what `backup all` covers and leaves out, the file format, choosing lists, unattended use, partial success.
+- [MCP server](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md): the `mcp` extra, client configuration, what `mcp serve` offers and does with its streams.
 - [JSON output](https://github.com/jmfontaine/agent-discogs/blob/main/docs/json-output.md): projections, `--full`, the pagination envelope, `owned` and `wanted` rows, collection rows, `get stats` and its `market` object, wantlist rows and their `market`, inventory listings and their `wantlist` object, lists and their items, non-ASCII and control-character escaping.
 - [Caching and request budget](https://github.com/jmfontaine/agent-discogs/blob/main/docs/caching-and-budget.md): `--cached` / `--fresh` / `--max-age`, cache errors, rate limits, what each command costs, `--max-requests`.
 - [Errors](https://github.com/jmfontaine/agent-discogs/blob/main/docs/errors.md): the error layout, error codes, and the 401, 429 and connection-error hints.

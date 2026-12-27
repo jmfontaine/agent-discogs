@@ -24,6 +24,7 @@ from agent_discogs.commands.get import (
     price,
     tracks,
 )
+from agent_discogs.commands.mcp import mcp
 from agent_discogs.commands.profile import profile
 from agent_discogs.commands.search import search
 from agent_discogs.commands.skills import skills
@@ -72,6 +73,8 @@ Commands:
   backup all --output DIR     Save your own collection, wantlist and lists to
                               new local JSON files; or one of: collection,
                               wantlist, lists, list <id>...
+  mcp serve                   Serve Discogs to the MCP client that starts it;
+                              needs the extra: agent-discogs[mcp]
   completion bash|zsh|fish    Print the Tab-completion script for a shell
 
 Get Nouns:
@@ -117,7 +120,7 @@ Environment:
                        DISCOGS_ACCESS_TOKEN and DISCOGS_ACCESS_TOKEN_SECRET for
                        OAuth, or a token stored by 'auth login'. 'status'
                        shows the mode in use
-  AGENT_DISCOGS_DEBUG  Same as --debug
+  AGENT_DISCOGS_DEBUG  1: same as --debug (no panel for mcp serve)
   NO_COLOR             Non-empty: no color under --color auto
   XDG_CACHE_HOME       Cache under $XDG_CACHE_HOME/agent-discogs when it is an
                        absolute path; otherwise ~/.cache/agent-discogs
@@ -218,6 +221,8 @@ class AliasGroup(click.Group):
                 raise
             # The program name may hold spaces (`python -m agent_discogs`).
             command = error.ctx.command_path.removeprefix(ctx.command_path).lstrip()
+            if command.split()[0] == mcp.name:  # refuses it before the command too
+                raise
             msg = (
                 f"No such option '{error.option_name}'. It is a global option:"
                 " put it before the command, as in"
@@ -483,7 +488,11 @@ def cli(
     if budget_json:
         ctx.call_on_close(functools.partial(_print_budget, invocation.trace))
     ctx.obj = ctx.with_resource(invocation)
-    ctx.call_on_close(Report(invocation, debug=debug).finish)
+    # The report describes one command's requests and stdout. `mcp serve` serves many
+    # calls, on a stdout only the protocol writes to, so AGENT_DISCOGS_DEBUG adds
+    # none there; it refuses --debug itself.
+    reported = debug and ctx.invoked_subcommand != mcp.name
+    ctx.call_on_close(Report(invocation, debug=reported).finish)
     if ctx.invoked_subcommand is None:
         click.echo(ctx.get_help())
 
@@ -502,6 +511,7 @@ cli.add_command(backup)
 cli.add_command(cache)
 cli.add_command(completion)
 cli.add_command(get)
+cli.add_command(mcp)
 cli.add_command(price)
 cli.add_command(profile)
 cli.add_command(search)

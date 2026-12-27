@@ -1,11 +1,11 @@
-"""The package's import graph: which modules belong to the CLI, that no other
-module depends on them or on what they need, that the leaf modules import none,
-and that no module imports another that imports it back, even from inside a
-function.
+"""The package's import graph: which modules belong to the CLI and which to the MCP
+server, that no other module depends on them or on what they need, that neither
+interface imports the other, that the leaf modules import none, and that no module
+imports another that imports it back, even from inside a function.
 
 The last tests run in a new process, since the test process has loaded the CLI
 already: the shared modules where click cannot be imported, and the CLI where
-ctypes cannot."""
+ctypes, or the MCP SDK, cannot."""
 
 from __future__ import annotations
 
@@ -23,8 +23,8 @@ PACKAGE = "agent_discogs"
 ROOT = Path(agent_discogs.__file__).parent
 
 # The CLI: the entry points, the commands, and what words, colors and prints
-# their output. Every other module is shared, a new one included: any caller may
-# use it, the CLI or not.
+# their output. Every module but these and those of MCP is shared, a new one
+# included: any caller may use it, the CLI or not.
 CLI = (
     "__main__",
     "cli",
@@ -36,6 +36,9 @@ CLI = (
     "style",
     "trace_view",
 )
+
+# The MCP server, which needs the `mcp` extra. `mcp serve` loads it by name.
+MCP = "mcp_server"
 
 # The modules that import nothing from the package.
 LEAVES = ("config", "keychain", "no_follow", "spans")
@@ -98,8 +101,12 @@ def _is_cli(module: str) -> bool:
     return module.removeprefix(f"{PACKAGE}.").partition(".")[0] in CLI
 
 
+def _is_mcp(module: str) -> bool:
+    return module.removeprefix(f"{PACKAGE}.").partition(".")[0] == MCP
+
+
 def _shared() -> list[str]:
-    return sorted(name for name in _import_graph() if not _is_cli(name))
+    return sorted(n for n in _import_graph() if not _is_cli(n) and not _is_mcp(n))
 
 
 def _dependencies(path: Path) -> set[str]:
@@ -141,6 +148,26 @@ def test_shared_modules_import_no_interface() -> None:
     paths = {_module_name(path): path for path in ROOT.rglob("*.py")}
     extra = {n: _dependencies(paths[n]) - SHARED_DEPENDENCIES for n in _shared()}
     assert {name: found for name, found in extra.items() if found} == {}
+
+
+def test_the_mcp_server_imports_only_the_sdk_and_shared_modules() -> None:
+    graph = _import_graph()
+    paths = {_module_name(path): path for path in ROOT.rglob("*.py")}
+    server = [name for name in graph if _is_mcp(name)]
+    assert len(server) > 1
+    for name in server:
+        assert not {m for m in graph[name] if _is_cli(m)}, name
+        assert _dependencies(paths[name]) <= SHARED_DEPENDENCIES | {"mcp"}, name
+
+
+def test_only_the_mcp_server_imports_the_mcp_sdk() -> None:
+    """Nothing else imports it, or the server, not even the command that starts it:
+    without the extra, the rest of the package must load."""
+    graph = _import_graph()
+    paths = {_module_name(path): path for path in ROOT.rglob("*.py")}
+    others = [name for name in graph if not _is_mcp(name)]
+    assert not {n for n in others if any(_is_mcp(m) for m in graph[n])}
+    assert not {n for n in others if "mcp" in _dependencies(paths[n])}
 
 
 def _run_without_click(script: str, tmp_path: Path) -> None:
@@ -238,6 +265,26 @@ for line in ("--version", "status", "skills list", "profile init", "profile show
     assert (result.returncode, result.stderr) == (0, "")
     profile = tmp_path / "config" / "agent-discogs" / "collector.md"
     assert result.stdout.endswith(f"{profile}\n{profile.read_text(encoding='utf-8')}")
+
+
+def test_the_cli_starts_without_the_mcp_sdk() -> None:
+    program = """
+import sys
+sys.modules["mcp"] = None
+from agent_discogs.cli import cli
+for line in ("--help", "mcp --help", "mcp serve --help", "skills list"):
+    cli(line.split(), standalone_mode=False)
+assert not [name for name in sys.modules if name.startswith(("mcp.", "anyio"))]
+"""
+    result = subprocess.run(  # noqa: S603  # this file's own script
+        [sys.executable, "-I", "-c", program],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={},
+    )
+    assert (result.returncode, result.stderr) == (0, "")
+    assert "agent-discogs[mcp]" in result.stdout
 
 
 def test_package_has_no_import_cycle() -> None:

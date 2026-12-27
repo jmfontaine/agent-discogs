@@ -1,6 +1,10 @@
 #!/usr/bin/env python
 """Smoke-check an installed agent-discogs distribution.
 
+Usage::
+
+    python scripts/check_installed_package.py [mcp]
+
 Run with the interpreter of a clean environment where the wheel or sdist was
 installed from its published metadata (not from ``uv.lock``). Check that the
 package imports from that environment and that pydantic is at least 2.14.
@@ -9,6 +13,11 @@ Check that ``agent-discogs --version`` reports the installed version and
 ``python -m agent_discogs --version`` prints the same output. Then use the
 console script to list the bundled guides and read ``core``, ``review`` and
 ``tracks`` with their references. None of these checks needs the network.
+
+Check that the MCP SDK is there only when the package was installed with its
+``mcp`` extra, which the argument says. Without it, ``agent-discogs mcp serve``
+must say what to install, on stderr alone; ``check_mcp_server.py`` checks the
+server itself.
 """
 
 from __future__ import annotations
@@ -17,6 +26,7 @@ import subprocess
 import sys
 import sysconfig
 from importlib.metadata import version
+from importlib.util import find_spec
 from pathlib import Path
 
 import pydantic
@@ -81,13 +91,17 @@ def run(*command: str) -> str:
     return result.stdout
 
 
-def run_cli(*args: str) -> str:
+def console_script() -> str:
     # The console script next to this interpreter: proves the entry point was
     # installed, not just that the package imports.
     script = Path(sys.executable).with_name("agent-discogs")
     if not script.exists():
         fail(f"console script not installed at {script}")
-    return run(str(script), *args)
+    return str(script)
+
+
+def run_cli(*args: str) -> str:
+    return run(console_script(), *args)
 
 
 def check_cli() -> None:
@@ -122,11 +136,32 @@ def check_cli() -> None:
     print(f"cli ok: agent-discogs {installed}")
 
 
-def main() -> None:
+def check_mcp_extra(*, expected: bool) -> None:
+    installed = find_spec("mcp") is not None
+    if installed != expected:
+        fail(f"the MCP SDK is {'' if installed else 'not '}installed")
+    if "agent-discogs[mcp]" not in run_cli("mcp", "serve", "--help"):
+        fail("mcp serve --help does not name the extra")
+    if not installed:
+        result = subprocess.run(  # noqa: S603  # argv is fixed
+            [console_script(), "mcp", "serve"],
+            capture_output=True,
+            text=True,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
+        named = "agent-discogs[mcp]" in result.stderr
+        if (result.returncode, result.stdout, named) != (1, "", True):
+            fail(f"mcp serve without the SDK exited {result.returncode}: {result}")
+    print(f"mcp ok: {'with' if installed else 'without'} the extra")
+
+
+def main(extras: list[str]) -> None:
     check_import_location()
     check_pydantic()
     check_cli()
+    check_mcp_extra(expected="mcp" in extras)
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

@@ -25,6 +25,10 @@ dependencies = [
   "discogs-sdk>=0.13.0,<0.14",
   "pydantic>=2.14",
 ]
+# Capped below the next major: 2.0 renamed most of what a 1.x server imported.
+optional-dependencies.mcp = [
+  "mcp>=2.4,<3",
+]
 urls.Homepage = "https://github.com/jmfontaine/agent-discogs"
 urls.Issues = "https://github.com/jmfontaine/agent-discogs/issues"
 urls.Repository = "https://github.com/jmfontaine/agent-discogs"

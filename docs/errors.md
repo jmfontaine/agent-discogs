@@ -231,7 +231,29 @@ Try 'agent-discogs get --help' for help.
 Error: No such option '--fresh'. It is a global option: put it before the command, as in 'agent-discogs --fresh get ...'.
 ```
 
-`--color never` and `--color=never` both report `--color`, and the example spells it `--color never` whatever value was typed. Any other unknown option keeps click's message and its `Did you mean` suggestion.
+`--color never` and `--color=never` both report `--color`, and the example spells it `--color never` whatever value was typed. Any other unknown option keeps click's message and its `Did you mean` suggestion, and so does a global flag after `mcp serve`, which takes none.
+
+## A global option with mcp serve
+
+Each global option is about one command, and [the MCP server](mcp.md) answers many calls. So `mcp serve` refuses any global option given on its command line: exit 2, text on stderr, nothing on stdout.
+
+```bash
+agent-discogs --cached mcp serve   # error
+```
+
+```
+Error: mcp serve takes no global option, and --cached was given. Run 'agent-discogs mcp serve'.
+```
+
+## mcp serve without its extra
+
+`mcp serve` needs the MCP SDK, which only the extra `agent-discogs[mcp]` installs. Without it, the command exits 1 with nothing on stdout, and stderr says how to install it:
+
+```
+✗ mcp serve needs the MCP SDK, which this installation does not have. Install agent-discogs with its mcp extra: 'pipx install --force "agent-discogs[mcp]"', 'uv tool install "agent-discogs[mcp]"' or 'pip install "agent-discogs[mcp]"'.
+```
+
+Every other command works without the extra.
 
 ## A --max-age that is not a duration
 

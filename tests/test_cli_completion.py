@@ -64,6 +64,7 @@ class TestCompletion:
             "cache",
             "completion",
             "get",
+            "mcp",
             "price",
             "profile",
             "search",
