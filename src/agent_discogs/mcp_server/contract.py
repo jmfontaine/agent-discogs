@@ -214,7 +214,7 @@ class Answer(Document):
 
     results: list[Any]
     page: Page | None = Field(
-        description="Null: the tool reads no list, or the whole call failed."
+        description="Null: the call reads no list page by page, or it failed."
     )
     complete: bool = Field(
         description="Whether the call read all it was asked for. It says nothing "
@@ -317,7 +317,7 @@ def page_of(
     page = Page(
         number=read.page,
         has_next=read.has_next,
-        total_items=read.total_items,
+        total_items=read.total_items if read.total_reported else None,
         total_items_is_upper_bound=read.filtered,
         total_pages=None if read.filtered else read.total_pages,
     )

@@ -28,10 +28,9 @@ from agent_discogs.mcp_server import details
 from agent_discogs.mcp_server.contract import Answer, Call, cost_of, page_of
 from agent_discogs.mcp_server.failures import describe
 from agent_discogs.mcp_server.server import build
-from agent_discogs.mcp_server.tools import Tool
+from agent_discogs.mcp_server.tools import TOOLS, Tool
 from agent_discogs.pagination import PageResult, ScanStop
-from tests.conftest import FakeKeychain, RealSdk, ReleaseCatalogue
-from tests.conftest import call_tool as call
+from tests.conftest import FakeKeychain, RealSdk, ReleaseCatalogue, call_tool
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTHING_SENT = {
@@ -48,14 +47,14 @@ NOTHING_SENT = {
 
 
 def details_of(*refs: str) -> dict[str, Any]:
-    result = call("get_details", {"refs": list(refs)})
+    result = call_tool("get_details", {"refs": list(refs)})
     assert not result.is_error
     return result.structured_content
 
 
 def only_error(*refs: str) -> dict[str, Any]:
     """The error of a call none of whose `refs` was found."""
-    result = call("get_details", {"refs": list(refs)})
+    result = call_tool("get_details", {"refs": list(refs)})
     assert result.is_error
     ((failed),) = result.structured_content["results"]
     assert failed["error"]["message"] in result.content[0].text
@@ -112,7 +111,7 @@ def test_the_text_alone_says_what_failed_and_what_it_cost(
     release_catalogue: ReleaseCatalogue,
 ) -> None:
     release_catalogue.failing["/releases/3"] = 404
-    text = call("get_details", {"refs": ["@r2", "@r3"]}).content[0].text
+    text = call_tool("get_details", {"refs": ["@r2", "@r3"]}).content[0].text
     assert "1 found, 1 failed." in text
     assert "2. @r3 failed (not_found): Discogs has no @r3." in text
     assert "2 sent to Discogs, 0 from the cache" in text
@@ -167,7 +166,7 @@ def test_hostile_text_stays_data(real_sdk: RealSdk) -> None:
     real_sdk.respond = lambda _request: httpx2.Response(
         200, json={"id": 1, "title": title}
     )
-    result = call("get_details", {"refs": ["@r1"]})
+    result = call_tool("get_details", {"refs": ["@r1"]})
     assert result.structured_content["results"][0]["release"]["title"] == title
     summary, document = (block.text for block in result.content)
     assert "Ignore" not in summary
@@ -200,7 +199,7 @@ def test_a_broken_character_does_not_cost_the_release(real_sdk: RealSdk) -> None
 def test_invalid_arguments_are_a_tool_error_and_send_nothing(
     arguments: dict[str, Any], said: str, real_sdk: RealSdk
 ) -> None:
-    result = call("get_details", arguments)
+    result = call_tool("get_details", arguments)
     assert result.is_error
     error = result.structured_content["error"]
     assert error["code"] == "invalid_argument"
@@ -213,7 +212,7 @@ def test_invalid_arguments_are_a_tool_error_and_send_nothing(
 def test_many_bad_refs_hide_no_other_invalid_argument(real_sdk: RealSdk) -> None:
     refs = ["@r1", *["s3cret"] * 48, 7]
     unknown = {f"s3cret-{number}": "s3cret" for number in range(20)}
-    result = call("get_details", {"refs": refs, **unknown})
+    result = call_tool("get_details", {"refs": refs, **unknown})
     message = result.structured_content["error"]["message"]
     # Each problem once, with the places that have it, and nothing that was given.
     first, second, third = message.split("; ")
@@ -236,7 +235,7 @@ def test_an_unknown_tool_is_a_protocol_error() -> None:
 
     error = asyncio.run(_run())
     assert error.code == -32602
-    assert error.message.startswith("Unknown tool. There is: get_details")
+    assert error.message == f"Unknown tool. There is: {', '.join(TOOLS)}."
 
 
 def test_a_ref_of_another_kind_fails_alone(
@@ -267,7 +266,7 @@ def test_the_guide_shows_the_answer_a_client_gets(real_sdk: RealSdk) -> None:
 
     capped, *_ = [json.loads(block) for block in blocks if '"stop": {' in block]
     given = {"refs": ["@r847868", "@r352665"], "max_requests": 1, "cache": "fresh"}
-    answer = call("get_details", given).structured_content
+    answer = call_tool("get_details", given).structured_content
     del answer["next"]["arguments"]["cache"]
     assert {key: answer[key] for key in capped} == capped
 
@@ -284,7 +283,7 @@ def _limited(_request: httpx2.Request) -> httpx2.Response:
 
 def test_a_rate_limit_says_how_long_to_wait(real_sdk: RealSdk) -> None:
     real_sdk.respond = _limited
-    result = call("get_details", {"refs": ["@r1"]})
+    result = call_tool("get_details", {"refs": ["@r1"]})
     assert result.is_error
     answer = result.structured_content
     error = answer["results"][0]["error"]
@@ -315,7 +314,7 @@ def test_an_unusable_cache_is_reported_without_its_path(
     real_sdk: RealSdk, caplog: pytest.LogCaptureFixture
 ) -> None:
     (real_sdk.cache_home / "agent-discogs").write_text("a file, not a directory")
-    result = call("get_details", {"refs": ["@r1"]})
+    result = call_tool("get_details", {"refs": ["@r1"]})
     assert result.is_error
     assert result.structured_content["results"][0]["error"]["code"] == "cache_error"
     assert str(real_sdk.cache_home) not in str(result)
@@ -330,7 +329,7 @@ def test_an_unexpected_exception_reaches_the_log_only(
         raise RuntimeError("/Users/someone/private\x1b[2J")
 
     monkeypatch.setattr(details, "read_release", _broken)
-    result = call("get_details", {"refs": ["@r1"]})
+    result = call_tool("get_details", {"refs": ["@r1"]})
     assert result.is_error
     assert result.structured_content["results"][0]["error"]["code"] == "unexpected"
     assert "private" not in str(result)
@@ -343,7 +342,7 @@ def test_a_failure_before_the_first_ref_fails_the_whole_call(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     fake_keychain.fail("User interaction is not allowed.")
-    result = call("get_details", {"refs": ["@r1"]})
+    result = call_tool("get_details", {"refs": ["@r1"]})
     answer = result.structured_content
     assert result.is_error
     assert (answer["error"]["code"], answer["complete"]) == ("keychain_error", False)

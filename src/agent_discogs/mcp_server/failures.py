@@ -158,7 +158,13 @@ def _not_found(failure: Failure) -> tuple[str, str]:
         )
     what = _named(failure.entity)
     if what is None:
-        return "Discogs did not find something this call reads.", _AGAIN[False]
+        return (
+            "Discogs did not find something this call reads.",
+            (
+                f"{_AGAIN[False]} Check the arguments: a `page` past the last one is "
+                "not found either."
+            ),
+        )
     if kind == "list":
         return (
             f"Discogs shows these credentials no {what}.",
@@ -189,6 +195,18 @@ def _wording(failure: Failure) -> tuple[str, str]:
             )
         case "auth_required":
             return _rejected(failure)
+        case "bad_response" if failure.reason == "date_order":
+            return (
+                (
+                    "Discogs did not send the releases in the order they were added, "
+                    "so those added since a day cannot be told."
+                ),
+                (
+                    'Call again with `cache` set to "fresh" and no `max_age_seconds`, '
+                    "since cached answers can be out of order too. If a fresh call "
+                    "fails, use `sort` without `added_since`."
+                ),
+            )
         case "bad_response":
             return (
                 f"Discogs sent an answer for {what} that cannot be read.",

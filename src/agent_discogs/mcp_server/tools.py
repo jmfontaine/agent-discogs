@@ -23,6 +23,7 @@ from agent_discogs.mcp_server import (
     lists,
     marketplace,
     prices,
+    search,
 )
 from agent_discogs.mcp_server.contract import (
     Answer,
@@ -205,6 +206,15 @@ TOOLS: dict[str, Tool[Any, Any]] = {
             answer=details.Details,
             run=details.get_details,
             summarize=details.summarize,
+        ),
+        Tool(
+            name=search.NAME,
+            title="Search Discogs",
+            description=search.DESCRIPTION,
+            arguments=search.Arguments,
+            answer=search.Results,
+            run=search.search,
+            summarize=search.summarize,
         ),
         Tool(
             name=discographies.RELEASES,

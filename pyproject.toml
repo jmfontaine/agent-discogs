@@ -166,6 +166,7 @@ ignore-names = [
   "login",
   "logout",
   "_a_price_is_for_sale",   # pydantic runs a validator by decorator, invisible to deadcode
+  "_goes_together",
   "_no_useless_cap",
   "_one_cache_policy",
   "_one_list_has_no_pages",

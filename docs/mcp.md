@@ -141,6 +141,79 @@ A call that stops at its cap keeps what it read and says how to go on. With `{"r
 }
 ```
 
+### search
+
+Finds releases, masters, artists and labels, one page at a time. It answers what [`search --json`](commands.md#search) prints, and that section says what each filter matches.
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `query` | string | Words to look for in any field. |
+| `type` | `"release"`, `"master"`, `"artist"` or `"label"` | What to find. Results of every type without it. |
+| `artist`, `title`, `label`, `catno`, `barcode`, `year`, `country`, `format`, `genre`, `style`, `track`, `credit`, `anv` | string | The filters. `track` and `credit` are not for artists or labels, and `anv` is for artists or for every type. |
+| `release_type` | `"official"` (default), `"unofficial"` or `"all"` | Which releases and masters to keep. Without effect on artists and labels. |
+| `sort`, `desc` | `"date_added"`, boolean | The order in which releases were added to Discogs, and the newest first. Only with `type` `release`. |
+| `added_since` | day, `YYYY-MM-DD` | [Only the releases added since then](#releases-added-since-a-day). |
+| `limit` | whole number, 1 to 100 | The rows of a page: 5 without it. With `added_since`, every release without it. |
+| `page` | whole number, 1 or more | The page, when Discogs filters the search itself. |
+| `after` | string | Where a search filtered here goes on. Take it from `next`. |
+| `owned`, `wanted` | boolean | [Mark each release](#marks) with the user's own copies, or with whether it is on their wantlist. |
+| `cache`, `max_age_seconds`, `max_requests` | optional | [What every tool takes](#what-every-tool-takes). |
+
+A search needs a `query` or a filter, and a blank one counts as left out. Arguments that do not go together are an `invalid_argument` that names them, before anything is sent.
+
+A row of `results` has a `ref`, such as `@r847868`, which names the entity, and a field that Discogs has no value for is left out. Discogs sometimes sends a result of a type that has no ref: it has its `id` instead.
+
+Discogs filters most searches itself: a page is one request, `page.total_items` is exact, or null when Discogs did not say, and `next` holds the next `page`. Two are filtered here, 100 results a request: `release_type` `official`, the default, unless only artists or labels are searched, and `unofficial` next to a `format`. Then `page.total_items` is an upper bound, and `next` holds an `after`. For example, `{"artist": "Nine Inch Nails", "type": "release", "limit": 2}` can answer, besides its rows:
+
+```json
+{
+  "page": {
+    "number": 1,
+    "has_next": true,
+    "total_items": 1250,
+    "total_items_is_upper_bound": true,
+    "total_pages": null
+  },
+  "next": {
+    "tool": "search",
+    "arguments": {"type": "release", "artist": "Nine Inch Nails", "limit": 2, "after": "2:3"}
+  }
+}
+```
+
+`next` starts at the first row that was not looked at, so no result comes twice, also after a stop. It is a position in the list: when Discogs adds a release in between, the rows move, and one can come again or be missed.
+
+The [request cap](#the-request-cap) applies to a search filtered here, to `added_since`, `owned` and `wanted`, and counts every request of the call. Any other search is one request: it has no cap, and an explicit `max_requests` is refused.
+
+#### Marks
+
+`owned` and `wanted` need credentials that name a user: a token or OAuth. After the page, `owned` reads the username and the user's whole collection, and `wanted` their whole wantlist, 100 entries a request. A page without a release reads neither. Only releases are marked:
+
+- `owned` is the number of the user's copies, and `wanted` is true or false. When `collection.complete` is false, there may be more copies than `owned` says.
+- **Null means not known**, when the list was not read to the end and the part that was read does not have the release. It never means no.
+
+`collection` and `wantlist` in the answer say how much was read: `complete`, `items_read`, `total_items`, and a `stop` when it was not all. The call then has `complete: false` and a `stop` too. `next` still goes on with the rows after these, or is null: it never settles the marks of these rows. To settle the marks of this page, do what `stop.advice` says:
+
+- After the request cap, make the same call again: what was read is in the cache, so it reads further. With `cache` set to `fresh` nothing is kept, so give a higher `max_requests`. With a short `max_age_seconds`, what was read may be too old by then: give a higher one, or a higher `max_requests`.
+- After a rate limit, wait, then make the same call again.
+- When the list changed while it was read, make the same call with `cache` set to `fresh`, no `max_age_seconds`, and a `max_requests` that covers all of it.
+
+When the search stopped early too, the same call takes the search further as well, and can find more rows.
+
+#### Releases added since a day
+
+`added_since` returns every release added to Discogs on that day (UTC) or later, the newest first. It needs `type` `release`, and it has no pages, no other order and no marks. Discogs has no such filter, so the call looks up each release: read [how it works and how far to trust it](commands.md#releases-added-since-a-date).
+
+`page` is null, and `window` says how far the call got:
+
+| Field | Meaning |
+|---|---|
+| `complete` | Whether the search went back to that day. When it is false, more releases may have been added since. |
+| `total` | The releases found. `limit` cuts `results`, not this number, and saves no request. |
+| `boundary` | The `ref` and the `added` time of the first older release, which ended the search. It is no result. Null: the search ended before it met one. |
+
+A call that stops at its cap has the releases found so far and no `next`. The same call reads further, because the lookups it made are in the cache, and returns those releases again. A rate limit fails the call, and after the wait the same call goes on from the cache too. With `cache` set to `fresh` nothing is kept, so only a higher `max_requests` reads further. A short `max_age_seconds` can have the same effect.
+
 ### get_releases
 
 Lists an artist's discography or a label's catalogue, one page of rows at a time.
@@ -500,7 +573,7 @@ The first two do what [`--cached`, `--fresh`](caching-and-budget.md#--cached-and
 A command has no cap unless you give one. A tool call has: without `max_requests`, or with null, it is **10**. That is a sixth of the 60 requests a minute that Discogs allows, so an agent can make a few calls before it meets the rate limit. To read more in one call, pass a higher number. To spread the work, make the call in `next`.
 
 - The request that reaches the cap is no stop. The call stops at the first one past it, which is not sent: `complete` is false, `stop.reason` is `max_requests` and `next` goes on from there.
-- `next` repeats the arguments you gave, `cache` and `max_requests` included. `get_versions` leaves out a `max_requests` that the call in `next` cannot stop at, and when only its Marketplace numbers stopped, at the cap or at the rate limit, `market_read.next` is the call that goes on.
+- `next` repeats the arguments you gave, `cache` and `max_requests` included. Where only the same call reads further, `next` is null, or it goes on with other rows: `stop.advice` then says what to do. `get_versions` leaves out a `max_requests` that the call in `next` cannot stop at, and when only its Marketplace numbers stopped, at the cap or at the rate limit, `market_read.next` is the call that goes on.
 - A tool that reads several things about each ref gives a result only for a ref it read whole. When the cap stops the call in the middle of one, `next` starts at that ref, and the cache has what was read of it unless the call was `fresh`.
 - A tool that no cap can stop has no `max_requests`, and refuses one as an unknown argument. When only some arguments of a tool allow a cap, the default applies to those only, and an explicit cap with the others is refused. Both are an `invalid_argument` before anything is sent.
 
@@ -525,7 +598,7 @@ A tool adds its `results` to these fields, which are always there. Null means no
 
 | Field | Meaning |
 |---|---|
-| `page` | Where the rows stand in their list, for a tool that reads one. |
+| `page` | Where the rows stand in their list, for a call that reads one page by page. |
 | `complete` | Whether the call read all it was asked for. A failed input does not change it, unless a rate limit stopped the call there, and neither do a want that the cache cannot check or further pages of a list. It is about the answer: the protocol calls a result complete whatever this field says. |
 | `stop` | Why the call ended early: `reason`, `advice`, and `retry_after` in seconds when Discogs said. |
 | `next` | The call that goes on from here: the name of the `tool` and its `arguments`. |
@@ -536,9 +609,9 @@ The `reason` of a stop is one of:
 
 | Reason | Meaning | `next` |
 |---|---|---|
-| `max_requests` | The request cap of the call was spent. | Yes. One exception, because it would never get further: a [`get_seller_inventory`](#get_seller_inventory) call whose cap went to the wantlist, with `cache` set to `fresh` or `max_age_seconds` to 0. With a higher `max_age_seconds`, `next` can stop at the same place again, once what was read is too old. `advice` says what to do |
-| `rate_limited` | Discogs answered 429. The call sent nothing after that. | Yes: wait first, `retry_after` seconds, or a minute when it is null. Without credentials, waiting does not help: `advice` says to set them |
-| `listing_changed` | The list changed while it was read, so its pages do not fit together. | No: start again with `cache` set to `fresh` and without `max_age_seconds`, since the cache still has those pages |
+| `max_requests` | The request cap of the call was spent. | Yes, with three exceptions. For [the marks](#marks) and [the dates](#releases-added-since-a-day) of a `search`, only the same call reads further. The Marketplace numbers of [`get_versions`](#get_versions) go on with `market_read.next`, which is null with `cache` set to `fresh` or `max_age_seconds` to 0. A [`get_seller_inventory`](#get_seller_inventory) call whose cap went to the wantlist, with `cache` set to `fresh` or `max_age_seconds` to 0, would never get further. With a higher `max_age_seconds`, `next` can stop at the same place again, once what was read is too old. `advice` says what to do |
+| `rate_limited` | Discogs answered 429. The call sent nothing after that. | As above, but wait first, `retry_after` seconds, or a minute when it is null. Without credentials, waiting does not help: `advice` says to set them |
+| `listing_changed` | The list changed while it was read, so its pages do not fit together. | Not for that list: read it again with `cache` set to `fresh` and without `max_age_seconds`, since the cache still has those pages. When it is the user's own list, read for marks, `next` can still hold the rows after these |
 
 `page` holds:
 
