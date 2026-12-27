@@ -121,8 +121,9 @@ class Call:
     cancelled: threading.Event
 
     def each(self, items: Iterable[T]) -> Iterator[T]:
-        """`items`, until the client gives up. The item in progress ends on its own, a
-        request on its way included; nothing is started after it."""
+        """`items`, until the client gives up: then no other item is started, not even
+        one the cache could serve. What the item in progress may still send is not up to
+        this: `Tool.call()` has the client check before each request."""
         for item in items:
             if self.cancelled.is_set():
                 return

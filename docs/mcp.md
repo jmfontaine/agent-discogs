@@ -169,7 +169,7 @@ The cap is about one call. Calls made at the same time each have their own, and 
 
 Each call looks up the credentials again, and has its own cache policy, request cap and cost. Nothing that one call read is kept in memory for another: they share only the cache on disk, which keeps the answers for each account apart.
 
-When the client cancels a call or closes the connection, the lookup in progress ends on its own, with its request when it needs one, and no later lookup starts. Its answer may enter the cache, but no answer is sent for a cancelled call. After the connection closes, the server exits once that lookup has ended. A request fails when Discogs stays silent for 30 seconds.
+The server checks for cancellation before each request, including after a cache lookup. If the client cancels a call or closes the connection, a request already in progress can finish and its answer may enter the cache. The server sends no answer for a cancelled call. After the connection closes, the server exits once the work in progress ends. A request fails when Discogs stays silent for 30 seconds.
 
 ## What every tool answers
 

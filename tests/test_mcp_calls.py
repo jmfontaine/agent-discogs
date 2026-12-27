@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 import httpx2
 import pytest
+from discogs_sdk import SQLiteCache
 
 pytest.importorskip("mcp")
 
@@ -555,6 +556,28 @@ async def _give_up(call: asyncio.Task[Any]) -> None:
     call.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await call
+
+
+def test_cancel_during_cache_lookup_prevents_the_send(
+    discogs: Discogs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cancelled = threading.Event()
+    lookup = SQLiteCache.get_with_age
+
+    def cancel_on_miss(cache: SQLiteCache, key: str) -> Any:
+        result = lookup(cache, key)
+        cancelled.set()
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SQLiteCache, "get_with_age", cancel_on_miss)
+        with pytest.raises(asyncio.CancelledError):
+            tools.TOOLS["get_details"].call({"refs": ["@r1", "@r2"]}, cancelled)
+
+    assert discogs.paths == []
+    assert discogs.nothing_open()
+    assert statuses(details_of("@r1")) == [("@r1", "found")]
+    assert discogs.paths == ["/releases/1"]
 
 
 def test_a_cancelled_call_sends_nothing_more(discogs: Discogs) -> None:

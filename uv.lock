@@ -4,17 +4,17 @@ requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'emscripten'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32'",
-    "python_full_version < '3.12' and sys_platform == 'win32'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.12' and sys_platform == 'win32'",
     "python_full_version < '3.12' and sys_platform != 'win32'",
 ]
 
@@ -52,7 +52,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "click", specifier = ">=8.3.1" },
-    { name = "discogs-sdk", specifier = ">=0.13.0,<0.14" },
+    { name = "discogs-sdk", specifier = ">=0.14.0,<0.15" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.4,<3" },
     { name = "pydantic", specifier = ">=2.14" },
 ]
@@ -460,16 +460,16 @@ wheels = [
 
 [[package]]
 name = "discogs-sdk"
-version = "0.13.0"
+version = "0.14.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx2" },
     { name = "pydantic" },
     { name = "tzdata" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a9/94/9ebcc71330a2d368899f17c93b37b023bf15207f8b70837b1faeacb94caa/discogs_sdk-0.13.0.tar.gz", hash = "sha256:c19374f67521c362bd13bd24cc2cf1f35799c013fcd217d74f99aed791c6477d", size = 145060, upload-time = "2026-12-26T22:40:46.997Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8a/8d/5bf6d733739b4021367e9ceb16cc9288b1d03df88146e338d73f73e97fc0/discogs_sdk-0.14.0.tar.gz", hash = "sha256:9f800a7abefed985f1096f8aca6a74bb5cc8200d3b2bb5eae4b05832c7bcf4ff", size = 145375, upload-time = "2026-12-27T19:31:29.291Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/dc/90/ad035785b4d3f1b4100d981e8c4360ebf1086d92e79cf3dc91d2ab65aed5/discogs_sdk-0.13.0-py3-none-any.whl", hash = "sha256:1b22d0cda03e29cf3791403af25c6cb8a84005621487cc3169bbafc6767a8dae", size = 175857, upload-time = "2026-12-26T22:40:45.569Z" },
+    { url = "https://files.pythonhosted.org/packages/45/45/c4b166b624935fda2196363021fcaadc77c91162f6f00e898b861aaec19e/discogs_sdk-0.14.0-py3-none-any.whl", hash = "sha256:bc3c9a80e2968aacbc419088c1ddc1e81b5f9dfb5a44a910154cc66fac2387d1", size = 176168, upload-time = "2026-12-27T19:31:27.723Z" },
 ]
 
 [[package]]
@@ -1247,14 +1247,14 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'emscripten'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]

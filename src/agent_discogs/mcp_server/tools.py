@@ -6,6 +6,7 @@ the answer twice, as structured content and as text."""
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
@@ -68,7 +69,7 @@ class Tool(Generic[ArgumentsT, AnswerT]):
     def call(
         self, given: dict[str, Any], cancelled: threading.Event
     ) -> types.CallToolResult:
-        """The result of one call. Every failure is in it; nothing is raised.
+        """The result of one call. Failures are in it; cancellation propagates.
 
         The invocation is this call's alone, so its credentials, cache policy, counters
         and what it looked up end with it. The SDK keeps a cache policy and a request
@@ -79,8 +80,15 @@ class Tool(Generic[ArgumentsT, AnswerT]):
         except ValidationError as exc:
             fault = _refusal(exc, list(self.arguments.model_fields))
             return self._result(self._failure(fault, cost_of(None)))
+
+        def check_cancelled() -> None:
+            if cancelled.is_set():
+                raise asyncio.CancelledError
+
         invocation = Invocation(
-            cache_scope=arguments.cache_scope, max_age=arguments.max_age_seconds
+            cache_scope=arguments.cache_scope,
+            max_age=arguments.max_age_seconds,
+            before_send=check_cancelled,
         )
         try:
             with invocation:
