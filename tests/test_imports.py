@@ -37,7 +37,7 @@ CLI = (
 )
 
 # The modules that import nothing from the package.
-LEAVES = ("config", "keychain", "spans")
+LEAVES = ("config", "keychain", "no_follow", "spans")
 
 # What a shared module may import besides the standard library and the package:
 # neither click nor the SDK of any other interface, such as MCP.

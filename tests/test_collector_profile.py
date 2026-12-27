@@ -81,7 +81,7 @@ def test_a_file_gone_after_it_refused_the_creation(
     def _open(*_: object) -> None:
         raise FileExistsError(17, "File exists")
 
-    monkeypatch.setattr(os, "open", _open)
+    monkeypatch.setattr(collector_profile, "open_new", _open)
     with pytest.raises(ProfileError) as caught:
         collector_profile.create()
     assert (caught.value.problem, caught.value.path) == ("exists", file)
@@ -121,8 +121,9 @@ def test_what_takes_its_place_before_it_is_opened_is_not_read(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Between the check of its kind and its opening, on a system with
-    O_NOFOLLOW and on one without. A pipe is not waited for."""
+    """Between the check of its kind and its opening. The check after it holds
+    on its own: with an open that `follows` links, nothing is read either. A
+    pipe is not waited for."""
     file.write_text("mine", encoding="utf-8")
     target = tmp_path / "other"
     target.write_text("another file", encoding="utf-8")

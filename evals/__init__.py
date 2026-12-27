@@ -14,6 +14,9 @@ what it did, against a synthetic Discogs. Never part of required CI: see
 - `goals` holds the prompts and the answer keys of the tasks, and
   `evidence_goals` those about incomplete or contradictory evidence, whose
   collector and structured answers `evidence` scores. `answers` compares values.
+- `profile_goals` holds those about the collector profile: each puts one in the
+  run's home, or none, and checks whether the run tried to read it.
 - `agent` is the harness that drives a model, `scripted` a model that follows a
-  script (`demo.json`), `trial` runs the cases and writes the report.
+  script (`demo.json`), `trial` runs the cases and writes the report, and
+  `__main__` is its command line.
 """

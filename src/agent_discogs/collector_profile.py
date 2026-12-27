@@ -18,6 +18,7 @@ import stat
 from typing import TYPE_CHECKING, Literal
 
 from agent_discogs.config import config_dir
+from agent_discogs.no_follow import open_existing, open_new
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -33,17 +34,6 @@ ProfileProblem = Literal[
     "unwritable",
 ]
 
-# Without following a link, and without waiting for the other end of a named
-# pipe put there after the check. Windows has neither flag, and is alone with
-# O_BINARY.
-_SAFELY = (
-    getattr(os, "O_NOFOLLOW", 0)
-    | getattr(os, "O_NONBLOCK", 0)
-    | getattr(os, "O_BINARY", 0)
-)
-_READ = os.O_RDONLY | _SAFELY
-_CREATE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _SAFELY
-_OWNER_FILE = 0o600
 _OWNER_DIRECTORY = 0o700
 
 # Questions only: an untouched template states no preference.
@@ -122,7 +112,7 @@ def create() -> Path:
     except OSError as e:
         raise _failed("unwritable", path, e) from e
     try:
-        fd = os.open(path, _CREATE, _OWNER_FILE)
+        fd = open_new(path)
     except FileExistsError as e:
         with contextlib.suppress(OSError):  # gone again: it did exist
             _check_kind(path, path.lstat().st_mode)
@@ -161,15 +151,15 @@ def read() -> str | None:
 
 def _read(path: Path) -> bytes | None:
     """The bytes at `path`, None when nothing is there. Its kind is checked
-    before it is opened, as opening a device can have effects. What was opened
-    must be the file found there before and after: where there is no
-    O_NOFOLLOW, a link put there meanwhile was followed, and is not read."""
+    before it is opened, as opening a device can have effects. A link put there
+    meanwhile is not followed, and any other file is not read: what was opened
+    must be the file found there before and after."""
     try:
         found = path.lstat()
     except FileNotFoundError:
         return None
     _check_kind(path, found.st_mode)
-    with os.fdopen(os.open(path, _READ), "rb") as file:
+    with os.fdopen(open_existing(path), "rb") as file:
         opened = os.fstat(file.fileno())
         _check_kind(path, opened.st_mode)
         if not all(os.path.samestat(opened, s) for s in (found, path.lstat())):
