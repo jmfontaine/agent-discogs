@@ -255,6 +255,26 @@ def test_trying_a_directory_leaves_the_files_of_others(
     assert theirs.read_bytes() == b"theirs"
 
 
+@pytest.mark.parametrize(
+    "call", [make_directory, lambda directory: publish(directory, "x", b"new")]
+)
+def test_an_interruption_after_the_rename_leaves_the_files_of_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, call: Callable[[Path], object]
+) -> None:
+    """Another program sees the temporary name become free, and takes it."""
+
+    def _rename(partial: Path, path: Path) -> None:
+        partial.replace(path)
+        partial.write_bytes(b"theirs")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(backup_files, "_rename", _rename)
+    _remove_links(monkeypatch)
+    with pytest.raises(KeyboardInterrupt):
+        call(tmp_path)
+    assert b"theirs" in [path.read_bytes() for path in tmp_path.iterdir()]
+
+
 def test_windows_renames_without_hard_links(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
