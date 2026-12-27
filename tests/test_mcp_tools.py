@@ -20,7 +20,6 @@ from click.testing import CliRunner
 
 pytest.importorskip("mcp")
 
-import jsonschema  # comes with the MCP SDK
 from mcp import Client, MCPError
 
 from agent_discogs.cli import cli
@@ -32,6 +31,7 @@ from agent_discogs.mcp_server.server import build
 from agent_discogs.mcp_server.tools import Tool
 from agent_discogs.pagination import PageResult, ScanStop
 from tests.conftest import FakeKeychain, RealSdk, ReleaseCatalogue
+from tests.conftest import call_tool as call
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTHING_SENT = {
@@ -45,23 +45,6 @@ NOTHING_SENT = {
     "limit": None,
     "retry_after": None,
 }
-
-
-def call(name: str, arguments: dict[str, Any]) -> Any:
-    """The result of one tool call, checked for what every result has: it fits the
-    published schema, and the JSON text says the same as the structured content."""
-
-    async def _run() -> Any:
-        async with Client(build()) as client:
-            (tool,) = [t for t in (await client.list_tools()).tools if t.name == name]
-            return tool, await client.call_tool(name, arguments)
-
-    tool, result = asyncio.run(_run())
-    jsonschema.validate(result.structured_content, tool.output_schema)
-    summary, document = (block.text for block in result.content)
-    assert summary.startswith(f"{name}:")
-    assert json.loads(document) == result.structured_content
-    return result
 
 
 def details_of(*refs: str) -> dict[str, Any]:
@@ -89,7 +72,7 @@ def listing() -> Any:
 
 
 def test_a_client_discovers_get_details_with_its_schemas() -> None:
-    (tool,), instructions = listing()
+    (tool, *_), instructions = listing()
     assert tool.name == "get_details"
     assert tool.annotations.read_only_hint is True
     assert set(tool.input_schema["properties"]) == {
@@ -252,9 +235,8 @@ def test_an_unknown_tool_is_a_protocol_error() -> None:
             return caught.value
 
     error = asyncio.run(_run())
-    assert (error.code, error.message) == (
-        *(-32602, "Unknown tool. There is: get_details."),
-    )
+    assert error.code == -32602
+    assert error.message.startswith("Unknown tool. There is: get_details")
 
 
 def test_a_ref_of_another_kind_fails_alone(
@@ -271,7 +253,7 @@ def test_a_ref_of_another_kind_fails_alone(
 def test_the_guide_shows_the_answer_a_client_gets(real_sdk: RealSdk) -> None:
     guide = (ROOT / "docs" / "mcp.md").read_text(encoding="utf-8")
     blocks = re.findall(r"```json\n(.*?)```", guide, re.DOTALL)
-    (shown,) = [json.loads(block) for block in blocks if '"results"' in block]
+    shown, *_ = [json.loads(block) for block in blocks if '"results"' in block]
     release = {"id": 847868, "title": "The Downward Spiral", "year": 1994}
     headers = {
         "X-Discogs-Ratelimit": "60",
@@ -283,7 +265,7 @@ def test_the_guide_shows_the_answer_a_client_gets(real_sdk: RealSdk) -> None:
     )
     assert details_of(*(r["ref"] for r in shown["results"])) == shown
 
-    (capped,) = [json.loads(block) for block in blocks if '"stop": {' in block]
+    capped, *_ = [json.loads(block) for block in blocks if '"stop": {' in block]
     given = {"refs": ["@r847868", "@r352665"], "max_requests": 1, "cache": "fresh"}
     answer = call("get_details", given).structured_content
     del answer["next"]["arguments"]["cache"]

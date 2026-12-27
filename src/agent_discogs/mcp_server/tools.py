@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from agent_discogs import sanitize
 from agent_discogs.client import Invocation
 from agent_discogs.errors import classify
-from agent_discogs.mcp_server import details
+from agent_discogs.mcp_server import details, discographies
 from agent_discogs.mcp_server.contract import (
     Answer,
     Call,
@@ -204,6 +204,24 @@ TOOLS: dict[str, Tool[Any, Any]] = {
             answer=details.Details,
             run=details.get_details,
             summarize=details.summarize,
+        ),
+        Tool(
+            name=discographies.RELEASES,
+            title="List an artist's or a label's releases",
+            description=discographies.RELEASES_DESCRIPTION,
+            arguments=discographies.ReleasesArguments,
+            answer=discographies.Releases,
+            run=discographies.get_releases,
+            summarize=discographies.summarize_releases,
+        ),
+        Tool(
+            name=discographies.VERSIONS,
+            title="List the versions of an album",
+            description=discographies.VERSIONS_DESCRIPTION,
+            arguments=discographies.VersionsArguments,
+            answer=discographies.Versions,
+            run=discographies.get_versions,
+            summarize=discographies.summarize_versions,
         ),
     )
 }

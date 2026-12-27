@@ -9,6 +9,7 @@ documents of the CLI (`projections`)."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Self, TypeVar
@@ -43,6 +44,17 @@ StopReason = Literal["max_requests", "rate_limited", "listing_changed"]
 
 class Document(BaseModel, extra="forbid"):
     """The base of every model a tool publishes."""
+
+
+DocumentT = TypeVar("DocumentT", bound=Document)
+
+
+def fitted(model: type[DocumentT], document: dict[str, Any]) -> DocumentT:
+    """`document`, a projection of Discogs data, as the `model` a tool publishes. Half
+    of a surrogate pair, which no answer can carry, becomes a `?`: one bad character
+    must not cost the answer."""
+    text = json.dumps(document, ensure_ascii=False)
+    return model.model_validate_json(text.encode(errors="replace"))
 
 
 class Reading(Document):
@@ -249,10 +261,19 @@ _STOPS: dict[StopReason, str] = {
 }
 
 
+def wait_first(reason: StopReason, retry_after: int | None) -> str:
+    """How long to wait before going on, as a sentence after a space; "" after a stop
+    that no wait would help."""
+    if reason != "rate_limited":
+        return ""
+    wait = "a minute" if retry_after is None else f"{retry_after} seconds"
+    return f" Wait {wait} first."
+
+
 def stopped(reason: StopReason, retry_after: int | None, *, resumable: bool) -> Stop:
     """A stop with its advice: `resumable` says whether the answer has a `next`."""
     then = "Call the tool in `next` to go on." if resumable else "Nothing continues it."
-    wait = "" if retry_after is None else f" Wait {retry_after} seconds first."
+    wait = wait_first(reason, retry_after)
     return Stop(
         reason=reason, advice=f"{_STOPS[reason]} {then}{wait}", retry_after=retry_after
     )

@@ -166,6 +166,9 @@ ignore-names = [
   "login",
   "logout",
   "_no_useless_cap",     # pydantic runs a validator by decorator, invisible to deadcode
+  "_one_way_to_go_on",
+  "_what_needs_another",
+  "_what_a_list_takes",
   "_one_cache_policy",
   "profile_path",
   "pytest_plugins",      # pytest reads it from conftest.py, invisible to deadcode
