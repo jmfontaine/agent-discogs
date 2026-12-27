@@ -30,10 +30,11 @@ were added (`test_cli_added_since.py` and `test_searches.py`), and `BackupAccoun
 through the `backup_account` fixture, with an account to back up
 (`test_backups.py`, `test_cli_backup.py` and `test_cli_backup_lists.py`).
 
-`mcp_call` and `mcp_answer` call a tool of the MCP server through the SDK's own
-client, `serve_user` answers them from a `_Collection` or an `_Account`, and
-`fresh_json()` is the CLI's answer to compare with (`test_mcp_collection.py` and
-`test_mcp_analysis.py`).
+`mcp_call` and `mcp_answer` are `call_tool()` as fixtures, `serve_user` answers them
+from a `_Collection` or an `_Account`, and `fresh_json()` is the CLI's answer to
+compare with (`test_mcp_collection.py` and `test_mcp_analysis.py`).
+
+`call_tool()` calls a tool of the MCP server, for the `test_mcp_*.py` modules.
 
 The `session` fixture runs one session of the agent evaluation (`evals/`) with a
 scripted model, for the two modules that test it.
@@ -64,6 +65,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import importlib
 import importlib.metadata
 import json
 import re
@@ -1088,6 +1090,28 @@ def only_file(directory: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def call_tool(name: str, arguments: dict[str, Any]) -> Any:
+    """The result of one call to a tool of the MCP server, through the SDK's own
+    client, checked for what every result has: it fits the published schema, and the
+    JSON text says the same as the structured content. The MCP SDK, which the `mcp`
+    extra installs, is loaded here, so every module can import this one."""
+    client_of = importlib.import_module("mcp").Client
+    build = importlib.import_module("agent_discogs.mcp_server.server").build
+
+    async def _run() -> Any:
+        async with client_of(build()) as client:
+            (tool,) = [t for t in (await client.list_tools()).tools if t.name == name]
+            return tool, await client.call_tool(name, arguments)
+
+    tool, result = asyncio.run(_run())
+    schemas = importlib.import_module("jsonschema")  # comes with the MCP SDK
+    schemas.validate(result.structured_content, tool.output_schema)
+    summary, document = (block.text for block in result.content)
+    assert summary.startswith(f"{name}:")
+    assert json.loads(document) == result.structured_content
+    return result
+
+
 def _one_page(items: int) -> dict[str, int]:
     return {"page": 1, "pages": 1, "items": items, "per_page": 5}
 
@@ -1148,30 +1172,10 @@ def session(tmp_path: Path) -> Session:
     return _run
 
 
-async def _ask_tool(build: Any, client: Any, name: str, given: dict[str, Any]) -> Any:
-    async with client(build()) as session:
-        (tool,) = [t for t in (await session.list_tools()).tools if t.name == name]
-        return tool, await session.call_tool(name, given)
-
-
 @pytest.fixture
 def mcp_call() -> Callable[..., Any]:
-    """`mcp_call(tool, **arguments)`: the result of one call to a tool of the MCP
-    server, through the SDK's own client, checked for what every result has: it fits
-    the published schema, and its JSON text says the same as its structured content.
-    Skips without the MCP SDK, which `jsonschema` comes with."""
-    client = pytest.importorskip("mcp").Client
-    jsonschema = pytest.importorskip("jsonschema")
-    build = pytest.importorskip("agent_discogs.mcp_server.server").build
-
-    def _call(name: str, **arguments: Any) -> Any:
-        tool, result = asyncio.run(_ask_tool(build, client, name, arguments))
-        jsonschema.validate(result.structured_content, tool.output_schema)
-        _summary, document = (block.text for block in result.content)
-        assert json.loads(document) == result.structured_content
-        return result
-
-    return _call
+    """`mcp_call(tool, **arguments)`: the result of one `call_tool()`."""
+    return lambda name, **arguments: call_tool(name, arguments)
 
 
 @pytest.fixture

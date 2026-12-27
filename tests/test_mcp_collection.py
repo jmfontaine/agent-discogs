@@ -167,7 +167,7 @@ class TestCopies:
         serve_user(respond)
         error = mcp_call("get_collection", page=9).structured_content["error"]
         assert error["code"] == "not_found"
-        assert "A page past the end of a list does not exist" in error["advice"]
+        assert "a `page` past the last one is not found" in error["advice"]
 
     def test_a_filtered_read_goes_on_where_it_stopped(
         self, serve_user: Serve, mcp_call: Ask
@@ -194,6 +194,21 @@ class TestCopies:
         assert "100 of 250 records checked. Copies in the rest may match" in texts[0]
         assert "Stopped early (max_requests)" in texts[0]
         assert "250 of 250 records checked.\n" in texts[1]
+
+    def test_the_highest_page_a_cursor_takes_still_goes_on(
+        self, serve_user: Serve, mcp_answer: Ask
+    ) -> None:
+        """Its page only counts what was shown: the row moves on, and no call gets a
+        cursor that the next one refuses."""
+        serve_user(_Collection())
+        given = {"style": "Techno", "limit": 1}
+        whole = mcp_answer("get_collection", style="Techno", limit=3)["results"]
+        answer = mcp_answer("get_collection", after="999999999:0", **given)
+        first, cursor = answer["results"], answer["next"]["arguments"]["after"]
+        assert cursor.startswith("999999999:")
+        answer = _follow(mcp_answer, answer)
+        assert first + answer["results"] == whole[:2]
+        assert answer["next"]["arguments"]["after"] != cursor
 
     def test_a_list_shorter_than_it_says_is_not_counted_in_full(
         self, serve_user: Serve, mcp_answer: Ask
@@ -248,13 +263,12 @@ class TestCopies:
         result = mcp_call("get_collection", **given)
         answer = result.structured_content
         assert (result.is_error, answer["error"]["code"]) == (True, "rate_limited")
-        assert (answer["stop"]["reason"], answer["stop"]["retry_after"]) == (
-            *("rate_limited", 30),
-        )
-        assert answer["next"] == {"tool": "get_collection", "arguments": given}
+        assert "Wait 30 seconds, then call again" in answer["error"]["advice"]
+        assert (answer["stop"], answer["next"]) == (None, None)
+        assert answer["records_checked"] is None
         sent = len(api.sends)
         world.throttle = ()
-        again = mcp_call(answer["next"]["tool"], **answer["next"]["arguments"])
+        again = mcp_call("get_collection", **given)
         assert len(again.structured_content["results"]) == 5
         assert sent <= 4
 
@@ -580,7 +594,7 @@ class TestEachCall:
         result = mcp_call(name, **arguments)
         error = result.structured_content["error"]
         assert (result.is_error, error["code"]) == (True, "auth_required")
-        said = "name an application" if consumer else "has no Discogs credentials"
+        said = "name an app, not a user" if consumer else "has no Discogs credentials"
         assert said in error["message"]
         assert "DISCOGS_TOKEN" in error["advice"]
         assert api.sends == []

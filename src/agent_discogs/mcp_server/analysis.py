@@ -30,7 +30,7 @@ from agent_discogs.mcp_server.contract import (
     Reading,
     Stop,
     cost_of,
-    model_of,
+    projected,
     stopped,
 )
 from agent_discogs.pagination import MAX_LIMIT
@@ -194,7 +194,7 @@ class Analysis(Answer):
     counts, groups of copies, or copies."""
 
     results: list[Count | Group | MasterGroup | Copy]
-    totals: Totals | None = Field(None, description="Left out: the call failed.")
+    totals: Totals | None = Field(None, description="Null: the call failed.")
     collection: Coverage | None = Field(
         None,
         description="How much of the collection, or of the folder, was read. Null for "
@@ -218,7 +218,7 @@ def _counts(
         groups=len(counts.groups),
         without_value=counts.without_value,
     )
-    return [model_of(Count, row) for row in rows], totals, found.read
+    return [projected(Count, row) for row in rows], totals, found.read
 
 
 def _groups(
@@ -237,9 +237,9 @@ def _groups(
         totals["without_master"] = found.without_master
     masters = kind == "master" and view == "duplicates"
     return (
-        [model_of(MasterGroup, row) for row in rows]
+        [projected(MasterGroup, row) for row in rows]
         if masters
-        else [model_of(Group, row) for row in rows],
+        else [projected(Group, row) for row in rows],
         Totals(**totals),
         grouped.read,
     )
@@ -251,7 +251,7 @@ def _sample(
     found = read_sample(call.invocation, size, names=True, **options)
     rows = [project_record(record, found.folders) for record in found.records]
     totals = Totals(copies=found.population)
-    return [model_of(Copy, row) for row in rows], totals, found.read
+    return [projected(Copy, row) for row in rows], totals, found.read
 
 
 def _after(

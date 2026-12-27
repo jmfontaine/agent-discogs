@@ -338,7 +338,7 @@ class TestDraws:
         world.throttle = ("page:3",)
         answer = mcp_call("analyze_collection", **given).structured_content
         assert (answer["error"]["code"], answer["results"]) == ("rate_limited", [])
-        assert answer["next"]["arguments"] == given
+        assert (answer["totals"], answer["next"]) == (None, None)
 
 
 class TestTheValue:
@@ -362,11 +362,12 @@ class TestTheValue:
         assert answer["error"]["code"] == "bad_response"
         assert said in answer["error"]["message"]
 
-    def test_a_429_says_how_to_go_on(self, serve_user: Serve, mcp_call: Ask) -> None:
+    def test_a_429_is_no_value(self, serve_user: Serve, mcp_call: Ask) -> None:
         serve_user(_Collection(throttle=("identity",)))
         answer = mcp_call("get_collection_value").structured_content
-        assert answer["stop"]["reason"] == "rate_limited"
-        assert answer["next"] == {"tool": "get_collection_value", "arguments": {}}
+        assert (answer["error"]["code"], answer["results"]) == ("rate_limited", [])
+        assert "Wait 30 seconds, then call again" in answer["error"]["advice"]
+        assert (answer["stop"], answer["next"]) == (None, None)
 
 
 COUNTS = {"view": "counts", "count_by": "label"}

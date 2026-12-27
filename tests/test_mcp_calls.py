@@ -145,7 +145,7 @@ def test_discovery_states_the_policies_and_the_default_cap() -> None:
     async def _listed(client: Client) -> Any:
         return (await client.list_tools()).tools
 
-    tool, *_others = session(_listed)
+    tool = next(t for t in session(_listed) if t.name == "get_details")
     known = tool.input_schema["properties"]
     assert known["cache"]["enum"] == ["normal", "cached", "fresh"]
     assert known["cache"]["default"] == "normal"

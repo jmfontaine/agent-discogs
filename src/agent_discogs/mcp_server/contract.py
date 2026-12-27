@@ -10,12 +10,11 @@ documents of the CLI (`projections`)."""
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Self, TypeVar
 
-from pydantic import BaseModel, Field, WithJsonSchema, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from agent_discogs.errors import Code
 
@@ -27,11 +26,13 @@ if TYPE_CHECKING:
     from agent_discogs.trace import Trace
 
 T = TypeVar("T")
-ModelT = TypeVar("ModelT", bound=BaseModel)
+DocumentT = TypeVar("DocumentT", bound="Document")
 
 # A sixth of the 60 requests a minute Discogs allows: enough for a usual question, and
 # an agent that repeats a call without thought is not refused at once.
 DEFAULT_CAP = 10
+# The highest page a tool takes in a cursor (nine digits).
+LAST_PAGE = 999_999_999
 _SCOPES: dict[str, CacheScope | None] = {
     "normal": None,
     "cached": "cache_only",
@@ -40,29 +41,6 @@ _SCOPES: dict[str, CacheScope | None] = {
 # The longest a client waits before the call in `next`: a minute of the rate limit.
 _NEXT_CALL_SECONDS = 60
 
-_REF = re.compile(r"@[almr][0-9]{1,18}")
-REF_SCHEMA = WithJsonSchema({"type": "string", "pattern": f"^{_REF.pattern}$"})
-
-
-def check_ref(kinds: str, ref: str) -> str:
-    """`ref` when it is one; `kinds` says which the tool takes. One of another kind
-    passes: it fails alone, as an input, not the whole call."""
-    if _REF.fullmatch(ref) is None:
-        msg = (
-            f"a ref is {kinds}, then its Discogs number, such as @r847868 "
-            "(a number alone does not say what it names)"
-        )
-        raise ValueError(msg)
-    return ref
-
-
-def model_of(model: type[ModelT], document: dict[str, Any]) -> ModelT:
-    """`document`, a projection, as `model`. Half of a surrogate pair, which no answer
-    can carry, becomes a `?`: one bad character must not cost the answer."""
-    text = json.dumps(document, ensure_ascii=False)
-    return model.model_validate_json(text.encode(errors="replace"))
-
-
 # Why a read stops (`pagination.ScanStop`). An input or a row that is not in the cache
 # stops nothing: it fails alone.
 StopReason = Literal["max_requests", "rate_limited", "listing_changed"]
@@ -70,6 +48,14 @@ StopReason = Literal["max_requests", "rate_limited", "listing_changed"]
 
 class Document(BaseModel, extra="forbid"):
     """The base of every model a tool publishes."""
+
+
+def projected(model: type[DocumentT], document: dict[str, Any]) -> DocumentT:
+    """What `projections` made of a Discogs entity, as the `model` a tool publishes.
+    Half of a surrogate pair, which no answer can carry, becomes a `?`: one bad
+    character must not cost the entity."""
+    text = json.dumps(document, ensure_ascii=False)
+    return model.model_validate_json(text.encode(errors="replace"))
 
 
 class Reading(Document):
@@ -197,24 +183,6 @@ class Continuation(Document):
     arguments: dict[str, Any]
 
 
-class Failed(Document):
-    """An input that failed alone."""
-
-    position: int = Field(description="Its place in `refs`, from 1.")
-    ref: str
-    status: Literal["failed"]
-    error: Fault
-
-    @property
-    def line(self) -> str:
-        """What the text says of it."""
-        error = self.error
-        return (
-            f"{self.position}. {self.ref} failed ({error.code}): "
-            f"{error.message} {error.advice}"
-        )
-
-
 class Cost(Document):
     """What the call asked of Discogs."""
 
@@ -256,7 +224,7 @@ class Answer(Document):
 
     results: list[Any]
     page: Page | None = Field(
-        description="Null: the tool reads no list, or the whole call failed."
+        description="Null: the call reads no list page by page, or it failed."
     )
     complete: bool = Field(
         description="Whether the call read all it was asked for. It says nothing "
@@ -273,27 +241,6 @@ class Answer(Document):
     def failed(self) -> bool:
         """Whether the call gave nothing the client can use (`isError`)."""
         return self.error is not None
-
-
-class Batch(Answer):
-    """The answer of a tool that takes several refs: one result per ref it tried."""
-
-    @property
-    def failed(self) -> bool:
-        # A call its cap stopped only has to go on, whatever failed before that.
-        over = self.stop is None or self.stop.reason != "max_requests"
-        return super().failed or (
-            over
-            and bool(self.results)
-            and all(isinstance(result, Failed) for result in self.results)
-        )
-
-
-def from_input(tool: str, arguments: Reading, position: int) -> Continuation:
-    """The same call, for the one of its `refs` at `position` and those after it."""
-    left = arguments.model_dump(exclude_unset=True)
-    left["refs"] = left["refs"][position - 1 :]
-    return Continuation(tool=tool, arguments=left)
 
 
 def cost_of(trace: Trace | None) -> Cost:
@@ -319,32 +266,45 @@ _STOPS: dict[StopReason, str] = {
     "reads more in one call.",
     "rate_limited": "Discogs' rate limit is spent.",
     "listing_changed": "The list changed while it was read, so its pages do not fit "
-    'together. Read it from the start with `cache` set to "fresh" and no '
+    'together. Read it from the start with `cache` set to "fresh" and without '
     "`max_age_seconds`: the cache still has those pages.",
 }
+
+
+def wait_first(reason: StopReason, retry_after: int | None) -> str:
+    """How long to wait before going on, as a sentence after a space; "" after a stop
+    that no wait would help."""
+    if reason != "rate_limited":
+        return ""
+    wait = "a minute" if retry_after is None else f"{retry_after} seconds"
+    return f" Wait {wait} first."
 
 
 def stopped(reason: StopReason, retry_after: int | None, *, resumable: bool) -> Stop:
     """A stop with its advice: `resumable` says whether the answer has a `next`."""
     then = "Call the tool in `next` to go on." if resumable else "Nothing continues it."
-    wait = ""
-    if reason == "rate_limited":
-        time = "a minute" if retry_after is None else f"{retry_after} seconds"
-        wait = f" Wait {time} first."
+    wait = wait_first(reason, retry_after)
     return Stop(
         reason=reason, advice=f"{_STOPS[reason]} {then}{wait}", retry_after=retry_after
     )
 
 
 def rate_limited(error: Fault) -> Stop:
-    """The stop of a call at the 429 `error`, which left the call, or one input, without
-    an answer. Its advice is that of the error, which knows the credentials: without
-    any, waiting does not help."""
+    """The stop of a batch at the input whose 429 is `error`. Its advice is that of the
+    error, which knows the credentials: without any, waiting does not help."""
     advice = (
         f"{error.message} This call sent nothing after that. {error.advice} The call "
-        "that goes on is in `next`."
+        "is in `next`, from the input that was refused on."
     )
     return Stop(reason="rate_limited", advice=advice, retry_after=error.retry_after)
+
+
+def _accepted(cursor: str) -> str:
+    """`cursor` as a tool takes it back. Its page only counts what was shown, whatever
+    the length of the list, so it stays at the last number a tool accepts; its row says
+    where to go on, and never changes."""
+    page, row = cursor.split(":", 1)
+    return f"{min(int(page), LAST_PAGE)}:{row}"
 
 
 def page_of(
@@ -359,13 +319,15 @@ def page_of(
     if read.has_next:
         kept = {k: v for k, v in arguments.items() if k not in ("after", "page")}
         key, value = (
-            ("after", read.next_cursor) if read.filtered else ("page", read.page + 1)
+            ("page", read.page + 1)
+            if read.next_cursor is None
+            else ("after", _accepted(read.next_cursor))
         )
         onward = Continuation(tool=tool, arguments={**kept, key: value})
     page = Page(
         number=read.page,
         has_next=read.has_next,
-        total_items=read.total_items,
+        total_items=read.total_items if read.total_reported else None,
         total_items_is_upper_bound=read.filtered,
         total_pages=None if read.filtered else read.total_pages,
     )
