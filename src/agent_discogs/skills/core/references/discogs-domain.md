@@ -2,16 +2,6 @@
 
 Formats, track positions, unofficial releases, identifiers and what makes releases unique are in the pressings skill, condition grading in the marketplace skill.
 
-## Contents
-
-- [Checking a Source](#checking-a-source): notes, ratings, conflicts
-- [Genre and Style](#genre-and-style)
-- [Country](#country)
-- [Artists](#artists)
-- [Titles](#titles)
-- [Labels and Catalog Numbers](#labels-and-catalog-numbers)
-- [Release Dates](#release-dates)
-
 ## Checking a Source
 
 For a claim no Discogs field settles, such as who a code or a name belongs to:
