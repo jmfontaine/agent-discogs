@@ -42,12 +42,13 @@ class PullRequest:
     def git(self, *args: str) -> str:
         return run_git(self.path, *args)
 
-    def edit(self, name: str, old: str, new: str) -> None:
-        """Replace the first `old` of a file, which must be there."""
+    def edit(self, name: str, pattern: str, new: str) -> None:
+        """Replace the first match of a file, which must change it."""
         path = self.path / name
         text = path.read_text(encoding="utf-8")
-        assert old in text
-        path.write_text(text.replace(old, new, 1), encoding="utf-8")
+        edited = re.sub(pattern, new, text, count=1, flags=re.MULTILINE)
+        assert edited != text
+        path.write_text(edited, encoding="utf-8")
 
     def set_version(
         self, version: str, *names: str, lock_version: str | None = None
@@ -159,24 +160,33 @@ def _add_file(name: str) -> Callable[[PullRequest], None]:
     return _add
 
 
-def _edit(name: str, old: str, new: str) -> Callable[[PullRequest], None]:
-    return lambda change: change.edit(name, old, new)
+def _edit(name: str, pattern: str, new: str) -> Callable[[PullRequest], None]:
+    return lambda change: change.edit(name, pattern, new)
 
 
 @pytest.mark.parametrize(
     ("extra", "reason"),
+    # The files are the project's own, so no pattern here depends on a dependency's
+    # version, the words of a comment or what follows the version in the lockfile.
     [
-        (_edit("pyproject.toml", '"click>=8.3.1"', '"click>=8.3.2"'), "pyproject.toml"),
+        (_edit("pyproject.toml", '"click[^"]*"', '"click>=0"'), "pyproject.toml"),
         (
-            _edit("pyproject.toml", "dependencies = [", 'dependencies = [\n  "attrs",'),
+            _edit("pyproject.toml", r"^dependencies = \[", r'\g<0>"attrs", '),
             "pyproject.toml",
         ),
-        (_edit("pyproject.toml", "uv-build>=0.12.13", "uv-build>=0.1"), "pyproject"),
-        (_edit("pyproject.toml", "agent_discogs.cli:main", "evil:main"), "pyproject"),
+        (_edit("pyproject.toml", '"uv-build[^"]*"', '"uv-build>=0"'), "pyproject.toml"),
+        (
+            _edit("pyproject.toml", '"agent_discogs[^"]*:main"', '"evil:main"'),
+            "pyproject",
+        ),
         # Not part of the parsed document.
-        (_edit("pyproject.toml", "# Capped below", "# Kept below"), "pyproject.toml"),
-        (_edit("uv.lock", "sha256:", "sha256:0"), "uv.lock"),
-        (_edit("uv.lock", 'source = { editable = "." }\n', ""), "uv.lock"),
+        (_edit("pyproject.toml", r"\Z", "# A comment.\n"), "pyproject.toml"),
+        (_edit("uv.lock", "sha256:[0-9a-f]+", "sha256:0"), "uv.lock"),
+        # Whatever line follows the project's version.
+        (
+            _edit("uv.lock", r'(^name = "agent-discogs"\nversion = .*\n).*\n', r"\1"),
+            "uv.lock",
+        ),
         (_add_file("scripts/check_version_only.py"), "a file other than"),
         (_add_file(".github/workflows/ci.yml"), "a file other than"),
         (_add_file("src/agent_discogs/new\nfile.py"), "a file other than"),
@@ -228,11 +238,11 @@ def test_refuses_the_version_of_another_package(tmp_path: Path) -> None:
     change = PullRequest(tmp_path, "0.12.0.dev0")
     other = '[[package]]\nname = "other"\nversion = "0.12.0.dev0"\n\n'
     change.git("switch", "--quiet", "main")
-    change.edit("uv.lock", "[[package]]\n", f"{other}[[package]]\n")
+    change.edit("uv.lock", r"^\[\[package\]\]\n", rf"{other}\g<0>")
     change.commit()
     change.git("switch", "--quiet", "--force-create", "change")
     change.set_version("0.12.0", "pyproject.toml")
-    change.edit("uv.lock", 'version = "0.12.0.dev0"', 'version = "0.12.0"')
+    change.edit("uv.lock", r'^version = "0\.12\.0\.dev0"', 'version = "0.12.0"')
     change.commit()
     _refused(change.check(), "uv.lock")
 
@@ -316,9 +326,7 @@ class TestUnavailable:
         change.git("remote", "set-url", "origin", str(change.path / "nowhere"))
         _refused(change.check(), "could not check origin for tag v0.12.0")
 
-    def test_norun_git(
-        self, change: PullRequest, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_no_git(self, change: PullRequest, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setitem(GIT_ENV, "PATH", str(change.path))
         _refused(change.run("HEAD", "HEAD"), "git")
 
