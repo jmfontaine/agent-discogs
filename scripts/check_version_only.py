@@ -23,7 +23,9 @@ the merge counts, never the last commit alone:
   next patch, minor or major.
 
 Run the copy of this script on the base, as `ci.yml` and `just version-only`
-do, so that no pull request changes the rule that judges it.
+do, so that the old one judges a pull request that edits it. CI still takes
+`ci.yml` from the pull request, which can therefore change what is selected;
+`just version-only`, run from `main`, refuses such a pull request.
 """
 
 from __future__ import annotations

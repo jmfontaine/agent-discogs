@@ -36,8 +36,9 @@ jobs:
         id: select
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        # The script comes from the base, so a pull request cannot change the
-        # rule that judges it.
+        # The script comes from the base, so the old one judges a pull request
+        # that edits it. This workflow does not: an edit to this file can
+        # change the selection, which the review of the change must catch.
         run: |
           selected=full
           script="$RUNNER_TEMP/check_version_only.py"
