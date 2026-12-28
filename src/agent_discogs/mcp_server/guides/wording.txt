@@ -1,0 +1,516 @@
+How this server says what the shared advice says in commands and flags. Each entry is
+the spelling of the CLI's guides (-) and the one used here (+), as in a diff. The
+longest one that fits is used. A spelling can span lines, and part of a sentence.
+
+# Everywhere
+
+- ```bash
++ ```
+- the pressings skill
++ `get_guide {"guide": "pressings", "reference": "discogs-domain"}`
+- the marketplace skill
++ `get_guide {"guide": "marketplace", "reference": "discogs-domain"}`
+- `Notes:`
++ `notes`
+- `Main release:`
++ `main_release`
+- `Released:`
++ `released`
+- `Added:`
++ `added`
+- `Format:`
++ `formats`
+- `→ @m...`
++ `master`
+- `[@a...]`
++ `@a...`
+- `--release-type unofficial`
++ `release_type` "unofficial"
+- `--release-type official`
++ `release_type` "official"
+- `--release-type all`
++ `release_type` "all"
+- `--artist`
++ `artist`
+- `--barcode`
++ `barcode`
+- `--country`
++ `country`
+- `--format`
++ `format`
+- `--track`
++ `track`
+- `--year`
++ `year`
+- `search master`
++ `search` with `type` "master"
+- `search release`
++ `search` with `type` "release"
+- `get versions`
++ `get_versions`
+- `get stats`
++ `get_market_stats`
+- `get stats @r...`
++ `get_market_stats`
+- `price @r...`
++ `get_price_suggestions`
+- `tracks @r...`
++ `get_tracklist`
+- `get credits @r...`
++ `get_details` with `include` ["credits"]
+- `get release @r... -v`
++ `get_details` with `include` ["notes"]
+- `get inventory`
++ `get_seller_inventory`
+- `get versions --market`
++ `get_versions` with `market`
+- `get wantlist --for-sale`
++ `get_wantlist` with `for_sale`
+- `get collection --value`
++ `get_collection_value`
+- agent-discogs get master @m3719
++ get_details {"refs": ["@m3719"]}
+- agent-discogs tracks @r865067
++ get_tracklist {"refs": ["@r865067"]}
+- agent-discogs tracks @r847868 @r865067
++ get_tracklist {"refs": ["@r847868", "@r865067"]}
+- agent-discogs get versions @m3719 --limit 100
++ get_versions {"ref": "@m3719", "limit": 100}
+- agent-discogs get releases @l647 --owned --limit 100
++ get_releases {"ref": "@l647", "owned": true, "limit": 100}
+- agent-discogs search release --barcode "606949235024" --release-type all
++ search {"type": "release", "barcode": "606949235024", "release_type": "all"}
+
+# core: Refs
+
+- Views print the refs of artists, labels, members and credited people (`get credits`): pass them on without a search. Numeric IDs also work. `get list` takes the number `get lists` prints.
++ Answers give the refs of artists, labels, members and credited people: pass them on without a search. A number without its letter is refused. Only a list has none: `get_lists` gives its `id` and takes it as `list_id`.
+- Discography: `get releases @a... --sort year`. Label catalogue: `get releases @l...`. From a band to solo work: the refs in `Members:` of `get artist`. An engineer, the newest additions: `--ref search-patterns`.
++ Discography or label catalogue: `get_releases`. From a band to solo work: the `members` that `get_details` gives. An engineer: G1 below. The newest additions: `search {"type": "release", "artist": "Nine Inch Nails", "sort": "date_added", "desc": true}`, an order Discogs does not document, so check `added` in `get_details`. Those since a day: I3 below.
+
+# core: What the Discogs API cannot answer
+
+- `price @r...` gives suggestions for some grades and the lowest ask. Sales are on the discogs.com page (`url` in `get release @r... --json`).
++ `get_price_suggestions` gives suggestions for some grades and the lowest ask. Sales are on the discogs.com page (`url` in `get_details`).
+- `get inventory <username>`
++ `get_seller_inventory`
+- No alerts, and the CLI never polls. Rerun later: `get wantlist --for-sale --max-requests 60`, `search release ... --added-since YYYY-MM-DD`; `--max-age 10m` for recent prices.
++ No alerts, and this server never polls. Call again later: `get_wantlist` with `for_sale`, `search` with `added_since`; `max_age_seconds` 600 for recent prices.
+- agent-discogs only reads. The user does it on discogs.com; read the result with `--fresh`.
++ This server only reads. The user does it on discogs.com; read the result with `cache` "fresh".
+
+# core: Terms Risks and Reporting Results
+
+- `--ref responsible-use`
++ `get_guide {"guide": "core", "reference": "responsible-use"}`
+- (`search` defaults to `--release-type official`)
++ (`search` defaults to `release_type` "official")
+- `owned ?` or `wanted ?` rows
++ rows whose `owned` or `wanted` is null
+- Give the count you read; `≤N` is an upper bound.
++ Give the count you read; `total_items` is no count of matches when `total_items_is_upper_bound` is true.
+- `--ref discogs-domain`, Checking a Source.
++ Checking a Source in `get_guide {"guide": "core", "reference": "discogs-domain"}`.
+- and a `Next page:`, say
++ and a call in `next`, say
+
+# core/discogs-domain
+
+- (`4.43/5 (602 votes)`, JSON `community.votes`)
++ (`rating` and `votes` in `community`)
+- quote it whole, `--genre "Folk, World, & Country"`. Text views separate genres and styles with `;`; `--json` gives arrays.
++ give it whole, `genre` "Folk, World, & Country".
+- printed beside the ref: a performer's
++ given beside the ref: a performer's
+- which agent-discogs cannot read
++ which no tool here can read
+- How agent-discogs prints them (unknown parts and a year `0` left out): Dates, in the Output Conventions of SKILL.md.
++ In an answer, unknown parts and a year `0` are left out: `1994-05`.
+- Dates on the Packaging, pressings `--ref discogs-domain`.
++ Dates on the Packaging in `get_guide {"guide": "pressings", "reference": "discogs-domain"}`.
+
+# core/responsible-use
+
+- `--wait`, `--max-requests` and `--resume`; for bulk data, the dumps
++ Wait and go on as the answer advises; for bulk data, the dumps
+- A `backup` is such a file
++ A backup is such a file
+- a file with the refs or the catalog facts of a task; a `--resume` file deleted once its run is reported.
++ a file with the refs or the catalog facts of a task.
+
+# core/recommendations
+
+- How to use the collector profile (`agent-discogs profile show`) when an answer depends on taste. When to read it: Collector profile in `agent-discogs skills get core`.
++ How to use the preferences of the user when an answer depends on taste. "The profile" below is what they state or paste in this conversation. The collector profile is a file of the command line, which this server never reads.
+- When the profile could not be read, say so and relay the message: the user may have stated preferences you did not see.
++ When the user mentions a profile you have not seen, ask them to paste it.
+- To suggest or make a change to it: `--ref collector-profile`.
++ Only the user can change the file.
+- A `for sale:` price says nothing
++ The `lowest` price says nothing
+- An edition that is `not owned` can hold
++ An edition whose `owned` is 0 can hold
+- agent-discogs get owned @m3719
++ check_ownership {"refs": ["@m3719"]}
+- agent-discogs get inventory <seller> --condition VG+ --max-requests 60
++ get_seller_inventory {"username": "<seller>", "condition": "VG+", "max_requests": 60}
+- `--max-price` would hide
++ `max_price` would hide
+- `--sleeve` drops
++ `sleeve` drops
+- so check them without the flag.
++ so check them without the filter.
+
+# marketplace
+
+- `for sale: ... from`, `Lowest:`, a listing's price
++ `lowest`, a listing's `price`
+- `price @r...`, a line per grade | Not a sale. Says nothing about a grade that has no line
++ `suggestions`, an amount per grade | Not a sale. Says nothing about a grade that is left out
+- No command has it
++ No tool has it
+- **A grade with no line has no suggestion.**
++ **A grade that is left out has no suggestion.**
+- say which grade the line is for
++ say which grade the amount is for
+- `price` can print suggestions in one currency and `Lowest:` in another
++ `get_price_suggestions` can give suggestions in one currency and `lowest` in another
+- when `price` prints only `Mint (M): EUR 100.00` and `Lowest: GBP 5.00`
++ when the only suggestion is EUR 100.00 for `Mint (M)`, and `lowest` is GBP 5.00
+- Terms Risks in `core`
++ Terms Risks in `get_guide {"guide": "core"}`
+- **No command finds every seller
++ **No tool finds every seller
+- No command rates sellers
++ No tool rates sellers
+- `price` prints a suggestion only for
++ `get_price_suggestions` gives a suggestion only for
+
+# pressings: Masters, releases, versions
+
+- (a release row's `→ @m...`, or `search master`) and run `get versions @m...`
++ (`master` on a release row, or `search` with `type` "master") and call `get_versions`
+- [references/pressings-guide.md](references/pressings-guide.md) has
++ The reference `pressings-guide` has
+
+# pressings: Tasks
+
+- marking each row with your copies and your wantlist (needs a token or OAuth):
++ marking each row with the user's copies and wantlist (needs credentials that name a user):
+- each candidate's Matrix / Runout lines:
++ the Matrix / Runout of each candidate in `identifiers`:
+- Recipes for requests about pressings, by stable ID. The legend and the other skills' tasks are under Tasks in `agent-discogs skills get core`.
++ Recipes for requests about pressings, by stable ID. "Costly" means many requests.
+- agent-discogs search release --barcode "606949235024" --release-type all --owned --wanted
++ search {"type": "release", "barcode": "606949235024", "release_type": "all", "owned": true, "wanted": true}
+- Each row ends `· owned ×2 · not wanted` (`owned ?` or `wanted ?` when undecided) and names its album as `→ @m...`.
++ Each row has `owned`, a number of copies, and `wanted`, both null when undecided, and names its album as `master`.
+- agent-discogs search release --barcode "606949235024" --release-type all --owned --max-requests 3
++ search {"type": "release", "barcode": "606949235024", "release_type": "all", "owned": true, "max_requests": 3}
+- agent-discogs get owned @r847868 <other edition>
++ check_ownership {"refs": ["@r847868", "<other edition>"]}
+- A read the cap stopped exits 0 and says so (`the collection read stopped at --max-requests 3 (100 of 150 records read)`): an `owned` row is yours, though its count may be short, and an `owned ?` row is *unresolved*, never "not owned". `get owned` decides it for the refs you name, whatever the size of the collection. Running the capped search again also helps: it reads on past the cached pages.
++ A read the cap stopped says so in `collection`: a row with a number is the user's, though the count may be short, and a row with null is *unresolved*, never "not owned". `check_ownership` decides it for the refs you name, whatever the size of the collection. Making the capped call again also helps: it reads on past the cached pages.
+- agent-discogs search release --artist "Nine Inch Nails" --barcode "<etching>" --release-type all
++ search {"type": "release", "artist": "Nine Inch Nails", "barcode": "<etching>", "release_type": "all"}
+- agent-discogs get identifiers @r847868 @r352665
++ get_details {"refs": ["@r847868", "@r352665"], "include": ["identifiers"]}
+- agent-discogs get versions @m3719 --sort released --limit 100
++ get_versions {"ref": "@m3719", "sort": "released", "limit": 100}
+- agent-discogs search release "The Downward Spiral" --artist "Nine Inch Nails" --limit 100
++ search {"type": "release", "query": "The Downward Spiral", "artist": "Nine Inch Nails", "limit": 100}
+- agent-discogs get release @r847868 @r352665 -c -v
++ get_details {"refs": ["@r847868", "@r352665"], "include": ["notes", "credits", "identifiers", "companies"]}
+- agent-discogs search release --catno "INT-92346" --label "Nothing Records"
++ search {"type": "release", "catno": "INT-92346", "label": "Nothing Records"}
+- agent-discogs get release @r847868 -v
++ get_details {"refs": ["@r847868"], "include": ["notes", "identifiers"]}
+- `-v` adds `Notes:`, the credits, the identifiers (barcodes, matrix/runout, label codes) and the companies; `get identifiers @r...` prints the identifiers alone.
++ The identifiers are barcodes, matrix/runout and label codes. `include` can name `credits`, `companies` and `images` too.
+- agent-discogs search release --barcode "606949235024" --release-type all --limit 100
++ search {"type": "release", "barcode": "606949235024", "release_type": "all", "limit": 100}
+- agent-discogs get release @r847868 <other edition> -c -v
++ get_details {"refs": ["@r847868", "<other edition>"], "include": ["notes", "credits", "identifiers", "companies"]}
+- add every edition listed, after any `Next page:`.
++ add every edition listed, on every page, 50 refs a call at most.
+- the runout against `Matrix / Runout:`, the sleeve against the catalog number, format, country and `Notes:` (`--json` adds the image URLs, and every label and catalog number: text shows the first).
++ the runout against the Matrix / Runout in `identifiers`, the sleeve against the format, the country, `notes`, and every label and catalog number in `labels`.
+- no command compares a photo
++ no tool compares a photo
+- agent-discogs search release "The Downward Spiral" --artist "Nine Inch Nails" --release-type all
++ search {"type": "release", "query": "The Downward Spiral", "artist": "Nine Inch Nails", "release_type": "all"}
+- agent-discogs get release @r847868 @r352665 -c
+- agent-discogs tracks @r847868
++ get_tracklist {"refs": ["@r847868", "@r352665"]}
+- `-c` prints each release's `Tracks: 14 (65:01)`: match it against the files' count and total time.
++ This server cannot read the folder: ask the user for the number of files and their lengths. Count the tracks of each release: each part of a suite is one, a heading none. Then add up the durations, a suite's once: its own, or those of its parts (Durations in `get_guide {"guide": "tracks", "reference": "track-research"}`). Give no total when an untimed track leaves a gap.
+- After an interruption, rerun the batch as it was: the barcodes still cached cost nothing.
++ After an interruption, make the same calls again: the barcodes still cached cost nothing.
+- agent-discogs get release @r352665 --master-year
++ get_details {"refs": ["@r352665"], "master_year": true}
+- `Master: @m3719 (1994)` answers with the year
++ `master` "@m3719" with `master_year` 1994 answers with the year
+- **`Master: @m3719` alone**
++ **`master`, with no `master_year` and no `master_year_error`**
+- **`Master: @m3719 · ✗ <why>`**, or a `✗` block in place of the release: the lookup failed, which says nothing about the date. Follow the error (`agent-discogs skills get core --ref errors`).
++ **`master_year_error`**, or an `error` in place of the release: the lookup failed, which says nothing about the date. Follow its `advice`.
+- **No `Master:` line**
++ **No `master`**
+
+# pressings/pressings-guide
+
+- the `Main release:` line of `get master @m...`, chosen
++ the `main_release` that `get_details` gives for the master, chosen
+- `search master` → `get versions @m3719`, narrowed
++ `search` with `type` "master", then `get_versions`, narrowed
+- `search release` with the title and `--artist`: rows
++ `search` with `type` "release", the title and `artist`: rows
+- `get release @r847868`, `tracks @r847868`
++ `get_details`, `get_tracklist`
+- The commands and their cost are in task A3 of SKILL.md.
++ The calls are in task A3 of `get_guide {"guide": "pressings"}`.
+- `get versions @m3719 --sort released --limit 100`, to the last page
++ `get_versions {"ref": "@m3719", "sort": "released", "limit": 100}`, to the last page
+- `search release "<title>" --artist "<name>"`, and read
++ `search` with `type` "release", the title and `artist`, and read
+- `get release @r... @r... -c -v`. `Released:` can hold
++ `get_details`, with `include`. `released` can hold
+- agent-discogs search release --catno "INT-92346"
++ search {"type": "release", "catno": "INT-92346"}
+- agent-discogs search release --barcode "606949235024"
++ search {"type": "release", "barcode": "606949235024"}
+- agent-discogs search release --artist "Human League" --barcode "A3 TOWNHOUSE" --country UK --format LP --release-type all
++ search {"type": "release", "artist": "Human League", "barcode": "A3 TOWNHOUSE", "country": "UK", "format": "LP", "release_type": "all"}
+- The parentheses after a `Matrix / Runout:` or SID line usually name its side and variant; without them, do not guess
++ The `description` of a Matrix / Runout or a SID code usually names its side and variant; without one, do not guess
+- Text shows the first label only: read every label and catalog number in `labels`, with `--json`, before you call a sleeve different.
++ Read every label and catalog number in `labels` before you call a sleeve different.
+- An empty field or `(no companies listed)` is missing evidence
++ A field that is left out is missing evidence
+- agent-discogs get release @r847868 @r352665 -c -v    # step 3; add --json for every label
++ get_details {"refs": ["@r847868", "@r352665"], "include": ["notes", "credits", "identifiers", "companies"]}    # step 3
+- agent-discogs get release @r847868 @r352665 --include images --json   # photo URLs, to give the user
++ get_details {"refs": ["@r847868", "@r352665"], "include": ["images"]}    # links to the photos, to give the user
+- `get label @l27576` cuts it at 300 characters, `--json --full` does not.
++ `get_details` cuts it at 300 characters, and the label's page (`url`) has all of it.
+
+# pressings/discogs-domain
+
+- are in core's `references/discogs-domain.md`; condition grades in the marketplace skill.
++ are in `get_guide {"guide": "core", "reference": "discogs-domain"}`; condition grades in `get_guide {"guide": "marketplace", "reference": "discogs-domain"}`.
+- `get release` prints each entry as
++ `get_details` gives `formats`, with each entry as
+- Search, `releases` and `versions` rows keep
++ The rows of `search`, `get_releases` and `get_versions` keep
+- Release Dates in core's `--ref discogs-domain`.
++ Release Dates in `get_guide {"guide": "core", "reference": "discogs-domain"}`.
+- (the default of `search`; `get versions` and `get collection` default to `all`)
++ (the default of `search`; `get_versions` and `get_collection` keep every release by default)
+- `--release-type all --format "Partially Unofficial"`
++ `release_type` "all" and `format` "Partially Unofficial"
+- A search row ends in `→ @m...` (JSON `master`); `get release` prints `Master: @m...`. The text rows of `get collection`, `--distinct release` included, never name the master: add `--json` and read `master` there, instead of looking up each release. (`--distinct master` names it in text too, but its rows are albums: keep the candidates one per release.)
++ It is the `master` of a row of `search`, `get_collection` or `analyze_collection`, and of `get_details`. (With `group_by` "master" a row is an album: keep the candidates one per release.)
+- `get versions @m... --release-type official --limit 5 --json` is a client-side scan: 1 request
++ `get_versions {"ref": "@m3719", "release_type": "official", "limit": 5}` filters the list here: 1 request
+- read on with `next_cursor` (`--after <next_cursor>`; as text, run the printed command) until another row comes or `next_cursor` is `null`.
++ make the call in `next` until another row comes or `next` is null.
+- (`next_cursor` `null`, not `capped`)
++ (`next` null, and no `stop`)
+- (`--max-requests`, a 429)
++ (its `stop` says why)
+- (`search master "<title>" --artist "<name>"`, `search release --track "<track>" --artist "<name>"`)
++ (`search` with `artist` and the title, then with `artist` and a `track`)
+
+# tracks
+
+- Releases with the artist in the header only
++ Releases that name the artist only in the `artists` of the release
+- both answer `search artist "Coil"`
++ both answer a `search` for Coil with `type` "artist"
+- `--artist "<name>"`
++ `search` with `artist`
+- `--credit "<name>"`
++ `search` with `credit`
+- `get releases @a... --role <word>`
++ `get_releases` with `role`
+- Recipes for requests about tracks, by stable ID. The legend and the other skills' tasks are under Tasks in `agent-discogs skills get core`.
++ Recipes for requests about tracks, by stable ID. "Costly" means many requests.
+- agent-discogs search release --track "Hurt" --artist "Nine Inch Nails" --release-type all --limit 100
++ search {"type": "release", "track": "Hurt", "artist": "Nine Inch Nails", "release_type": "all", "limit": 100}
+- `search master --track ...` gives one row per album
++ `type` "master" gives one row per album
+- agent-discogs search master --artist "Nine Inch Nails" --format Album --limit 100
++ search {"type": "master", "artist": "Nine Inch Nails", "format": "Album", "limit": 100}
+- agent-discogs search master --artist "Nine Inch Nails" --format Maxi-Single --limit 100
++ search {"type": "master", "artist": "Nine Inch Nails", "format": "Maxi-Single", "limit": 100}
+- agent-discogs get master @m52597
++ get_details {"refs": ["@m52597"]}
+- agent-discogs search release --track "Memorabilia" --artist "Nine Inch Nails" --format Album --limit 100
++ search {"type": "release", "track": "Memorabilia", "artist": "Nine Inch Nails", "format": "Album", "limit": 100}
+- agent-discogs get versions @m3719 --country Japan --limit 100
++ get_versions {"ref": "@m3719", "country": "Japan", "limit": 100}
+- agent-discogs tracks @r4672193
++ get_tracklist {"refs": ["@r4672193"]}
+- agent-discogs search release --track "Dead Souls" --artist "Nine Inch Nails" --title "The Downward Spiral" --release-type all --limit 100
++ search {"type": "release", "track": "Dead Souls", "artist": "Nine Inch Nails", "title": "The Downward Spiral", "release_type": "all", "limit": 100}
+- agent-discogs search release --track "Dead Souls" --credit "Nine Inch Nails" --limit 100
++ search {"type": "release", "track": "Dead Souls", "credit": "Nine Inch Nails", "limit": 100}
+- agent-discogs get releases @a3857 --role Appearance --limit 100 --max-requests 60
++ get_releases {"ref": "@a3857", "role": "Appearance", "limit": 100, "max_requests": 60}
+- agent-discogs tracks @r801435
++ get_tracklist {"refs": ["@r801435"]}
+- `--role Appearance` keeps
++ `role` "Appearance" keeps
+- The tracklist names the artist of each track: `4. Nine Inch Nails [@a3857] - Dead Souls (4:52)`. A track by someone else that only covers or samples the artist can be listed too: the ref before the title decides.
++ The tracklist names the `artists` of each track: `@a3857` on track 4, Dead Souls. A track by someone else that only covers or samples the artist can be listed too: the ref in `artists` decides.
+- under `--artist "<name>" --format Compilation`
++ under `search` with `artist` and `format` "Compilation"
+- agent-discogs search release --artist "King Crimson" --credit "Jon Anderson" --limit 100
++ search {"type": "release", "artist": "King Crimson", "credit": "Jon Anderson", "limit": 100}
+- agent-discogs get credits @r1156598
++ get_details {"refs": ["@r1156598"], "include": ["credits"]}
+- agent-discogs tracks @r1156598
++ get_tracklist {"refs": ["@r1156598"]}
+- `Vocals: ..., Jon Anderson [@a...] (Ba)` is a guest
++ Under `Vocals`, Jon Anderson with `tracks` "Ba" is a guest
+- With no positions after a name, do not
++ With no `tracks` beside a name, do not
+- is in the release's header or before the track title instead
++ is in the `artists` of the release or of the track instead
+- agent-discogs search master --track "Hurt" --artist "Nine Inch Nails" --limit 100
++ search {"type": "master", "track": "Hurt", "artist": "Nine Inch Nails", "limit": 100}
+- agent-discogs get master @m3719 @m3755
++ get_details {"refs": ["@m3719", "@m3755"]}
+- agent-discogs get versions @m3719 --year 2005 --limit 100
++ get_versions {"ref": "@m3719", "year": 2005, "limit": 100}
+- `get master` shows the tracklist
++ `get_details` gives a master the tracklist
+- agent-discogs get releases @a3857 --role Remix --limit 100 --max-requests 60
++ get_releases {"ref": "@a3857", "role": "Remix", "limit": 100, "max_requests": 60}
+- agent-discogs get versions @m53966 --limit 100
++ get_versions {"ref": "@m53966", "limit": 100}
+- agent-discogs get credits @r97226
++ get_details {"refs": ["@r97226"], "include": ["credits"]}
+- agent-discogs tracks @r97226
++ get_tracklist {"refs": ["@r97226"]}
+- `Remix [Reproduced By]: Nine Inch Nails [@a3857] (1 to 4, 6)`: the name on the `Remix` line made the remix.
++ Under `Remix [Reproduced By]`, `@a3857` has `tracks` "1 to 4, 6": the name under a `Remix` role made the remix.
+- `--role Remix` answers G10
++ `role` "Remix" answers G10
+- agent-discogs search release --track "Closer" --artist "Nine Inch Nails" --format Maxi-Single --limit 100
++ search {"type": "release", "track": "Closer", "artist": "Nine Inch Nails", "format": "Maxi-Single", "limit": 100}
+- agent-discogs get release @r4403 -v
++ get_details {"refs": ["@r4403"], "include": ["notes", "credits"]}
+- `Remix: ..., Coil [@a...] (2), Danny Hyde [@a...] (2)` with `2. Closer (Precursor)` means
++ Under `Remix`, Coil and Danny Hyde both have `tracks` "2", which is `Closer (Precursor)`. It means
+- add `--credit "Coil"` to the search. Repeat with `--format Album` and `Single`, and with `--credit "Nine Inch Nails"` in place of `--artist`
++ add `credit` "Coil" to the search. Repeat with `format` "Album" and "Single", and with `credit` "Nine Inch Nails" in place of `artist`
+
+# tracks/track-research
+
+- Tracks where X is on the `Remix` line; their artist
++ Tracks where X is under the `Remix` role; their artist
+- The other names on the `Remix` line, with their positions
++ The other names under the `Remix` role, with their `tracks`
+- the `Remix` line (who), its positions (which tracks), and
++ the names under the `Remix` role (who), their `tracks` (which tracks), and
+- **Index line** (`Lizard`)
++ **Index row** (`Lizard`)
+- with or without an index line;
++ with or without an index row;
+- **An index line's duration**
++ **An index row's duration**
+- If the line and a part are untimed
++ If the row and a part are untimed
+- | Missing | No line |
++ | Missing | No name |
+- The recipes that use these rules are in the Tasks of SKILL.md.
++ The recipes that use these rules are the Tasks of `get_guide {"guide": "tracks"}`.
+- `search master --artist "<name>" --format Album --limit 100`, then
++ `search` with `type` "master", `artist` and `format` "Album", then
+- `tracks` of the baseline
++ `get_tracklist` of the baseline
+- `search release --track "<title>" --release-type all`, once with `--artist` and once with `--credit`
++ `search` with `type` "release", `track` and `release_type` "all", once with `artist` and once with `credit`
+- the `Main release:` line of `get master @m...`. A bonus
++ the `main_release` that `get_details` gives for it. A bonus
+- `search master --track "<title>" --artist "<name>" --limit 100`: one row
++ `search` with `type` "master", `track` and `artist`: one row
+- `get master @m...`: the main
++ `get_details` of a master: the main
+- `get versions @m... --limit 100`: the editions
++ `get_versions`: the editions
+- `tracks @r... @r...`: the tracklists that decide, any number of refs, 1 request each.
++ `get_tracklist`: the tracklists that decide, up to 50 refs a call, 1 request each.
+- `search release --track "<title>" --title "<album>"` returns
++ `search` with `type` "release", `track` and `title` returns
+- their rows do not end in `→ @m...`.
++ their rows have no `master`.
+- `tracks`, `get credits` and `get release` of one ref
++ `get_tracklist` and `get_details` of one ref
+- the first costs 1 request, the others none while it is cached.
++ the first costs 1 request, the other none while it is cached.
+- A suite prints as an index line with its parts indented under it. From `tracks @r1156598`:
++ A suite is one row that holds its parts. The one of `@r1156598`, with the parts indented:
+- With `--json` it has `"type": "index"` and its parts are in `sub_tracks`: walk them too.
++ It has `"type": "index"`, and its parts are in `sub_tracks`: walk them too.
+- (parts); `pos` with `--json`. It means
++ (parts), in `pos`. It means
+- read `Format:` in `get release`.
++ read `formats` in `get_details`.
+- **Track artist**: `4. <artist> [@a...] - <title>` on a release by several artists. With none, the artist is the release's, in the header.
++ **Track artist**: in the `artists` of the track, on a release by several artists. With none, the artist is the release's.
+- Count from `tracks @r... --json`.
++ Count from `get_tracklist`.
+- **`get release @r... -c` gives none**: `Tracks: 12 (42:00)` counts every part and silence.
++ **The number of rows gives none**: every part and silence is one.
+- `get credits @r...` prints a line per role. From `@r1156598`:
++ `get_details` with `include` ["credits"] gives the names under each role, with a `ref` and, in `tracks`, the positions. Below, such an entry is written `<role>: <name> [<ref>] (<tracks>)`. From `@r1156598`:
+- `get credits @r... --json` keeps `name` and `tracks` apart.
++ the answer keeps `name` and `tracks` apart.
+- Read every line that starts with the role.
++ Read every role that starts with it.
+- `get credits @r... --json --full` keeps them, under `track_credits`, and any ANV, in `name_variation`.
++ No tool shows them, nor the name variation a credit prints: the release's page (`url`) does.
+- agent-discogs search artist --anv "David Robert Jones"
++ search {"type": "artist", "anv": "David Robert Jones"}
+- agent-discogs get artist @a10263                         # profile, sites, members
+- agent-discogs get artist @a10263 --json --full           # only for its links: aliases, groups
++ get_details {"refs": ["@a10263"]}    # profile, sites, members
+- `--json --full` holds only the links contributors made.
++ aliases and groups are on the artist's page (`url`), not in an answer, and that page holds only the links contributors made.
+- A link or profile in the artist details
++ A link on the artist's page, or the `profile`
+- (`get release @r... --json --include images`)
++ (`get_details` with `include` ["images"] gives the links)
+- `get releases @a... --role Remix`
++ `get_releases` with `role` "Remix"
+- `search release --artist "X" --track "<title>"`
++ `search` with `artist` and `track`
+- `get release @r... -c` prints no total when an untimed track leaves a gap.
++ Give no total when an untimed track leaves a gap.
+- a scan stopped by `--max-requests`
++ a call stopped by `max_requests`
+- as the apostrophe in SKILL.md shows
++ as the apostrophe in `get_guide {"guide": "tracks"}` shows
+- pass them to one `tracks` command, and put `--wait` first or cap it with `--max-requests` for more than a minute's allowance.
++ pass them to `get_tracklist`, 50 a call at most, and make the call in `next` a minute later when they are more than the minute allows.
+
+# collection
+
+- agent-discogs get collection --folder "<folder>" --fields --json --limit 100
++ get_collection {"folder": "<folder>", "custom_fields": true, "limit": 100}
+- agent-discogs price @r847868 @r352665
++ get_price_suggestions {"refs": ["@r847868", "@r352665"]}
+- agent-discogs get collection --json --limit 100
++ get_collection {"limit": 100}
+- agent-discogs get stats @r847868 @r352665 --currency USD
++ get_market_stats {"refs": ["@r847868", "@r352665"], "currency": "USD"}
+- Each row ends in its ownership mark. Read every `Next page:`, then group
++ Each row has `owned`. Follow `next` to the end, then group
+- both `· owned ×2`
++ both with `owned` 2
+- `· not owned` releases
++ releases whose `owned` is 0
+- agent-discogs get collection --count-by label --top 5
++ analyze_collection {"view": "counts", "count_by": "label", "top": 5}

@@ -412,7 +412,7 @@ def test_marks_need_a_user_and_say_how_to_do_without(
         assert "name an app, not a user" in error["message"]
         assert "the call needs no user" in error["advice"]
         # A failed call has every field of an answer: none of them can say anything.
-        listed = set(TOOLS[tool].answer.model_fields)
+        listed = set((TOOLS[tool].listing().output_schema or {})["properties"])
         assert set(result.structured_content) == listed
         added = listed - set(Answer.model_fields)
         assert {result.structured_content[field] for field in added} == {None}

@@ -171,6 +171,7 @@ ignore-names = [
   "may_be_low",             # a field of the MCP output schema that only clients read, invisible to deadcode
   "_a_price_is_for_sale",   # pydantic runs a validator by decorator, invisible to deadcode
   "_goes_together",
+  "_needs_its_guide",
   "_no_useless_cap",
   "_one_cache_policy",
   "_one_list_has_no_pages",

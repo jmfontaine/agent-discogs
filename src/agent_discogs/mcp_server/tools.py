@@ -1,8 +1,10 @@
 """The tools a client can discover, and what a call to one of them does.
 
-`Tool.call()` is the same for every tool: it checks the arguments, runs the lookup in an
-`Invocation` of its own, turns what failed into a result a client can act on, and gives
-the answer twice, as structured content and as text."""
+`Tool.call()` is the same for every lookup: it checks the arguments, runs the lookup in
+an `Invocation` of its own, turns what failed into a result a client can act on, and
+gives the answer twice, as structured content and as text. `GuideTool` reads the guides
+in the package. It opens no `Invocation`, so it has no way to the credentials, the cache
+or Discogs."""
 
 from __future__ import annotations
 
@@ -17,12 +19,14 @@ from pydantic import ValidationError
 from agent_discogs import sanitize
 from agent_discogs.client import Invocation
 from agent_discogs.errors import classify
+from agent_discogs.guides import UnknownGuideError
 from agent_discogs.mcp_server import (
     analysis,
     batches,
     collection,
     details,
     discographies,
+    guidance,
     lists,
     marketplace,
     ownership,
@@ -200,7 +204,74 @@ def _refusal(exc: ValidationError, known: list[str]) -> Fault:
     )
 
 
-TOOLS: dict[str, Tool[Any, Any]] = {
+class GuideTool:
+    """`get_guide`. A guide is long and is prose, so an answer is one text: there is no
+    structured content, which would send it a second time."""
+
+    name = guidance.NAME
+    description = guidance.DESCRIPTION
+    arguments = guidance.Arguments
+
+    def listing(self) -> types.Tool:
+        """What `tools/list` says."""
+        return types.Tool(
+            name=self.name,
+            title=guidance.TITLE,
+            description=self.description,
+            input_schema=self.arguments.model_json_schema(),
+            annotations=types.ToolAnnotations(
+                read_only_hint=True, idempotent_hint=True, open_world_hint=False
+            ),
+        )
+
+    def call(
+        self,
+        given: dict[str, Any],
+        cancelled: threading.Event,  # noqa: ARG002  # called as `Tool.call()` is
+    ) -> types.CallToolResult:
+        """A guide, one of its references, or the list of both."""
+        try:
+            text = guidance.read(self.arguments.model_validate(given))
+        except ValidationError as exc:
+            return self._failure(_refusal(exc, list(self.arguments.model_fields)))
+        except UnknownGuideError as exc:
+            return self._failure(_unknown(exc))
+        return types.CallToolResult(content=[types.TextContent(type="text", text=text)])
+
+    def _failure(self, fault: Fault) -> types.CallToolResult:
+        text = f"{self.name}:\nFailed ({fault.code}): {fault.message}\n{fault.advice}"
+        return types.CallToolResult(
+            content=[types.TextContent(type="text", text=text)], is_error=True
+        )
+
+
+def _unknown(exc: UnknownGuideError) -> Fault:
+    """A name that is no guide's or no reference's. It is not quoted: a caller may have
+    tried a path."""
+    if exc.reference is None:
+        problem = f"guide: there is none with that name. There is {_all(exc)}."
+    elif exc.available:
+        problem = (
+            f"reference: the guide `{exc.name}` has none with that name. It has "
+            f"{_all(exc)}."
+        )
+    else:
+        problem = f"reference: the guide `{exc.name}` has none."
+    return Fault(
+        code="invalid_argument",
+        message=problem,
+        advice="Call the tool without arguments for the list of the guides and their "
+        "references. It reads those and no other file.",
+        retryable=False,
+        retry_after=None,
+    )
+
+
+def _all(exc: UnknownGuideError) -> str:
+    return ", ".join(f"`{name}`" for name in exc.available)
+
+
+TOOLS: dict[str, Tool[Any, Any] | GuideTool] = {
     tool.name: tool
     for tool in (
         Tool(
@@ -329,5 +400,6 @@ TOOLS: dict[str, Tool[Any, Any]] = {
             run=analysis.get_collection_value,
             summarize=analysis.summarize_value,
         ),
+        GuideTool(),
     )
 }

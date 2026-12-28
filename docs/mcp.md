@@ -58,11 +58,32 @@ For pipx, the command is `pipx` and the arguments are `run`, `--spec`, `agent-di
 - **stdin** carries the client's messages. When the client closes it, the server stops and exits 0. Ctrl-C stops it too.
 - **stderr** carries log lines, such as a warning about a malformed message. It is not a sign of failure.
 
-Starting the server and discovering it reads no credentials and no cache, and sends nothing to Discogs. A tool call uses the same [credentials](../README.md#authentication) and the same [cache](caching-and-budget.md) as the commands. No tool takes credentials, logs in, or clears the cache: the user does that with the commands.
+Starting the server and discovering it reads no credentials and no cache, and sends nothing to Discogs. A lookup uses the same [credentials](../README.md#authentication) and the same [cache](caching-and-budget.md) as the commands. No tool takes credentials, logs in, or clears the cache: the user does that with the commands.
 
 `mcp serve` takes no [global option](errors.md#a-global-option-with-mcp-serve). Under `AGENT_DISCOGS_DEBUG=1` it prints no debug panel, so a shell that exports it for the other commands does no harm.
 
 ## Tools
+
+Every tool but `get_guide` is a lookup in Discogs. [What every tool takes](#what-every-tool-takes) and [what every tool answers](#what-every-tool-answers) are about the lookups.
+
+### get_guide
+
+Reads the research guides that come with the server: which tool answers what, how to read a list to its end, what a match or a price proves, and when to warn the user about [Discogs' terms](responsible-use.md).
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `guide` | string | The guide to read, such as `core`. Without it, the answer is the list of the guides and their references, each with what it is for. |
+| `reference` | string | A reference of that guide, to read in place of it. It needs `guide`. |
+
+With `{"guide": "pressings", "reference": "pressings-guide"}` it answers with the rules for matching a copy to an edition. The answer is Markdown text alone, without structured content.
+
+The server's instructions tell an agent when to load a guide, so you do not have to ask for one. A simple lookup needs none.
+
+- The guides belong to the installed version. Upgrading agent-discogs upgrades them.
+- They give the same research advice and the same warnings as the guides that `agent-discogs skills list` names, but their examples are calls to these tools.
+- They say which steps this server cannot do: read the [collector profile](commands.md#profile), save [backups](backups.md), set credentials, clear the cache, or publish feedback. You do those in a terminal or in a browser.
+
+It reads no credentials, opens no cache and sends nothing to Discogs. It looks a name up in its list and in no other place, so it cannot read another file, your profile and your backups included. An unknown name is an `invalid_argument` that lists the names there are.
 
 ### get_details
 
@@ -801,7 +822,7 @@ There is one result, or an error: a value or a currency that cannot be read is a
 
 ## What every tool takes
 
-These arguments choose what one call may use. The next call starts from the defaults again.
+[`get_guide`](#get_guide) takes none of these. These arguments choose what one call may use. The next call starts from the defaults again.
 
 | Argument | Type | Meaning |
 |---|---|---|
@@ -833,7 +854,7 @@ The server checks for cancellation before each request, including after a cache 
 
 ## What every tool answers
 
-Each tool publishes its input and output schemas, so a client can discover all of the following.
+This is about the lookups: [`get_guide`](#get_guide) answers with text. Each lookup publishes its input and output schemas, so a client can discover all of the following.
 
 An answer comes in two forms with the same facts:
 

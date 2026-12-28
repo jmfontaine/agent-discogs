@@ -95,3 +95,17 @@ def test_only_the_name_of_a_guides_own_reference_is_taken(reference: str) -> Non
     error = caught.value
     assert (error.name, error.reference, error.available) == ("core", reference, _CORE)
     assert str(error) == (f"unknown reference {reference!r} in guide 'core': use a, b")
+
+
+def test_a_caller_reads_guides_of_its_own(tree: Path, tmp_path: Path) -> None:
+    own = tmp_path / "elsewhere"
+    (own / "mine" / "references").mkdir(parents=True)
+    (own / "mine" / "SKILL.md").write_text("description: Mine.\n")
+    (own / "mine" / "references" / "r.md").write_text("# R\n")
+    assert tree != own
+    assert [(g.name, g.description) for g in list_guides(own)] == [("mine", "Mine.")]
+    assert reference_names("mine", own) == ["r"]
+    assert read_guide("mine", root=own) == "description: Mine.\n"
+    assert read_reference("mine", "r", own) == "# R\n"
+    with pytest.raises(UnknownGuideError, match="use mine"):
+        read_guide("core", root=own)

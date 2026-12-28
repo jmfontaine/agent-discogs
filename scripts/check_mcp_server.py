@@ -12,11 +12,12 @@ launcher, here with the wheel `uv build` made::
     python scripts/check_mcp_server.py \\
         uvx --from "$(echo dist/*.whl)[mcp]" agent-discogs mcp serve
 
-First an SDK client starts the command, discovers the server and leaves. Then the
-script speaks to it directly, to see both streams whole: stdout must hold protocol
-messages only, with AGENT_DISCOGS_DEBUG set, and closing stdin must end the process
-with exit status 0. The server runs without credentials and must create no cache.
-Nothing is sent to Discogs.
+First an SDK client starts the command, discovers the server, reads its guides and
+leaves. A name that is no guide must be refused, a path included, and no answer may
+hold the collector profile of the home it runs in. Then the script speaks to the server
+directly, to see both streams whole: stdout must hold protocol messages only, with
+AGENT_DISCOGS_DEBUG set, and closing stdin must end the process with exit status 0. The
+server runs without credentials and must create no cache. Nothing is sent to Discogs.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -35,7 +37,11 @@ from pathlib import Path
 from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from agent_discogs.collector_profile import location
+
 DEFAULT = (str(Path(sys.executable).with_name("agent-discogs")), "mcp", "serve")
+# Written to the collector profile, and looked for in what the server says.
+PRIVATE = "PRIVATE-PROFILE"
 # A launcher may have to install the package first.
 SECONDS = 300
 
@@ -50,11 +56,54 @@ async def discover(command: list[str], env: dict[str, str]) -> None:
     async with asyncio.timeout(SECONDS), Client(stdio_client(server)) as client:
         found = client.server_info
         tools = (await client.list_tools()).tools
+        read = await read_guides(client, env)
     installed = version("agent-discogs")
     if found is None or (found.name, found.version) != ("agent-discogs", installed):
         fail(f"the server does not say it is agent-discogs {installed}: {found}")
     names = ", ".join(tool.name for tool in tools) or "none"
     print(f"discovery ok: agent-discogs {installed}, tools: {names}")
+    print(f"guides ok: {read} read, and nothing outside them")
+
+
+async def read_guides(client: Client, env: dict[str, str]) -> int:
+    """How many guides and references the server lists, all of which it can read."""
+
+    async def _ask(**given: str) -> tuple[bool, str]:
+        result = await client.call_tool("get_guide", given)
+        text = "".join(getattr(block, "text", "") for block in result.content)
+        if PRIVATE in text:
+            fail(f"get_guide {given} shows the collector profile")
+        return bool(result.is_error), text
+
+    failed, listed = await _ask()
+    names = re.findall(r"^- `([\w-]+)`: ", listed, re.MULTILINE)
+    pairs = re.findall(r'"guide": "([\w-]+)", "reference": "([\w-]+)"', listed)
+    if failed or not names or not pairs or version("agent-discogs") not in listed:
+        fail(f"get_guide does not list the guides of this version:\n{listed}")
+    given = [{"guide": name} for name in names]
+    given += [{"guide": guide, "reference": ref} for guide, ref in pairs]
+    for arguments in given:
+        failed, text = await _ask(**arguments)
+        if failed or not text.startswith("# "):
+            fail(f"get_guide {arguments} is no guide:\n{text}")
+    profile = location()
+    if not profile.is_relative_to(env["XDG_CONFIG_HOME"]):
+        fail(f"the server would look for the collector profile elsewhere: {profile}")
+    refused: list[dict[str, str]] = [
+        {"guide": "nope"},
+        {"guide": "review"},
+        {"guide": "/etc/passwd"},
+        {"guide": "../skills/core"},
+        {"guide": str(profile)},
+        {"guide": "core", "reference": "pressings-guide"},
+        {"guide": "core", "reference": "../../pressings/references/pressings-guide"},
+        {"guide": "core", "reference": str(profile.with_suffix(""))},
+    ]
+    for arguments in refused:
+        failed, text = await _ask(**arguments)
+        if not failed:
+            fail(f"get_guide {arguments} is not refused:\n{text}")
+    return len(given)
 
 
 def check_streams(command: list[str], env: dict[str, str]) -> None:
@@ -111,7 +160,11 @@ def check_streams(command: list[str], env: dict[str, str]) -> None:
 
 
 def main(command: list[str]) -> None:
-    with tempfile.TemporaryDirectory() as cache:
+    with tempfile.TemporaryDirectory() as cache, tempfile.TemporaryDirectory() as home:
+        os.environ["XDG_CONFIG_HOME"] = home
+        profile = location()
+        profile.parent.mkdir()
+        profile.write_text(PRIVATE, encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if not k.startswith("DISCOGS_")}
         env |= {"XDG_CACHE_HOME": cache, "AGENT_DISCOGS_DEBUG": "1"}
         asyncio.run(discover(command, env))
