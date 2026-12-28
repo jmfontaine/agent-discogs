@@ -61,7 +61,7 @@ def serve(ctx: click.Context) -> None:
     or have the client start one of these, which install nothing for good:
 
     \b
-      uvx --from "agent-discogs[mcp]" agent-discogs mcp serve
+      uvx --python ">=3.11" --from "agent-discogs[mcp]" agent-discogs mcp serve
       pipx run --spec "agent-discogs[mcp]" agent-discogs mcp serve
 
     Client configuration:

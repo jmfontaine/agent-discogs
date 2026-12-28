@@ -67,7 +67,13 @@ The installed skill is a thin pointer; the usage guides themselves ship inside t
 
 ### MCP server
 
-For an agent that cannot run shell commands, `agent-discogs mcp serve` serves a local MCP client over stdin and stdout. It needs the `mcp` extra, for example `pipx install "agent-discogs[mcp]"`. See [MCP server](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md) for the client configuration and what the server offers.
+A desktop agent that cannot run shell commands, such as Claude Desktop, can use Discogs through a local MCP server, which it starts itself with `agent-discogs mcp serve`. It needs the `mcp` extra:
+
+```bash
+uv tool install "agent-discogs[mcp]"   # or: pipx install "agent-discogs[mcp]"
+```
+
+The [MCP guide](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md) has the rest: [the setup of Claude Desktop](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md#set-up-claude-desktop) step by step, [`uvx`, `pipx run` and how to remove it](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md#install-launch-and-remove), [what your client can see](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md#what-your-client-can-see), [which clients work](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md#which-clients-work) and [troubleshooting](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md#troubleshooting). ChatGPT in a browser cannot use a local server.
 
 ## Authentication
 
@@ -194,7 +200,7 @@ Smart resolution: `get versions @r352665` auto-resolves the release to its maste
 
 - [Commands](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md): `search` (filters, sorting, client-side scans, `--added-since`, `--owned`, `--wanted`), `get` and its nouns (`get stats`, `get owned`, `get collection` and its filters, `get wantlist` and its `--for-sale` scan, `get inventory` and its grade, origin, price and `--in-wantlist` filters, `get lists` and `get list`), `tracks` / `price`, `auth`, `status`, `cache`, `profile`, `skills`, shell completion.
 - [Backups](https://github.com/jmfontaine/agent-discogs/blob/main/docs/backups.md): what `backup all` covers and leaves out, the file format, choosing lists, unattended use, partial success.
-- [MCP server](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md): the `mcp` extra, client configuration, what `mcp serve` offers and does with its streams.
+- [MCP server](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md): the setup of Claude Desktop and the ChatGPT desktop app, credentials, what a client can see, which clients work, troubleshooting, and each tool.
 - [JSON output](https://github.com/jmfontaine/agent-discogs/blob/main/docs/json-output.md): projections, `--full`, the pagination envelope, `owned` and `wanted` rows, collection rows, `get stats` and its `market` object, wantlist rows and their `market`, inventory listings and their `wantlist` object, lists and their items, non-ASCII and control-character escaping.
 - [Caching and request budget](https://github.com/jmfontaine/agent-discogs/blob/main/docs/caching-and-budget.md): `--cached` / `--fresh` / `--max-age`, cache errors, rate limits, what each command costs, `--max-requests`.
 - [Errors](https://github.com/jmfontaine/agent-discogs/blob/main/docs/errors.md): the error layout, error codes, and the 401, 429 and connection-error hints.

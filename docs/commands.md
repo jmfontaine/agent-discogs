@@ -893,7 +893,7 @@ These are instructions to the agent. The CLI records nothing about a session, se
 
 ## mcp
 
-`agent-discogs mcp serve` runs an MCP server on stdin and stdout, for the MCP client that starts it. It needs the extra `agent-discogs[mcp]` and takes no global option. See [MCP server](mcp.md) for the installation, the client configuration and what the server offers.
+`agent-discogs mcp serve` runs an MCP server on stdin and stdout, for the MCP client that starts it. It needs the extra `agent-discogs[mcp]` and takes no global option. See [MCP server](mcp.md) for the setup of a client, step by step, and what the server offers.
 
 ## Shell completion
 
