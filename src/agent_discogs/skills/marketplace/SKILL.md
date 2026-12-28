@@ -207,7 +207,7 @@ Status: works
 agent-discogs search release --barcode "765449234620" --release-type all --wanted --limit 100
 ```
 
-Candidates (A1): `wanted`, `not wanted`, `wanted ?` (undecided).
+For candidates see A1 in `pressings`. `wanted ?` means undecided.
 
 Cost: 1 (the search) + 1 (the username) + 1 per 100 wants.
 
