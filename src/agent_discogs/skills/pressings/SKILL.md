@@ -35,18 +35,12 @@ One tag, "Unofficial Release", covers bootlegs, counterfeits and pirate copies, 
 
 | Goal | Commands |
 |------|----------|
-| Compare pressings | `search master "<title>"` → `get versions @m...` |
-| Release → the other versions of its master | Copy `→ @m...` from any release row → `get versions @m...` |
 | Which pressings do I own or want? | `get versions @m... --owned --wanted` (no extra request) |
 | Which pressing is for sale, and cheapest? | `get versions @m... --format Vinyl --market --currency EUR --limit 20` (1 request per row on top of the page; no user needed); compare the `for sale:` tails. Discogs cannot sort versions by price |
 | Do I own any pressing of it? | `get owned @m...`: only the releases you own, from one read of your collection (needs a token or OAuth; `agent-discogs skills get collection`) |
 | Get original pressing | `search master "<title>"` → `get versions @m... --sort released --limit 100`, then compare the candidates as in A3: the first row is not the answer by itself |
-| What year does the master show? | `get release @r... --master-year` or `get master @m...`: not proof of the first issue, F2 |
 | Pick among look-alike rows | The rows cannot decide: compare the entries with the item, as in A7. `have N` and `want N` count the Discogs users who own or want a release, which says how scarce it may be, not which one is in hand |
-| Look up a catalog number | `search release --catno "INT-92346"` → `get release @r...` of each row |
-| Find by barcode or runout | `search release --barcode "606949235024"` (digits, no spaces); `search release --artist "Human League" --barcode "A3 TOWNHOUSE" --country UK --format LP --release-type all` (runout etching; try `TOWN HOUSE` too) → `get identifiers @r...` |
-| Compare several pressings cheaply | `get release @r... @r... @r... -c` in one command; `tracks @r...` only when the tracklist matters |
-| Identify the disc in hand (same catno, several pressings) | `get identifiers @r... @r...`, then A7 |
+| Find by barcode or runout | A1, A2 (digits without spaces; each spelling of an etching) |
 | Which of these are bootlegs? | `search release --artist "<name>" --release-type unofficial` lists the candidates; check each as [Unofficial releases](#unofficial-releases) says |
 
 References: `agent-discogs skills get pressings --ref pressings-guide` (originals, matching a copy) and `--ref discogs-domain` (formats, unofficial releases).
@@ -147,10 +141,10 @@ List the editions that share the barcode, then read what each entry says:
 
 ```bash
 agent-discogs search release --barcode "606949235024" --release-type all --limit 100
-agent-discogs get release @r847868 <other edition> -c -v
+agent-discogs get release @r847868 <other edition> -c --include identifiers --include companies --include notes --json --max-requests 20
 ```
 
-`<other edition>` is the ref of another row; add every edition listed, after any `Next page:`. Take each clue alone and note the entries it fits: the runout against `Matrix / Runout:`, the sleeve against the catalog number, format, country and `Notes:` (`--json` adds the image URLs, and every label and catalog number: text shows the first). Say where each clue comes from: the runout and the sleeve are what the user or a seller's photo shows, the entries what Discogs says of the edition. An entry that lists no runout is silent, not ruled out: only a documented mark the copy cannot have rules it out, and another stamper number alone is not one ([the checklist](references/pressings-guide.md#matching-a-copy-to-an-edition)).
+`<other edition>` is the ref of another row; add every edition listed, after any `Next page:`. Do not filter by what is in doubt, such as the catalog number. Take each clue alone and note the entries it fits: the runout against `identifiers`, the sleeve against `formats`, `country`, `notes` and every number in `labels`. Say where each clue comes from: the runout and the sleeve are what the user or a seller's photo shows, the entries what Discogs says of the edition. An entry that lists no runout is silent, not ruled out: only a documented mark the copy cannot have rules it out, and another stamper number alone is not one ([a worked comparison](references/pressings-guide.md#matching-a-copy-to-an-edition)). A ref from the `stop_reason` on was not compared: run those before you confirm.
 
 - **One entry fits both clues, and the copy contradicts every other**: *confirmed*. While a rival lists no runout and nothing else rules it out: *probable*, and name the rival.
 - **The runout fits only `@r847868`, the sleeve only the other edition**: *unresolved*. Say "The runout matches @r847868, but the catalog number on the sleeve matches ...; no edition I found has both", not either one alone. The photo may show another copy, the sleeve may be swapped, or Discogs may lack this variant. Ask for the runout, the disc's label and the sleeve of the same copy in one photo: it shows whether both clues belong together.
@@ -158,7 +152,7 @@ agent-discogs get release @r847868 <other edition> -c -v
 
 Why not the copy itself: Discogs describes editions, not the copy in hand or on sale, and no command compares a photo with an entry.
 
-Cost: 1 per 100 rows found + 1 per edition compared.
+Cost: 1 per 100 rows found + 1 per edition compared, 20 at most a command.
 
 Would need: identifiers and notes on search rows (Discogs API limit).
 

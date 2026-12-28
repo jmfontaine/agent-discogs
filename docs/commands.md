@@ -83,6 +83,8 @@ agent-discogs search release --artist "Human League" --barcode "A3 TOWNHOUSE" --
 
 Type a barcode as digits without spaces (`--barcode 602527826486`): `"6 02527 82648 6"` also matched an unrelated release. The value is matched as text, not as a number, so the barcode without its check digit (`60252782648`) found the same releases. Discogs writes some etchings in more than one way, so try each spelling (`TOWNHOUSE` and `TOWN HOUSE`): one can miss releases the other finds.
 
+A match is a lead, not proof of an edition, even when one row comes back. Contributors type the identifier text, pressings from different plants and reissues can share a barcode, a counterfeit copies it, and an entry can lack a mark that the copy has. [Matching a Copy to an Edition](../src/agent_discogs/skills/pressings/references/pressings-guide.md#matching-a-copy-to-an-edition) continues from this search: it narrows one barcode by format, country and catalog number, then compares the runouts and the plants of the releases left, for a copy they settle and for one they do not. `agent-discogs skills get pressings --ref pressings-guide` prints the same page, and [What commands cost](caching-and-budget.md#what-commands-cost) has the requests of each step.
+
 ### Sorting
 
 `search release ... --sort date_added` orders results by when they were added to Discogs; add `--desc` for newest first.
