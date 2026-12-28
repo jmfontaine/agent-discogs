@@ -963,7 +963,9 @@ A list ID is a number alone, and has no ref: `@l647` is a label.
 
 Without `list_id`, the tool needs credentials that name a user. The answer holds personal data: the name and description of each list, private ones included. It does not hold their items.
 
-With `list_id`, any credentials read a public list. Discogs shows a private one to its owner only: for anyone else the call fails, usually with `not_found`. The list comes whole for [one request](caching-and-budget.md#what-commands-cost), as the only entry of `results`, and `page` is null:
+With `list_id`, any credentials read a public list. Discogs shows a private one to its owner only. For anyone else the call usually fails with `not_found`, but it can also return `auth_required` even with valid credentials. To check them, ask for a [fresh lookup of a public release](#set-up-claude-desktop) with `get_details`.
+
+The list comes whole for [one request](caching-and-budget.md#what-commands-cost), as the only entry of `results`, and `page` is null:
 
 ```json
 {
