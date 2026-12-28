@@ -229,12 +229,12 @@ longest one that fits is used. A spelling can span lines, and part of a sentence
 + The identifiers are barcodes, matrix/runout and label codes. `include` can name `credits`, `companies` and `images` too.
 - agent-discogs search release --barcode "606949235024" --release-type all --limit 100
 + search {"type": "release", "barcode": "606949235024", "release_type": "all", "limit": 100}
-- agent-discogs get release @r847868 <other edition> -c -v
-+ get_details {"refs": ["@r847868", "<other edition>"], "include": ["notes", "credits", "identifiers", "companies"]}
+- agent-discogs get release @r847868 <other edition> -c --include identifiers --include companies --include notes --json --max-requests 20
++ get_details {"refs": ["@r847868", "<other edition>"], "include": ["identifiers", "companies", "notes"], "max_requests": 20}
+- A ref from the `stop_reason` on was not compared: run those before you confirm.
++ When the call stops, the refs of its `next` were not compared: read those before you confirm.
 - add every edition listed, after any `Next page:`.
 + add every edition listed, on every page, 50 refs a call at most.
-- the runout against `Matrix / Runout:`, the sleeve against the catalog number, format, country and `Notes:` (`--json` adds the image URLs, and every label and catalog number: text shows the first).
-+ the runout against the Matrix / Runout in `identifiers`, the sleeve against the format, the country, `notes`, and every label and catalog number in `labels`.
 - no command compares a photo
 + no tool compares a photo
 - agent-discogs search release "The Downward Spiral" --artist "Nine Inch Nails" --release-type all
@@ -261,12 +261,6 @@ longest one that fits is used. A spelling can span lines, and part of a sentence
 
 - the `Main release:` line of `get master @m...`, chosen
 + the `main_release` that `get_details` gives for the master, chosen
-- `search master` → `get versions @m3719`, narrowed
-+ `search` with `type` "master", then `get_versions`, narrowed
-- `search release` with the title and `--artist`: rows
-+ `search` with `type` "release", the title and `artist`: rows
-- `get release @r847868`, `tracks @r847868`
-+ `get_details`, `get_tracklist`
 - The commands and their cost are in task A3 of SKILL.md.
 + The calls are in task A3 of `get_guide {"guide": "pressings"}`.
 - `get versions @m3719 --sort released --limit 100`, to the last page
@@ -281,16 +275,16 @@ longest one that fits is used. A spelling can span lines, and part of a sentence
 + search {"type": "release", "barcode": "606949235024"}
 - agent-discogs search release --artist "Human League" --barcode "A3 TOWNHOUSE" --country UK --format LP --release-type all
 + search {"type": "release", "artist": "Human League", "barcode": "A3 TOWNHOUSE", "country": "UK", "format": "LP", "release_type": "all"}
-- The parentheses after a `Matrix / Runout:` or SID line usually name its side and variant; without them, do not guess
-+ The `description` of a Matrix / Runout or a SID code usually names its side and variant; without one, do not guess
-- Text shows the first label only: read every label and catalog number in `labels`, with `--json`, before you call a sleeve different.
-+ Read every label and catalog number in `labels` before you call a sleeve different.
-- An empty field or `(no companies listed)` is missing evidence
-+ A field that is left out is missing evidence
-- agent-discogs get release @r847868 @r352665 -c -v    # step 3; add --json for every label
-+ get_details {"refs": ["@r847868", "@r352665"], "include": ["notes", "credits", "identifiers", "companies"]}    # step 3
-- agent-discogs get release @r847868 @r352665 --include images --json   # photo URLs, to give the user
-+ get_details {"refs": ["@r847868", "@r352665"], "include": ["images"]}    # links to the photos, to give the user
+- (`--include notes`)
++ (`include` ["notes"])
+- agent-discogs search release --barcode "765449234620" --format CD --country US --catno "92346-2" --release-type all --limit 10
++ search {"type": "release", "barcode": "765449234620", "format": "CD", "country": "US", "catno": "92346-2", "release_type": "all", "limit": 10}
+- agent-discogs get release @r847868 @r10521246 @r12453760 -c --include identifiers --include companies --json --max-requests 10
++ get_details {"refs": ["@r847868", "@r10521246", "@r12453760"], "include": ["identifiers", "companies"], "max_requests": 10}
+- agent-discogs get release @r847868 @r12453760 -c --include images --json
++ get_details {"refs": ["@r847868", "@r12453760"], "include": ["images"]}
+- any from the `stop_reason` on are rivals
++ any in the `next` of a call that stopped are rivals
 - `get label @l27576` cuts it at 300 characters, `--json --full` does not.
 + `get_details` cuts it at 300 characters, and the label's page (`url`) has all of it.
 

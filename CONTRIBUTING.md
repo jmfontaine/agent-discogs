@@ -93,7 +93,7 @@ just test tests/test_cli_basics.py -k test_version --cov-fail-under=0 # Single t
 
 Tests use `click.testing.CliRunner` for in-process CLI testing. They patch with pytest's `monkeypatch` and fake SDK responses with `SimpleNamespace` objects; tests that need the real SDK client run it over an `httpx2.MockTransport`. `just test` deselects the tests marked `live`, so it never hits the network; `just test-live` runs only those, against the real API.
 
-The tests of the `--resume` guides run their shell commands as written, so they need `sh` and [jq](https://jqlang.org/) 1.6 or later.
+The tests of the `--resume` guides and of the docs on adding release details to a collection run their shell commands as written, so they need `sh` and [jq](https://jqlang.org/) 1.6 or later.
 
 The Keychain code that `auth login` and `auth logout` use is tested against a fake `security` program by default. The tests marked `macos_keychain` run it against the real macOS `security` program instead. `just test` deselects them, and they are skipped on any system other than macOS. `just test-keychain` runs only those tests. Each test creates a disposable keychain under pytest's temporary directory, unlocks it, and deletes it at the end, even when the test fails. The tests never read or change your login keychain, and every token they store is synthetic. While a test runs, macOS lists the disposable keychain in your keychain search list.
 

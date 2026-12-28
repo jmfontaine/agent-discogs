@@ -14,11 +14,13 @@ import json
 import random
 import re
 import shlex
+import subprocess
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import httpx2
 import pytest
 from click.testing import CliRunner, Result
 
@@ -899,6 +901,14 @@ class Run(NamedTuple):
         entries = re.split(r"^(?=@r\d+ \[release\])", self.stdout, flags=re.MULTILINE)
         return [entry.split()[0] for entry in entries if clue in entry]
 
+    def matching(self, clue: str) -> list[str]:
+        """`fitting`, for the documents of several refs under `--json`."""
+        return [
+            entry["ref"]
+            for entry in self.json()
+            if clue in json.dumps(entry, ensure_ascii=False)
+        ]
+
     def json(self) -> Any:
         return json.loads(self.stdout)
 
@@ -929,10 +939,10 @@ class World:
     def cold(self) -> None:
         self._api = _FakeAPI(self._monkeypatch, self._answer)
 
-    def run(self, argv: list[str]) -> Run:
+    def run(self, argv: list[str], *, exit_code: int = 0) -> Run:
         start = len(self._api.sends)
         result = CliRunner().invoke(cli, argv)
-        assert result.exit_code == 0, result.output
+        assert result.exit_code == exit_code, result.output
         return Run(result.stdout, list(self._api.sends[start:]))
 
     def cached(self, argv: list[str]) -> tuple[Result, Sent]:
@@ -1282,19 +1292,157 @@ def test_a3_versions_then_credits_and_runouts(discogs: World) -> None:
         assert run.stdout.count(line) == 2
 
 
+# The releases of the pressings guide's worked comparison, with the runout and
+# the plant each entry gives, and one more edition with their barcode, which
+# the filters of its search leave out. `ARC` can also start a runout.
+_SHARED_BARCODE = "765449234620"
+_COMPARED = {
+    847868: ("[SRC logo]  3 92346-2 SRC**01 M2S3", "Specialty Records Corporation"),
+    10521246: (
+        "[wea mfg. OLYPHANT Logo] W2510 5 IND 92346-2 02 M1S1",
+        "WEA Mfg. Olyphant",
+    ),
+    12453760: ("[SRC logo]  3 92346-2 SRC**01 ARC ✳M3 S14", "Allied Record Company"),
+}
+_ARC_FIRST = [
+    {
+        "type": "Matrix / Runout",
+        "value": "[SRC logo]  ARC  3 92346-2 SRC**01  ✳M3  S7",
+        "description": "Variant 6",
+    }
+]
+_FILTERED_OUT = 990010
+
+
+def _matching_section() -> tuple[str, list[list[str]]]:
+    """The guide's section on matching a copy, and the argv of its commands."""
+    text = (_SKILLS_DIR / "pressings/references/pressings-guide.md").read_text("utf-8")
+    section = text.split("\n## Matching a Copy to an Edition\n", 1)[1]
+    section = section.split("\n## ", 1)[0]
+    return section, [
+        shlex.split(line, comments=True)[1:]
+        for line in section.splitlines()
+        if line.startswith("agent-discogs ")
+    ]
+
+
+def _shared_barcode_world(path: str, params: dict[str, str]) -> object:
+    """`world`, where the editions of `_COMPARED` and `_FILTERED_OUT` share a
+    barcode. As at Discogs, each filter of a search keeps the rows it matches."""
+    if path == "/database/search":
+        assert params["barcode"] == _SHARED_BARCODE
+        rows: list[dict[str, Any]] = [
+            {
+                "id": i,
+                "type": "release",
+                "title": f"Nine Inch Nails - {TDS}",
+                "country": "Japan" if i == _FILTERED_OUT else "US",
+                "catno": "ATL-92346" if i == _FILTERED_OUT else "92346-2",
+                "format": ["CD", "Album"],
+                "master_id": 3719,
+            }
+            for i in (_FILTERED_OUT, *_COMPARED)
+        ]
+        rows = [
+            row
+            for row in rows
+            if params.get("country", row["country"]) == row["country"]
+            and params.get("catno", row["catno"]) == row["catno"]
+            and params.get("format", "CD") in row["format"]
+        ]
+        return _page(rows, params, "results")
+    release_id = int(path.removeprefix("/releases/"))
+    runout, plant = _COMPARED[release_id]  # no other release is looked up
+    return {
+        **_release(847868),
+        "id": release_id,
+        "labels": [{**NOTHING, "catno": "92346-2"}],
+        "identifiers": [
+            {"type": "Barcode", "value": _SHARED_BARCODE},
+            {"type": "Matrix / Runout", "value": runout, "description": "Variant 1"},
+            *(_ARC_FIRST if release_id == 12453760 else []),
+        ],
+        "companies": [
+            {"id": 1, "name": plant, "catno": "", "entity_type_name": "Pressed By"}
+        ],
+    }
+
+
+def test_a_shared_barcode_is_settled_by_the_runout_or_left_a_tie(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The worked comparison of the pressings guide, as written."""
+    discogs = World(monkeypatch, _shared_barcode_world)
+    section, (search, compare, images) = _matching_section()
+
+    run = discogs.run(search)
+    ((_, sent),) = run.sent  # Discogs filters: one page, nothing scanned
+    assert {"barcode", "format", "country", "catno"} <= sent.keys()
+    assert sent["per_page"] == "10"
+    candidates = run.refs()
+    assert candidates == [f"@r{i}" for i in _COMPARED]
+    # An edition with the same barcode that the filters hide.
+    wider = [*search]
+    for flag in ("--format", "--country", "--catno"):
+        at = wider.index(flag)
+        del wider[at : at + 2]
+    assert set(discogs.run(wider).refs()) - {*candidates} == {f"@r{_FILTERED_OUT}"}
+
+    run = discogs.run(compare)
+    assert paths(run.sent) == [f"/releases/{i}" for i in _COMPARED]
+    assert run.matching(_SHARED_BARCODE) == candidates  # proves none of them
+    assert "https://img/" not in run.stdout
+    entries = {entry["ref"]: entry for entry in run.json()}
+    for release_id, (runout, plant) in _COMPARED.items():
+        assert run.matching(runout) == run.matching(plant) == [f"@r{release_id}"]
+        entry = entries[f"@r{release_id}"]
+        assert runout in [each["value"] for each in entry["identifiers"]]
+        assert entry["companies"] == [
+            {"role": "Pressed By", "ref": "@l1", "name": plant}
+        ]
+        row = next(
+            line
+            for line in section.splitlines()
+            if line.startswith(f"| @r{release_id}")
+        )
+        _, _, shown, pressed_by, _ = (cell.strip() for cell in row.split("|"))
+        assert shown.strip("`") in runout
+        assert pressed_by == plant
+    # A decisive observation, then one that two entries carry.
+    decisive, tie = "OLYPHANT", "92346-2 SRC**01"
+    assert f"`{decisive}`" in section
+    assert f"`{tie}`" in section
+    assert run.matching(decisive) == ["@r10521246"]
+    assert run.matching(tie) == ["@r847868", "@r12453760"]
+    # The clue to ask for, wherever a variant has it.
+    assert "`ARC`" in section
+    for ref in run.matching(tie):
+        runouts = [each["value"] for each in entries[ref]["identifiers"][1:]]
+        both = [True, True] if ref == "@r12453760" else [False]
+        assert [" ARC " in each for each in runouts] == both
+
+    run = discogs.run(images)
+    assert run.sent == []
+    assert run.matching("https://img/") == ["@r847868", "@r12453760"]
+
+    # A cap that stops the batch names the first candidate not compared.
+    discogs.cold()
+    cap = compare.index("--max-requests") + 1
+    run = discogs.run([*compare[:cap], "2", *compare[cap + 1 :]])
+    assert len(run.sent) == 2
+    assert run.json()[-1] == {
+        "position": 3,
+        "ref": candidates[2],
+        "stop_reason": "max_requests",
+    }
+
+
 def test_matching_a_copy_reads_each_entry_once_and_whole(
     discogs: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The commands of the pressings guide's checklist: what they cost, and
     that each kind of evidence it weighs reaches the output as recorded."""
-    text = (_SKILLS_DIR / "pressings/references/pressings-guide.md").read_text("utf-8")
-    section = text.split("\n## Matching a Copy to an Edition\n", 1)[1]
-    section = section.split("\n## ", 1)[0]
-    identifiers, profiles, images = (
-        shlex.split(line, comments=True)[1:]
-        for line in section.splitlines()
-        if line.startswith("agent-discogs ")
-    )
+    _, (_, compare, images) = _matching_section()
     recorded = [
         ("Barcode", "0 06949", "Printed"),
         ("Barcode", "006949", "Sticker"),
@@ -1312,38 +1460,34 @@ def test_matching_a_copy_reads_each_entry_once_and_whole(
             for kind, value, description in recorded
         ],
     }
-    # Another CD with the same barcode, no runout and no company.
-    rival = {
-        **_release(847868),
-        "id": 352665,
-        "identifiers": [{"type": "Barcode", "value": "0 06949"}],
-        "companies": [],
-    }
+    # Two other CDs with the same barcode, no runout and no company.
+    for release_id in (10521246, 12453760):
+        rival = {
+            **_release(847868),
+            "id": release_id,
+            "identifiers": [{"type": "Barcode", "value": "0 06949"}],
+            "companies": [],
+        }
+        monkeypatch.setitem(TRACK_RELEASES, release_id, rival)
     monkeypatch.setitem(TRACK_RELEASES, 847868, entry)
-    monkeypatch.setitem(TRACK_RELEASES, 352665, rival)
 
-    run = discogs.run(identifiers)
-    assert len(run.sent) == 2  # 1 per candidate
-    first, second = run.stdout.split("@r352665")
-    for kind, value, description in recorded:
-        assert (
-            f"{kind}: {value}" + (f" ({description})" if description else "") in first
-        )
-    assert "Matrix / Runout" not in second  # silent, not different
-
-    run = discogs.run(profiles)
-    assert run.sent == []
-    assert "Mastered At: Future Disc [@l265644]" in run.stdout
-    assert "(no companies listed)" in run.stdout
-    assert "TVT 9" not in run.stdout  # the text names the first label only
-    run = discogs.run([*profiles, "--json"])
-    assert run.sent == []
-    full, _ = run.json()
-    assert [label["catno"] for label in full["labels"]] == ["INT-92346", "TVT 9"]
+    run = discogs.run(compare)
+    assert len(run.sent) == 3  # 1 per candidate
+    full, silent, _ = run.json()
     assert [
         (each["type"], each["value"], each.get("description"))
         for each in full["identifiers"]
     ] == recorded
+    assert [label["catno"] for label in full["labels"]] == ["INT-92346", "TVT 9"]
+    assert full["companies"][0]["role"] == "Mastered At"
+    assert [each["type"] for each in silent["identifiers"]] == ["Barcode"]
+    assert "companies" not in silent  # silent, not different
+    assert not {"images", "notes", "credits"} & full.keys()
+
+    # What the checklist reads next is in the same responses.
+    run = discogs.run([*compare, "--include", "notes"])
+    assert run.sent == []
+    assert run.json()[0]["notes"] == "Mastered at Future Disc."
     run = discogs.run(images)
     assert run.sent == []
     assert run.json()[0]["images"][0]["uri"] == "https://img/847868.jpg"
@@ -1377,19 +1521,24 @@ def test_a7_runout_and_sleeve_disagree(discogs: World) -> None:
     candidates = run.refs()
     assert candidates == ["@r847868", "@r900003"]
     run = discogs.run(compare)
-    assert len(run.sent) == len(candidates)  # 1 per edition
-    assert run.fitting("Barcode: 606949235024") == candidates
+    # 1 per edition, and no other release.
+    assert paths(run.sent) == ["/releases/847868", "/releases/900003"]
+    # What every candidate carries, the barcode included, decides nothing.
+    assert run.matching("606949235024") == run.matching("Future Disc") == candidates
     # Clues seen on the copy, which no response carries as such: the runout
     # read off the disc, and the catalog number in a seller's photo.
-    runout, sleeve = "INTD-92346 847868 TB", "(INTSD-92346)"
-    assert run.fitting(runout) == ["@r847868"]
-    assert run.fitting(sleeve) == ["@r900003"]  # no edition fits both: unresolved
+    runout, sleeve = "INTD-92346 847868 TB", '"INTSD-92346"'
+    assert run.matching(runout) == ["@r847868"]
+    assert run.matching(sleeve) == ["@r900003"]  # no edition fits both: unresolved
     # What a photo of both together could show instead: one edition fits both.
-    assert run.fitting("INTD-92346 900003 TB") == run.fitting(sleeve)
-    assert run.fitting("(INT-92346)") == run.fitting(runout)
-    images = discogs.run([*compare, "--json"])
-    assert images.sent == []
-    assert images.stdout.count("https://img/") == len(candidates)
+    assert run.matching("INTD-92346 900003 TB") == run.matching(sleeve)
+    assert run.matching('"INT-92346"') == run.matching(runout)
+    # The evidence it asks for, and no image or credit.
+    assert all(
+        {"identifiers", "companies", "notes"} <= entry.keys()
+        and not {"images", "credits"} & entry.keys()
+        for entry in run.json()
+    )
 
 
 @recipe("E4", "works, costly")
@@ -1559,12 +1708,205 @@ def test_b11_sorted_by_artist(discogs: World) -> None:
 
 @recipe("B12", "works, costly")
 def test_b12_mirror_keyed_on_instance_id(discogs: World) -> None:
-    (mirror,) = commands("B12")
-    first, second = discogs.run(mirror), discogs.run(page(mirror, 2))
-    assert len(first.sent) + len(second.sent) == 1 + pages(COLLECTION)
-    rows = first.json()["results"] + second.json()["results"]
-    copies = [row for row in rows if row["id"] == 847868]
-    assert [row["instance_id"] for row in copies] == [10_000, 10_140]
+    mirror, details = commands("B12")
+    run = discogs.run(mirror)
+    assert len(run.sent) == 1 + pages(COLLECTION)
+    document = run.json()
+    assert document["collection"]["complete"] is True
+    groups = {group["ref"]: group["instances"] for group in document["groups"]}
+    copies = [copy for group in groups.values() for copy in group]
+    assert len({copy["instance_id"] for copy in copies}) == COLLECTION
+    assert [copy["instance_id"] for copy in groups["@r847868"]] == [10_000, 10_140]
+    # The listing's ids, each once, are the same refs: no second read.
+    rows = [
+        row
+        for number in range(1, pages(COLLECTION) + 1)
+        for row in discogs.run(
+            page(shlex.split("get collection --json --full --limit 100"), number)
+        ).json()["results"]
+    ]
+    assert list(dict.fromkeys(f"@r{row['id']}" for row in rows)) == list(groups)
+
+    run = discogs.run(details)
+    assert paths(run.sent) == ["/releases/847868", "/releases/352665"]  # not 3 copies
+    records = [json.loads(line) for line in run.stdout.splitlines()]
+    assert [(r["kind"], r["ref"]) for r in records] == [
+        ("result", "@r847868"),
+        ("result", "@r352665"),
+    ]
+    assert all("identifiers" in record["result"] for record in records)
+    assert not any({"tracklist", "credits"} & r["result"].keys() for r in records)
+    assert discogs.run(details).sent == []
+
+    # A read that stops short says so, and a rerun sends the rest.
+    discogs.cold()
+    part = discogs.run([*mirror, "--max-requests", "2"]).json()["collection"]
+    assert (part["complete"], part["records_read"]) == (False, 100)
+    run = discogs.run(mirror)
+    assert run.json()["collection"]["complete"] is True
+    assert len(run.sent) == pages(COLLECTION) - 1
+
+
+# The copies of the docs' example on adding release details: two copies of one
+# pressing and one of another pressing of the same master.
+_COPIES = [0, 1, 140]
+
+
+class _Enrichment:
+    """The commands of the docs section on adding release details to copies, run
+    as written in `directory` over a collection of `records`; the first runs at
+    once. Discogs answers 404 for the path `missing`."""
+
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        directory: Path,
+        records: list[dict[str, Any]],
+    ) -> None:
+        self.missing = ""
+        self._directory = directory
+
+        def _answer(path: str, params: dict[str, str]) -> object:
+            if _FOLDER.fullmatch(path):
+                return _page(records, params, "releases")
+            if path == self.missing:
+                return httpx2.Response(404, json={"message": "Release not found."})
+            return world(path, params)
+
+        self.discogs = World(monkeypatch, _answer)
+        text = (REPO_ROOT / "docs/commands.md").read_text("utf-8")
+        section = text.split("\n#### Adding release details to your copies\n", 1)[1]
+        section = section.split("\n#### ", 1)[0]
+        blocks = re.findall(
+            r"^ *```bash\n(.*?)^ *```$", section, re.MULTILINE | re.DOTALL
+        )
+        listing, self._lookup, self._join, self._remaining = blocks
+        self._run(listing)
+
+    def _run(
+        self, command: str, refs: tuple[str, ...] = (), cap: int | None = None
+    ) -> Run:
+        """Run `command` with its redirection, on `refs` and under `cap` when
+        given in place of its own."""
+        text, mode, file = re.split(r" (>>?) ", command.strip())
+        argv = shlex.split(text)[1:]
+        if refs:
+            argv = [*argv[:2], *refs, *(a for a in argv[2:] if a[0] != "@")]
+        if cap is not None:
+            argv[argv.index("--max-requests") + 1] = str(cap)
+        run = self.discogs.run(argv, exit_code=1 if self.missing else 0)
+        with (self._directory / file).open(
+            "a" if mode == ">>" else "w", encoding="utf-8"
+        ) as output:
+            output.write(run.stdout)
+        return run
+
+    def look_up(self, *refs: str, cap: int | None = None) -> Run:
+        return self._run(self._lookup, refs, cap)
+
+    def write(self, line: str) -> None:
+        (self._directory / "details.jsonl").write_text(line, encoding="utf-8")
+
+    def _shell(self, command: str) -> str:
+        return subprocess.run(  # noqa: S603  # the command is the docs' own
+            ["/bin/sh", "-c", command],
+            cwd=self._directory,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+
+    def remaining(self) -> list[str]:
+        """The refs the last `join()` left without a result."""
+        return self._shell(self._remaining).splitlines()
+
+    def join(self) -> dict[str, Any]:
+        self._shell(self._join)
+        return json.loads((self._directory / "collection.json").read_text("utf-8"))
+
+    def kinds(self) -> list[tuple[int | None, str]]:
+        return [
+            (copy["instance_id"], copy["detail"]["kind"])
+            for copy in self.join()["copies"]
+        ]
+
+
+def test_release_details_reach_every_copy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    mirror = _Enrichment(monkeypatch, tmp_path, [_record(n) for n in _COPIES])
+    run = mirror.look_up()
+    assert paths(run.sent) == ["/releases/847868", "/releases/352665"]
+    joined = mirror.join()
+    assert joined["collection"]["complete"] is True
+    copies = {copy["instance_id"]: copy for copy in joined["copies"]}
+    assert len(joined["copies"]) == len(copies) == 3
+    for n in _COPIES:
+        copy = copies[10_000 + n]
+        assert copy["identified"] is True
+        assert copy["id"] == copy_of(n)
+        assert copy["folder_id"] == _record(n)["folder_id"]
+        assert copy["detail"]["result"]["ref"] == f"@r{copy_of(n)}"
+        assert f"INTD-92346 {copy_of(n)} TB" in json.dumps(copy["detail"])
+
+    # By master the three copies are one group, of two releases; the listing
+    # has a row for each.
+    get = ["get", "collection", "--json", "--full"]
+    (album,) = mirror.discogs.run([*get, "--distinct", "master"]).json()["groups"]
+    assert album["ref"] == "@m3719"
+    assert len(album["instances"]) == 3
+    assert {copy["id"] for copy in album["instances"]} == {847868, 352665}
+    assert len(mirror.discogs.run(get).json()["results"]) == 3
+
+
+def test_a_copy_without_its_detail_stays_and_says_so(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    mirror = _Enrichment(monkeypatch, tmp_path, [_record(n) for n in (*_COPIES, 5)])
+    refs = ("@r847868", "@r352665", "@r2005")
+    # The whole command failed: no lookup started.
+    mirror.write('{"error":{"code":"auth_required","message":"m"}}\n')
+    first, second = (10_000, "result"), (10_140, "result")
+    assert {kind for _, kind in mirror.kinds()} == {"not read"}
+    assert sorted(mirror.remaining()) == sorted(refs)  # 4 copies, 3 releases
+
+    # The cap stops the batch after one release, which has two of the copies.
+    assert len(mirror.look_up(*refs, cap=1).sent) == 1
+    stopped = [first, second, (10_001, "incomplete"), (10_005, "not read")]
+    assert mirror.kinds() == stopped
+    reasons = [c["detail"].get("stop_reason") for c in mirror.join()["copies"]]
+    assert reasons == [None, None, "max_requests", None]
+
+    # The rest, without the release already read: one lookup fails.
+    rest = mirror.remaining()
+    assert sorted(rest) == ["@r2005", "@r352665"]
+    mirror.missing = "/releases/352665"
+    assert len(mirror.look_up(*rest).sent) == 2
+    failed = [first, second, (10_001, "error"), (10_005, "result")]
+    assert mirror.kinds() == failed
+    assert mirror.remaining() == ["@r352665"]
+
+    # A result stands, whatever a later run says of the same release.
+    mirror.discogs.cold()
+    mirror.missing = "/releases/847868"
+    mirror.look_up(*refs)
+    assert mirror.kinds() == [first, second, (10_001, "result"), (10_005, "result")]
+    assert mirror.remaining() == []
+
+
+def test_copies_without_an_instance_id_are_flagged_not_merged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    unidentified = {**_record(140), "instance_id": None}
+    records = [_record(0), unidentified, unidentified]
+    mirror = _Enrichment(monkeypatch, tmp_path, records)
+    mirror.write("")  # nothing looked up yet
+    assert {kind for _, kind in mirror.kinds()} == {"not read"}
+    assert mirror.remaining() == ["@r847868"]
+    assert len(mirror.look_up("@r847868").sent) == 1
+    copies = mirror.join()["copies"]
+    assert [copy["identified"] for copy in copies] == [True, False, False]
+    assert {copy["detail"]["kind"] for copy in copies} == {"result"}
 
 
 @recipe("C1", "works")
@@ -2133,7 +2475,10 @@ def _error_codes(node: object) -> set[str]:
 
 def _misses(argv: list[str], result: Result) -> bool:
     """Whether `result` reports a cache miss where `argv` puts its errors: the
-    JSON document, the blocks of several refs on stdout, else stderr."""
+    JSON document or records, the blocks of several refs on stdout, else stderr."""
+    if "--jsonl" in argv:
+        records = [json.loads(line) for line in result.stdout.splitlines()]
+        return {"cache_miss"} == set().union(*map(_error_codes, records))
     if "--json" in argv:
         return "cache_miss" in _error_codes(json.loads(result.stdout))
     several = sum(arg.startswith("@") for arg in argv) > 1

@@ -54,7 +54,7 @@ Saves the user's own data to new local files, changing none: `Collection: 250 co
 
 Under `--owned`, each release row also has `owned` (copies; `0` when none; `null` when undecided). On `search` and `get inventory` the document has `collection` next to `pagination` (no release row on the page means neither); `get versions` and `get releases` read no collection and have none.
 
-`get collection --json` is `{"pagination":{...},"results":[{"ref","title","artists","year","label","catno","format","genres","styles","master","folder","added","rating","fields"}]}`, one row per copy (`fields` only with `--fields`: `{"Media Condition":"VG+","Notes":"Shelf A3"}`, name to value, line breaks kept); with a filter `pagination` is the filtered-scan envelope (`--folder` alone is not one: it pages server-side, `total_items` the folder's own count).
+With a filter, the `pagination` of `get collection --json` is the filtered-scan envelope (`--folder` alone pages server-side: `total_items` is the folder's own count).
 
 ## The `--owned` collection read (`search`, `get inventory`)
 
@@ -111,7 +111,6 @@ agent-discogs get collection --duplicates master --format Vinyl                 
 agent-discogs get collection --distinct release --release-type unofficial --format CD --artist-ref @a3857  # each unofficial CD by one artist once
 agent-discogs get collection --random --genre Jazz                                # one Jazz record, at random
 agent-discogs get lists
-agent-discogs get lists --limit 100 --page 2
 agent-discogs get list 123
 agent-discogs get list 123 456 --json
 ```
