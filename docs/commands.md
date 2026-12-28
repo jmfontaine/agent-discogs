@@ -439,6 +439,56 @@ Distinct: me style=Industrial by master (1 master and 1 release with no master i
 - **What it takes.** The flags of the `--distinct` row of [Flags per noun](#flags-per-noun); every other flag (`--count-by`, `--duplicates`, `--random` and `--value` included) fails with `invalid_argument` before any request.
 - **`--json`:** `{"distinct":"master","groups":[{"ref":"@r847868",...,"master":"@m3719","copies":3,"folders":["Vinyl","To Sell"],"releases":["@r847868","@r352665"]},{"ref":"@r...",...,"copies":1,"folders":["Vinyl"],"ungrouped":true}],"records":4,"without_master":1,"collection":{"complete":true,"records_read":250,"total_records":250}}`. A release with no master has `"ungrouped":true` and neither `master` nor `releases`. `--json --full` gives each group as `{"ref","instances":[...]}`. See [JSON output](json-output.md#collection).
 
+#### Adding release details to your copies
+
+A collection record holds the artists, labels, formats, genres and styles of its release, not its identifiers, companies, credits or tracklist. Two copies of one pressing share those details, so look up each release once and give the answer to every copy of it. The view to start from, with `--json --full`:
+
+| View | One entry per | What it means for the copies |
+|---|---|---|
+| `get collection` | copy | Each has its own `instance_id`, and the `id` of its release, which the copies of a pressing share |
+| `get collection --distinct release` | release | The records of its copies are under `instances`, so each `ref` is one lookup and no copy is lost |
+| `get collection --distinct master` | master, or release without one | The `instances` of a master can be different pressings, whose details differ: one lookup per group would erase that |
+
+A count (`copies`, `records`, [`--count-by`](#--count-by)) says how many copies there are, not which ones, so it never replaces their records. Without `--full`, no row has an `instance_id`.
+
+1. **Read the copies.** One file holds every copy, grouped by release (`umask 077` first makes the new files readable by you alone):
+
+   ```bash
+   agent-discogs get collection --distinct release --json --full > copies.json
+   ```
+
+   It is the whole collection only when `collection.complete` is `true`. After a read that stopped short, more copies and releases may be missing: do what [`--distinct`](#--distinct) says to finish it. A record whose `instance_id` is `null` is still a copy, one that you cannot recognize in a later read: step 3 flags it, and nothing should merge it with another. With every page of `get collection --json --full` at hand, take each different `id` once instead (`847868` is `@r847868`): no second read is needed.
+
+2. **Look up each release once.** `jq -r '.groups[].ref' copies.json` lists the refs. Leave out those whose details you have, and name with [`--include`](#release) only the parts you lack (without `-c`, the tracklist comes too):
+
+   ```bash
+   agent-discogs get release @r847868 @r352665 -c --include identifiers --jsonl --max-requests 50 >> details.jsonl
+   ```
+
+   `>>` keeps the records of earlier runs. Delete `details.jsonl` first when you want other parts, or newer details, which also take [`--fresh`](caching-and-budget.md#--cached-and---fresh). When no ref is left to look up, skip this command, and run `touch details.jsonl` if that file does not exist yet.
+
+3. **Give the details to every copy**, with [jq](https://jqlang.org/) 1.6 or later. `detail` is the [record](json-output.md#json-lines---jsonl) of the copy's release, a `result` before any other, and `identified` is `false` without an `instance_id`:
+
+   ```bash
+   jq -n --slurpfile copies copies.json --slurpfile details details.jsonl '
+     ($details | sort_by(.kind == "result") | map(select(.ref) | {(.ref): .}) | add) as $read
+     | $copies[0]
+     | {collection, copies: [
+         .groups[]
+         | ($read[.ref] // {kind: "not read"}) as $detail
+         | .instances[]
+         | . + {identified: (.instance_id != null), $detail}
+       ]}' > collection.json
+   ```
+
+Every copy is in `collection.json`, whatever became of its lookup. Only a `detail.kind` of `result` holds details. `error` is a lookup that failed, `incomplete` one that the cap or Ctrl+C prevented (`stop_reason` says which), and `not read` one that never started, also when the whole command failed. Report those as missing, not as a release with nothing to show. To go on, run step 2 again for the refs without a `result`, then step 3.
+
+- **Cost.** Step 1 reads the username and the whole collection, without the folder list. What step 2 costs depends on the number of releases, not of copies, and a release in the cache is free. Step 3 sends nothing. The counts are in [What commands cost](caching-and-budget.md#what-commands-cost).
+- **Two commands, two caps.** [`--max-requests`](caching-and-budget.md#capping-requests-with---max-requests) covers one command. Step 1 takes one too, and its requests do not count toward that of step 2. For a list longer than a minute's budget, see [Resuming a run](json-output.md#resuming-a-run---resume).
+- **The files are yours alone.** They hold your notes and what you own: keep them private, and read [Responsible use](responsible-use.md) before you store API data for long.
+
+Agents have the same workflow as task [B12](../src/agent_discogs/skills/collection/SKILL.md#b12-mirror-my-collection-into-another-tool) of `agent-discogs skills get collection`.
+
 #### --random
 
 `get collection --random [N]` prints N records drawn at random from your collection, in place of the listing. `N` is 1 to 100 and optional (`--random` alone is 1; `--random --json` is one record as JSON):

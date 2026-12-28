@@ -31,8 +31,6 @@ The output of each, line by line and in JSON, is in [commands](references/comman
 |------|----------|
 | Which of my records are ...? | `get collection --style Techno --format 12\" --max-requests 20` (the filters above; 1 request per 100 records scanned, paste the printed `Continue scan:` for more). By artist: `get collection --artist 'Miles*' --max-requests 20`. What is in my folder X? `get collection --folder X` (alone: server-side pages, 3 requests cold). What did I add lately? `get collection --sort added --desc` |
 | Which unofficial CDs, or bootleg CDs, by X do I own? | `search artist "X"` → `get collection --release-type unofficial --format CD --artist-ref @a... --distinct release` (`--format CDr` for CDrs, no `--format` for all; `3 releases in 4 of 250 records`: 3 releases, 4 copies). For *all unofficial*, that is the answer. For *bootlegs* (unreleased live or studio material), these are only candidates, counterfeits and pirates included: follow Unofficial releases in `agent-discogs skills get pressings` before giving a result or total |
-| Which of these do I own? | Add `--owned` to the listing: `search release --artist "Nine Inch Nails" --year 1994 --release-type unofficial --limit 100 --owned` (also `get versions @m... --owned`, `get releases @a... --owned`, `get releases @l... --owned`); for a few refs, `get owned @r... @r...` |
-| Do I own any pressing of X? | `search master "<title>"` → `get owned @m...` (lists the releases you own) |
 | What is on my list X? | `get lists` (find X's id) → `get list <id>` → follow an item's `@r...`/`@m...`/`@a...`/`@l...` into `get` |
 
 ## Budget
@@ -215,12 +213,15 @@ Cost: 3 (the username, the folder list and the page) + 1 per further page.
 Status: works, costly
 
 ```bash
-agent-discogs get collection --json --full --limit 100
+agent-discogs get collection --distinct release --json --full
+agent-discogs get release @r847868 @r352665 -c --include identifiers --jsonl --max-requests 50
 ```
 
-Read every page (`--page 2`, ...). Key each copy on `instance_id`: its copies share the release `id`. `--fresh` reads past the cache.
+The first lists each release once, its copies under `instances`: key each on `instance_id`, and flag one without it, never merge it. A count such as `copies` replaces no record, and `--distinct master` would mix pressings. It is the whole collection only if `collection.complete` is true. With the listing at hand (`get collection --json --full`), take each `id` once instead.
 
-Cost: 1 (the username) + 1 per 100 copies, every sync.
+The second is for what the records lack: one lookup per `ref`, only the groups needed, given to every copy of that release. After an `error`, or from the `incomplete` one on, those copies stay, marked as missing the detail; rerun for the rest. Each command has its own cap. `--fresh` reads past the cache.
+
+Cost: 1 (the username) + 1 per 100 copies, every sync, then 1 per release looked up (0 while cached).
 
 Would need: a changed-since query (Discogs API limit).
 
