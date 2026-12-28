@@ -555,10 +555,27 @@ def test_a_collection_question_over_several_tools(both: tuple[Desk, Any]) -> Non
     assert groups.sent + checked.sent + priced.sent == rest
 
 
+@pytest.fixture
+def seeded(desk: Desk) -> Desk:
+    """A desk whose programs each start from one seed. It puts a file before the
+    launcher of this desk alone: `evals.program`, which the evaluation runs, draws at
+    random as the package does."""
+    launcher = desk.shell.root / "program.py"
+    unseeded = launcher.rename(launcher.with_name("unseeded.py"))
+    launcher.write_text(
+        "import random, runpy\n"
+        "random.seed(0)\n"
+        f"runpy.run_path({str(unseeded)!r}, run_name='__main__')\n",
+        encoding="utf-8",
+    )
+    return desk
+
+
 @pytest.mark.parametrize("chosen", [{}, {"title": "Shelf*"}])
-def test_a_random_draw_from_the_same_seed(desk: Desk, chosen: dict[str, str]) -> None:
-    """The launcher fixes the first draw of each process, so a new server draws what the
-    command does. The order is the draw's own."""
+def test_a_random_draw_from_the_same_seed(seeded: Desk, chosen: dict[str, str]) -> None:
+    """A new server then draws first what the command does, and goes on to another
+    draw. The order is the draw's own."""
+    desk = seeded
     drawn = {"view": "random", "sample_size": 3, **chosen}
     with desk.server() as server:
         answer = server.call("analyze_collection", drawn).structured_content

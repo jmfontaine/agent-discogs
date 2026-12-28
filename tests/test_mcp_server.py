@@ -27,6 +27,7 @@ pytest.importorskip("mcp")
 import jsonschema
 from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from mcp.types import LATEST_PROTOCOL_VERSION
 
 from agent_discogs.mcp_server.server import build
 from evals.world import CANARY, EMBEDDED_HOST, RELEASES, TOKEN, Response
@@ -136,7 +137,7 @@ def test_an_sdk_client_starts_the_process_and_discovers_it(
                 return client.protocol_version, client.server_info, listed
 
     protocol, info, listed = asyncio.run(_discover())
-    assert protocol == "2026-07-28"  # no fallback to the older exchange
+    assert protocol == LATEST_PROTOCOL_VERSION  # no fallback to the older exchange
     assert info.version == VERSION
     assert [tool.name for tool in listed.tools] == list(MCP_TOOLS)
     assert (tmp_path / "stderr").read_text() == ""
@@ -194,12 +195,13 @@ CALLS: dict[str, dict[str, Any]] = {
 
 
 @pytest.mark.parametrize(
-    ("mode", "protocol"), [("auto", "2026-07-28"), ("legacy", "2025-11-25")]
+    ("mode", "protocol"),
+    [("auto", LATEST_PROTOCOL_VERSION), ("legacy", "2025-11-25")],
 )
 def test_every_tool_answers_a_client_of_either_startup(
     desk: Desk, mode: str, protocol: str
 ) -> None:
-    """The exchange of the current protocol, and the one before it."""
+    """The latest protocol version of the SDK, and the older exchange."""
     assert tuple(CALLS) == MCP_TOOLS
     with desk.server(mode) as server:
         assert server.protocol == protocol

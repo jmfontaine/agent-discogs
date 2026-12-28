@@ -24,7 +24,6 @@ from __future__ import annotations
 import functools
 import io
 import json
-import random
 import sys
 import urllib.request
 from pathlib import Path
@@ -104,7 +103,6 @@ def _run_cli(url: str, argv: list[str]) -> int:
     client.Discogs = fixture_client  # ty: ignore[invalid-assignment]
     keychain.available = lambda: False  # ty: ignore[invalid-assignment]
     guides.ROOT = Path(__file__).with_name("skills")
-    random.seed(0)  # a draw from the collection picks the same copies in every run
     sys.argv = ["agent-discogs", *argv]
     try:
         cli.main()

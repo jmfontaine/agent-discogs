@@ -2,8 +2,9 @@
 
 `Server` starts `agent-discogs mcp serve` from the run's own PATH, as an MCP client
 does: through the launcher of `program`, in the sandbox and with the environment of
-`shell`. The CLI and the server of a run are therefore the same installed package, and
-share its cache and its synthetic Discogs.
+`shell`, to which the SDK's client adds a few variables of the harness's own
+(`evals/README.md`, Isolation). The CLI and the server of a run are therefore the same
+installed package, and share its cache and its synthetic Discogs.
 
 This is the one module here that needs the `mcp` extra. Nothing imports it by name but
 through `importlib`, once a run needs it.
