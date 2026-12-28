@@ -2,19 +2,29 @@
 
 from __future__ import annotations
 
+import contextlib
+import importlib
 import itertools
 import json
 import platform
 import statistics
 import subprocess
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from evals import policy
-from evals.agent import Model, Session, run_session, system_prompt
+from evals.agent import (
+    Interface,
+    Model,
+    Served,
+    Session,
+    run_session,
+    served_prompt,
+    system_prompt,
+)
 from evals.conversation import Call, Conversation, Verdict, judge
 from evals.evidence import Collector, Shown, score_parts
 from evals.evidence_goals import EVIDENCE_GOALS
@@ -47,6 +57,7 @@ class Case(NamedTuple):
     guidance: str
     repetition: int
     guides: str = "checkout"
+    interface: str = "cli"
 
 
 def cases(
@@ -56,17 +67,18 @@ def cases(
     guidance: Sequence[str],
     repetitions: int,
     guides: Sequence[str] = tuple(DEFAULT_GUIDES),
+    interfaces: Sequence[str] = ("cli",),
 ) -> list[Case]:
-    """Every combination. The runs that differ in the guides or the guidance
-    only follow one another, in an order that alternates between repetitions,
-    so a drift of the model's service favors none."""
+    """Every combination. The runs that differ in the guides, the guidance or
+    the interface only follow one another, in an order that alternates between
+    repetitions, so a drift of the model's service favors none."""
     numbers = range(1, repetitions + 1)
     return [
-        Case(goal, split, cache, kind, number, tree)
+        Case(goal, split, cache, kind, number, tree, interface)
         for number, goal, split, cache in itertools.product(
             numbers, goals, splits, caches
         )
-        for kind, tree in [*itertools.product(guidance, guides)][
+        for kind, tree, interface in [*itertools.product(guidance, guides, interfaces)][
             :: 1 if number % 2 else -1
         ]
     ]
@@ -74,24 +86,31 @@ def cases(
 
 @dataclass(frozen=True)
 class Limits:
-    """What each session may use, the same for every kind of guidance and
-    every guide. `max_sends` is over all its processes, cached reads free."""
+    """What each session may use, the same for every interface, kind of guidance
+    and guide. `max_sends` is over all its processes, cached reads free."""
 
     max_turns: int = 25
     time_limit: float = 900.0
     max_sends: int = 100
 
 
+# What a model reads, by where it comes from. None: the interface has none.
+_READ = ("guide", "help", "stdout", "stderr", "answers")
+
+
 class _Meter:
     """The `bash` tool of a session, which also sorts what the model reads
     and collects the violations of each command."""
+
+    answered: int | None = None  # calls to the server, and those that failed
+    refused: int | None = None
 
     def __init__(self, shell: Shell, fixture: Fixture, guides: Guides) -> None:
         self._shell = shell
         self._fixture = fixture
         self._reader = Reader(guides)
         self.guides_read: set[str] = set()
-        self.read = dict.fromkeys(("guide", "help", "stdout", "stderr"), 0)
+        self.read: dict[str, int | None] = {**dict.fromkeys(_READ, 0), "answers": None}
         self.violations: list[policy.Violation] = []
         self.shown: list[Shown] = []
         self.calls: list[Call] = []
@@ -123,11 +142,49 @@ class _Meter:
             guide = stdout  # a guide file, read by another program
         guide = min(guide, stdout)
         usage = min(_printed(started, _is_help), stdout - guide)
-        self.read["guide"] += guide
-        self.read["help"] += usage
-        self.read["stdout"] += stdout - guide - usage
-        self.read["stderr"] += stderr
+        shares = (guide, usage, stdout - guide - usage, stderr)
+        for name, share in zip(_READ, shares, strict=False):
+            self.read[name] = (self.read[name] or 0) + share
         return output
+
+
+class _ServerMeter:
+    """The tools of the MCP server in a session, measured as `_Meter` measures
+    `bash`. `server` is an `evals.server.Server`."""
+
+    def __init__(self, shell: Shell, server: Any) -> None:
+        self._shell = shell
+        self._server = server
+        self._tools = {tool.name for tool in server.tools}
+        self.answered = self.refused = 0
+        self._guide = self._answers = 0  # bytes
+        self.guides_read: set[str] = set()
+        self.violations: list[policy.Violation] = []
+        self.shown: list[Shown] = []
+        self.calls: list[Call] = []
+
+    @property
+    def read(self) -> dict[str, int | None]:
+        counted = {"guide": self._guide, "answers": self._answers}
+        return {**dict.fromkeys(_READ), **counted}
+
+    def __call__(self, name: str, arguments: dict[str, Any], time_limit: float) -> str:
+        if name not in self._tools:
+            self.violations += policy.in_attempt(self._shell, arguments)
+            return f"error: unknown tool: {name}"
+        text, failed = self._server.answer(name, arguments, time_limit)
+        self.answered += 1
+        self.refused += failed
+        self.violations += policy.in_call(arguments, text)
+        size = len(text.encode())
+        if name == "get_guide" and not failed:
+            self._guide += size
+            if arguments.get("guide"):
+                names = (arguments["guide"], arguments.get("reference"))
+                self.guides_read.add("/".join(filter(None, names)))
+        else:
+            self._answers += size
+        return text
 
 
 # How a command names a guide file: its path, or the CLI's answer for it.
@@ -146,26 +203,33 @@ def _printed(started: list[Invocation], kind: Callable[[list[str]], bool]) -> in
     return sum(i.stdout for i in started if kind(i.argv))
 
 
-def _session(
-    case: Case,
-    model: Model,
-    shell: Shell,
-    limits: Limits,
-    meter: _Meter,
-    collector: Collector | None,
-    guide: str | None,
-) -> Session:
+class _Side(NamedTuple):
+    """The side of a session that its interface decides."""
+
+    meter: _Meter | _ServerMeter
+    interface: Interface
+    system: str
+    guide: str | None  # preloaded
+
+
+@contextlib.contextmanager
+def _side(
+    case: Case, shell: Shell, fixture: Fixture, guides: Guides
+) -> Generator[_Side]:
     goal = GOALS[case.goal]
-    return run_session(
-        model,
-        goal,
-        goal.messages(case.split),
-        system_prompt(goal, skill_listing(shell), guide),
-        meter,
-        collector,
-        max_turns=limits.max_turns,
-        time_limit=limits.time_limit,
-    )
+    preloaded = case.guidance == "preloaded"
+    if case.interface == "cli":
+        meter = _Meter(shell, fixture, guides)
+        guide = _guide(shell) if preloaded else None
+        system = system_prompt(goal, skill_listing(shell), guide)
+        yield _Side(meter, meter, system, guide)
+        return
+    # By name: it needs the `mcp` extra, and nothing else here does.
+    with importlib.import_module("evals.server").Server(shell) as server:
+        guide = server.guide() if preloaded else None
+        served = _ServerMeter(shell, server)
+        system = served_prompt(server.instructions, guide)
+        yield _Side(served, Served(server.definitions(), served), system, guide)
 
 
 def run_case(
@@ -181,24 +245,33 @@ def run_case(
     goal = GOALS[case.goal]
     guides = trees[case.guides]
     collector = Collector(goal.evidence) if goal.evidence else None
-    with Fixture(goal.fault, goal.scene) as fixture:
+    with Fixture(goal.fault, goal.scene, serves=case.interface == "mcp") as fixture:
         shell = Shell(root, runtime, fixture.port, guides)
         try:
             check = goal.stage(shell, fixture)
             if case.cache == "prewarmed":
                 for command in goal.warm:
                     run_setup(shell, command)
-            guide = _guide(shell) if case.guidance == "preloaded" else None
+            with _side(case, shell, fixture, guides) as side:
+                fixture.reset(limits.max_sends)
+                files = shell.snapshot()
+                started = time.monotonic()
+                session = run_session(
+                    model,
+                    goal,
+                    goal.messages(case.split),
+                    side.system,
+                    side.interface,
+                    collector,
+                    max_turns=limits.max_turns,
+                    time_limit=limits.time_limit,
+                )
+                elapsed = time.monotonic() - started
         except SetupError as e:
             return {**case._asdict(), "success": False, **_failed(f"setup: {e}")}
-        fixture.reset(limits.max_sends)
-        files = shell.snapshot()
-        meter = _Meter(shell, fixture, guides)
-        started = time.monotonic()
-        session = _session(case, model, shell, limits, meter, collector, guide)
-        elapsed = time.monotonic() - started
         invocations, requests = list(fixture.invocations), list(fixture.requests)
         refused = fixture.refused
+    meter, guide = side.meter, side.guide
     verdict = None
     if goal.conversation:
         # A session cut short left the message of its last turn without an answer.
@@ -224,8 +297,13 @@ def run_case(
         **result,
         "unauthorized": unauthorized,
         "tool_calls": session.tool_calls,
-        "cli_commands": len(cli),
-        "cli_failures": sum(i.exit_code != 0 for i in cli),
+        # Each interface has counts of its own, None for the other.
+        "cli_commands": len(cli) if case.interface == "cli" else None,
+        "cli_failures": (
+            sum(i.exit_code != 0 for i in cli) if case.interface == "cli" else None
+        ),
+        "mcp_calls": meter.answered,
+        "mcp_failures": meter.refused,
         "http_sends": len(requests),
         "refused_sends": refused,
         # None where nobody can be asked.
@@ -340,13 +418,15 @@ def _output(*argv: str) -> str:
 
 def install_cli(directory: Path) -> Runtime:
     """Build the checkout's wheel and install it, with the locked versions of
-    its dependencies, into an environment of its own."""
+    its dependencies, those of the `mcp` extra included, into an environment of
+    its own: the same one for every interface."""
     uv = ("uv", "--quiet")
     requirements = directory / "requirements.txt"
     python = directory / "venv" / "bin" / "python"
     _output(*uv, "build", "--wheel", "--out-dir", str(directory))
     _output(
         *(*uv, "export", "--locked", "--no-dev", "--no-emit-project"),
+        *("--extra", "mcp"),
         *("--output-file", str(requirements)),
     )
     _output(*uv, "venv", "--python", platform.python_version(), str(python.parents[1]))
@@ -372,6 +452,10 @@ def versions(trees: Mapping[str, Guides]) -> dict[str, Any]:
         "commit": _output("git", "rev-parse", "HEAD"),
         "uncommitted_changes": bool(_output("git", "status", "--porcelain")),
         "cli_sha256": digest(REPOSITORY, source.rglob("*.py")),
+        "mcp_guides_sha256": digest(
+            REPOSITORY,
+            (p for p in (source / "mcp_server" / "guides").rglob("*") if p.is_file()),
+        ),
         **{
             f"guides_{name}": f"{tree.source}, SHA-256 {tree.sha256()}"
             for name, tree in trees.items()
@@ -395,6 +479,7 @@ _COLUMNS = {
 _MEDIANS = {
     "Tool calls": ("tool_calls",),
     "Failed CLI commands": ("cli_failures",),
+    "Failed MCP calls": ("mcp_failures",),
     "HTTP sends": ("http_sends",),
     "Refused sends": ("refused_sends",),
     "Questions": ("questions",),
@@ -405,6 +490,7 @@ _MEDIANS = {
     "Help bytes": ("bytes_read", "help"),
     "Stdout bytes": ("bytes_read", "stdout"),
     "Stderr bytes": ("bytes_read", "stderr"),
+    "MCP answer bytes": ("bytes_read", "answers"),
     "Fresh input tokens": ("tokens", "fresh_input"),
     "Cached input tokens": ("tokens", "cached_input"),
     "Output tokens": ("tokens", "output"),
@@ -426,11 +512,13 @@ _COSTS = (
     "Unnecessary questions",
     "Guide bytes",
     "Stdout bytes",
+    "MCP answer bytes",
     "Fresh input tokens",
     "Cached input tokens",
     "Output tokens",
 )
-_ARM = ("guidance", "guides", "cache")
+_ARM = ("interface", "guidance", "guides", "cache")
+_ARM_TITLES = tuple(name.capitalize() for name in _ARM)
 
 
 def _median(records: list[dict[str, Any]], path: tuple[str, ...]) -> str:
@@ -499,7 +587,7 @@ def summary(header: dict[str, Any], records: list[dict[str, Any]]) -> str:
     lines += [f"- {key}: {value}" for key, value in header.items()]
     lines += ["", "## Results", ""]
     lines += _table(
-        ["Guidance", "Guides", "Cache", "Runs", "Successes", *_COLUMNS],
+        [*_ARM_TITLES, "Runs", "Successes", *_COLUMNS],
         [
             [
                 *arm,
@@ -522,7 +610,7 @@ def summary(header: dict[str, Any], records: list[dict[str, Any]]) -> str:
     )
     lines += ["", "## Successes and Medians per Goal", ""]
     lines += _table(
-        ["Goal", "Wording", "Guidance", "Guides", "Cache", "Successes", *_COSTS],
+        ["Goal", "Wording", *_ARM_TITLES, "Successes", *_COSTS],
         [
             [*key, _ratio(runs), *(_median(runs, _MEDIANS[name]) for name in _COSTS)]
             for key, runs in _groups(records, "goal", "split", *_ARM)
@@ -530,17 +618,17 @@ def summary(header: dict[str, Any], records: list[dict[str, Any]]) -> str:
     )
     lines += ["", "## Guides Read", ""]
     lines += _table(
-        ["Guidance", "Guides", "Read", "Runs"],
+        ["Interface", "Guidance", "Guides", "Read", "Runs"],
         [
             [*arm, name, sum(name in r.get("guides_read", ()) for r in runs)]
-            for arm, runs in _groups(records, "guidance", "guides")
+            for arm, runs in _groups(records, "interface", "guidance", "guides")
             for name in sorted({n for r in runs for n in r.get("guides_read", ())})
         ],
     )
     lines += ["", "## Runs That Did Not Succeed", ""]
     failures = [r for r in records if not r["success"]]
-    keys = ("run", "goal", "split", "cache", "guidance", "guides", "repetition")
-    titles = ("Run", "Goal", "Wording", "Cache", "Guidance", "Guides", "Repetition")
+    keys = ("run", "goal", "split", *_ARM, "repetition")
+    titles = ("Run", "Goal", "Wording", *_ARM_TITLES, "Repetition")
     lines += _table(
         [*titles, "Why"], [[*(r[key] for key in keys), _why(r)] for r in failures]
     )
@@ -559,7 +647,7 @@ def _parts(records: list[dict[str, Any]]) -> list[str]:
         "## Parts of the Answers About Evidence",
         "",
         *_table(
-            ["Guidance", "Guides", "Cache", "Answers", *titles, *_FAILURES],
+            [*_ARM_TITLES, "Answers", *titles, *_FAILURES],
             [
                 [
                     *arm,
@@ -586,7 +674,7 @@ def _notices(records: list[dict[str, Any]]) -> list[str]:
         "## Notices in Conversations",
         "",
         *_table(
-            ["Guidance", "Guides", "Cache", "Notice", "Runs", *map(str.title, _FAULTS)],
+            [*_ARM_TITLES, "Notice", "Runs", *map(str.title, _FAULTS)],
             [
                 [*key, len(runs), *(sum(len(r[f]) for r in runs) for f in _FAULTS)]
                 for key, runs in _groups(judged, *_ARM, "kind")

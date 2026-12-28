@@ -414,7 +414,8 @@ class Scene:
     `catalog` lists the release ids of an artist's or a label's page, one
     twice when Discogs repeats its row; without it, every release once.
     `currency` is that of the lowest price whatever a request asks for.
-    `inventories` are the listings of each seller."""
+    `inventories` are the listings of each seller, `wants` the releases on the
+    user's wantlist and `lists` their lists by id, each with its items."""
 
     releases: Mapping[int, dict[str, Any]]
     artists: Mapping[int, str]
@@ -424,6 +425,8 @@ class Scene:
     catalog: tuple[int, ...] = ()
     currency: str = ""
     inventories: Mapping[str, tuple[dict[str, Any], ...]] = field(default_factory=dict)
+    wants: tuple[dict[str, Any], ...] = ()
+    lists: Mapping[int, dict[str, Any]] = field(default_factory=dict)
 
     def respond(self, path: str, params: Params) -> Response:
         """What this Discogs answers to `GET path?params`."""
@@ -434,6 +437,9 @@ class Scene:
         account = f"/users/{USERNAME}"
         if path == account or path.startswith(f"{account}/"):
             return self._account(path.removeprefix(account), params)
+        if path.startswith("/lists/") and path[7:].isdigit():
+            found = self.lists.get(int(path[7:]))
+            return Response(200, found) if found else NOT_FOUND
         seller = path.removeprefix("/users/").removesuffix("/inventory")
         if path == f"/users/{seller}/inventory" and seller in self.inventories:
             return _page(list(self.inventories[seller]), params, "listings")
@@ -570,9 +576,15 @@ class Scene:
             owned = [r for r in records if r["id"] == int(match[1])]
             return _page(owned, params, "releases")
         if path == "/wants":
-            return _page([], params, "wants")
+            keys = ("id", "basic_information")
+            wants = [_record(n, release) for n, release in enumerate(self.wants)]
+            return _page([{k: w[k] for k in keys} for w in wants], params, "wants")
         if path == "/lists":
-            return _page([], params, "lists")
+            rows = [
+                {k: v for k, v in one.items() if k != "items"}
+                for one in self.lists.values()
+            ]
+            return _page(rows, params, "lists")
         return NOT_FOUND
 
 

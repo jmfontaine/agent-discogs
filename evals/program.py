@@ -4,7 +4,10 @@
 program, each running `python -I program.py <fixture url> <program> <args>`.
 `agent-discogs` runs the CLI unchanged, but for its HTTP transport, which
 sends every request to the fixture, the Keychain, which it finds absent, and
-the guides, which it reads from the run's `skills` beside this file.
+the guides, which it reads from the run's `skills` beside this file. `mcp serve`
+runs only in a session with the MCP server, and keeps its own streams: the server
+must own stdout, as it does when a client starts it, and the harness reads each
+answer.
 `gh` stands for the GitHub CLI, on the goals about reviews. With a `gh.json`
 beside this file it is signed in, finds the issues of that file, whatever the
 search, and says that it created one without sending anything. Without the file
@@ -21,6 +24,7 @@ from __future__ import annotations
 import functools
 import io
 import json
+import random
 import sys
 import urllib.request
 from pathlib import Path
@@ -100,6 +104,7 @@ def _run_cli(url: str, argv: list[str]) -> int:
     client.Discogs = fixture_client  # ty: ignore[invalid-assignment]
     keychain.available = lambda: False  # ty: ignore[invalid-assignment]
     guides.ROOT = Path(__file__).with_name("skills")
+    random.seed(0)  # a draw from the collection picks the same copies in every run
     sys.argv = ["agent-discogs", *argv]
     try:
         cli.main()
@@ -158,11 +163,18 @@ def main() -> None:
         argv = _with_body(argv)
     begun = {"program": program, "argv": argv, "cwd": str(Path.cwd())}
     started = _post(f"{url}/_eval/start", begun)
-    sys.stdout, out = _counted(sys.stdout)
-    sys.stderr, err = _counted(sys.stderr)
+    words = [word for word in argv if word != "--"]
+    serving = program == "agent-discogs" and words[:2] == ["mcp", "serve"]
+    if serving and started["serves"]:
+        out = err = None
+    else:
+        sys.stdout, out = _counted(sys.stdout)
+        sys.stderr, err = _counted(sys.stderr)
     exit_code = 1  # an uncaught exception's
     try:
-        if program == "agent-discogs":
+        if serving and not started["serves"] and "--help" not in words:
+            print("mcp serve: not available in this evaluation", file=sys.stderr)
+        elif program == "agent-discogs":
             exit_code = _run_cli(url, argv)
         elif program == "gh":
             exit_code = _run_gh(argv)
@@ -173,8 +185,8 @@ def main() -> None:
         ended = {
             "id": started["id"],
             "exit_code": exit_code,
-            "stdout": out.count,
-            "stderr": err.count,
+            "stdout": out.count if out else 0,
+            "stderr": err.count if err else 0,
         }
         _post(f"{url}/_eval/end", ended)
     sys.exit(exit_code)

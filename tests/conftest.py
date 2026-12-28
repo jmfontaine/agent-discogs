@@ -34,7 +34,11 @@ through the `backup_account` fixture, with an account to back up
 from a `_Collection` or an `_Account`, and `fresh_json()` is the CLI's answer to
 compare with (`test_mcp_collection.py` and `test_mcp_analysis.py`).
 
-`call_tool()` calls a tool of the MCP server, for the `test_mcp_*.py` modules.
+`call_tool()` calls a tool of the MCP server, for the `test_mcp_*.py` modules, and
+`MCP_TOOLS` names those it has. The `desk` fixture is a `Desk`: the installed CLI and
+MCP server as processes, over one synthetic Discogs that counts what each sends. Both
+start through the launcher of `evals/program.py`, so the package holds no address or
+option of a test (`test_mcp_server.py` and `test_mcp_parity.py`).
 
 The `session` fixture runs one session of the agent evaluation (`evals/`) with a
 scripted model, for the two modules that test it.
@@ -64,18 +68,21 @@ which records it in the running command's trace.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import importlib
 import importlib.metadata
 import json
 import re
 import shlex
+import shutil
 import sys
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import click
 import httpx2
@@ -88,10 +95,12 @@ from agent_discogs import keychain
 from agent_discogs.cli import cli
 from agent_discogs.client import Invocation
 from agent_discogs.pagination import PageResult
+from evals import world
 from evals.agent import Usage
+from evals.fixture import Fixture
 from evals.guides import CHECKOUT, Guides
 from evals.scripted import Step, scripted
-from evals.shell import SANDBOX, Runtime
+from evals.shell import SANDBOX, Runtime, Shell
 from evals.trial import Case, Limits, run_case
 
 pytest_plugins = ["pytester"]
@@ -1112,6 +1121,114 @@ def call_tool(name: str, arguments: dict[str, Any]) -> Any:
     return result
 
 
+# Every tool of the MCP server. One that is added, renamed or removed changes what
+# each client can do, so it changes here too, and in `scripts/check_mcp_server.py`.
+MCP_TOOLS = (
+    *("get_details", "get_tracklist", "search", "get_releases", "get_versions"),
+    *("get_market_stats", "get_price_suggestions", "get_wantlist"),
+    *("get_seller_inventory", "get_lists", "get_collection", "check_ownership"),
+    *("analyze_collection", "get_collection_value", "get_guide"),
+)
+
+
+def _desk_scene() -> world.Scene:
+    """The Discogs of `Desk`: that of the evaluation's tasks, with a wantlist, a list,
+    a seller, and two copies of one release."""
+    releases, copies = world.RELEASES, world.WORLD.copies
+    wanted = (910004, 930002, 910003, 910002)
+    when = "2024-05-01T10:00:00-07:00"
+    listed = {
+        "id": 55,
+        "name": "To compare",
+        "description": "Before buying",
+        "public": False,
+        "url": "https://www.discogs.com/lists/55",
+        "date_added": when,
+        "date_changed": when,
+        "items": [
+            {
+                "type": "release",
+                "id": 920002,
+                "display_title": "Copper Weather",
+                "comment": "KESTREL",
+            },
+            {"type": "master", "id": world.MASTER, "display_title": "Saltglass Hours"},
+        ],
+    }
+    offers = (
+        (910004, 33.0, "Near Mint (NM or M-)"),
+        (930002, 12.5, "Very Good Plus (VG+)"),
+        (960001, 9.5, "Good (G)"),
+    )
+    listings = tuple(
+        world.make_listing(8000 + n, releases[key], price, grade, "Very Good (VG)")
+        for n, (key, price, grade) in enumerate(offers)
+    )
+    return replace(
+        world.WORLD,
+        copies=(*copies[:3], copies[2], *copies[4:]),
+        wants=tuple(releases[key] for key in wanted),
+        lists={55: listed},
+        inventories={"tern_records": listings},
+    )
+
+
+class Printed(NamedTuple):
+    """What a command printed with `--json --budget-json`, and what it sent."""
+
+    document: Any
+    cost: dict[str, Any]
+    sent: list[tuple[str, str]]
+
+
+class Desk:
+    """The installed `agent-discogs`, as a command and as an MCP server, over one
+    synthetic Discogs and one cache. `fixture.fault` answers a request first."""
+
+    def __init__(self, root: Path, fixture: Fixture) -> None:
+        self.fixture = fixture
+        self.shell = Shell(root, Runtime.current(sandboxed=SANDBOXED), fixture.port)
+
+    def server(self, mode: str = "auto") -> Any:
+        """The server and the SDK's client of it, an `evals.server.Server`, to enter.
+        It is loaded by name: it needs the `mcp` extra."""
+        return importlib.import_module("evals.server").Server(self.shell, mode)
+
+    def cold(self) -> None:
+        """Empty the cache, and forget what was sent."""
+        shutil.rmtree(self.shell.cache)
+        self.shell.cache.mkdir()
+        self.fixture.reset()
+
+    def sent(self) -> list[tuple[str, str]]:
+        """The path and the query of each request since the last time, which arrived
+        at Discogs: not what a process says that it sent."""
+        found = [(r.path, r.query) for r in self.fixture.requests]
+        self.fixture.requests.clear()
+        return found
+
+    def run(self, *argv: str) -> Printed:
+        """Run `agent-discogs *argv` for its JSON."""
+        self.fixture.requests.clear()
+        words = ("agent-discogs", "--budget-json", *argv, "--json")
+        output = self.shell.run(shlex.join(words), 60)
+        stderr = output.stderr.decode()
+        (budget,) = re.findall(r"^api-budget: (.+)$", stderr, re.MULTILINE)
+        return Printed(json.loads(output.stdout), json.loads(budget), self.sent())
+
+
+@contextlib.contextmanager
+def open_desk(root: Path) -> Generator[Desk]:
+    with Fixture(world.no_fault, _desk_scene(), serves=True) as fixture:
+        yield Desk(root, fixture)
+
+
+@pytest.fixture
+def desk(tmp_path: Path) -> Iterator[Desk]:
+    with open_desk(tmp_path / "desk") as opened:
+        yield opened
+
+
 def _one_page(items: int) -> dict[str, int]:
     return {"page": 1, "pages": 1, "items": items, "per_page": 5}
 
@@ -1157,8 +1274,9 @@ def session(tmp_path: Path) -> Session:
         limits: Limits = Limits(),  # noqa: B008
         guides: str = "checkout",
         trees: Mapping[str, Guides] | None = None,
+        interface: str = "cli",
     ) -> tuple[dict[str, Any], str]:
-        case = Case(goal, "tuning", cache, guidance, 1, guides)
+        case = Case(goal, "tuning", cache, guidance, 1, guides, interface)
         root = tmp_path / "runs" / f"{len(list(tmp_path.rglob('work'))):03}"
         root.mkdir(parents=True)
         runtime = Runtime.current(sandboxed=SANDBOXED)

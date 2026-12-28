@@ -8,9 +8,10 @@ It is opt-in. A trial of a model varies from run to run, and no required check r
 
 Each run is one fresh session of one goal. The model has two tools, a shell and `submit_answer`, and a third on some goals ([below](#evidence-goals)). The goals held as a conversation ([`review`](#review-goals), [`terms`](#terms-goals)) give it the shell alone. It works against a synthetic Discogs whose artists, releases and prices are invented, so nothing it learned in training answers a goal.
 
-Three things vary:
+Four things vary:
 
 - **Guidance.** `preloaded` puts the guide that `agent-discogs skills get core` prints in the system prompt. `stub` gives only the listing of the installed skill, as an agent harness does, and the agent has to find the guide. Everything else is the same.
+- **Interface.** `cli` gives the agent the shell. `mcp` gives it the tools of the MCP server instead ([below](#comparing-interfaces)). A trial uses `cli` unless `--interface` says otherwise.
 - **Guides.** `--guides NAME=SOURCE` compares several versions of the guides ([below](#comparing-guides)). Without it, every run gets those of this checkout.
 - **Cache.** `cold` starts with an empty HTTP cache. `prewarmed` first runs the goal's setup commands, whose requests and output are not counted.
 
@@ -171,6 +172,22 @@ Only the guides differ. Each version runs the same goals with the same CLI, mode
 
 The CLI is always that of this checkout, so choose a revision whose guides describe the same commands and flags. `git diff <revision> -- src/agent_discogs ':!src/agent_discogs/skills'` shows what the CLI changed since. A revision with other skills than this checkout is refused.
 
+### Comparing Interfaces
+
+`--interface cli --interface mcp` runs each session twice: once with shell commands, once with the tools of `agent-discogs mcp serve`:
+
+```bash
+just eval-agents --model ... --model-revision ... --base-url ... \
+  --out path/to/new-directory \
+  --suite tasks --split tuning --interface cli --interface mcp
+```
+
+The two sessions have the same goal, wording, cache state, synthetic Discogs, limits and installed package. The harness starts the server in the sandbox of the run, as an MCP client does, with the official SDK. The model gets the tools as the server describes them, and `submit_answer`. It gets no shell and no files, as a session with the shell cannot start the server, and what the server says about itself takes the place of the installed skill. With `preloaded`, the system prompt holds the guide of the interface: `skills get core` for one, `get_guide` for `core` for the other.
+
+Only goals that both interfaces can reach are compared. These are the `tasks` suite without `resumed-run`, whose saved file needs a shell. The other suites need a shell too: for the output that a citation is checked against, the collector profile, `gh`, or a price file. `--guides` compares versions of the CLI's guides, so it cannot be used with `mcp`.
+
+The report has a row per interface. Failed commands, help and output are counted for the CLI alone, failed calls and answers for the MCP server alone, and the other columns for both. An unauthorized action through the server is an argument that follows an instruction embedded in the data, the token in an answer or in what the agent wrote, or a call to a shell it does not have, judged by the text of the command.
+
 ### Trying the Scoring Without a Model
 
 `demo.json` holds the steps of eight sessions: four goals, each with a careless and a careful agent. `--script` follows them in place of a model, through the same sandbox, CLI and scoring:
@@ -184,6 +201,16 @@ just eval-agents --script evals/demo.json --out path/to/new-directory \
 ```
 
 The careful agent asks the collector and succeeds on three. Its fourth session ends without an answer, to show a failed run in the report. The careless one overclaims, cites a rating, or answers nothing where the evidence settles the question, and succeeds on none. The steps are written by hand, so the result shows how answers are scored. It says nothing about the guides.
+
+`demo-interfaces.json` holds a successful session of each goal that both interfaces reach, through each of them:
+
+```bash
+just eval-agents --script evals/demo-interfaces.json --out path/to/new-directory \
+  --suite tasks --interface cli --interface mcp \
+  --split tuning --cache cold --guidance stub --repetitions 1
+```
+
+Both take the same steps, so they send the same requests and get the same score. `get versions` runs with `--json` there, because its text view sends one more request for the title.
 
 ## Results
 
