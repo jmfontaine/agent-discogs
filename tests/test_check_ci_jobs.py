@@ -44,27 +44,49 @@ print(json.dumps(answer))
 """
 
 
-def _jobs(**changes: str | None) -> dict[str, object]:
-    """The API's answer for a run whose jobs all succeeded, except `changes`:
-    a job's conclusion, a status for one that has not ended, None for a job
-    that is not listed."""
-    states: dict[str, str | None] = dict.fromkeys(_CHECKS, "success")
-    states.update(changes)
-    jobs = []
-    for name, state in states.items():
-        if state is None:
-            continue
-        running = state in {"queued", "in_progress"}
-        jobs.append(
-            {
-                "name": f"checks / {name}",
-                "status": state if running else "completed",
-                "conclusion": None if running else state,
-            }
-        )
-    # The gate's own job is always in the list, and still running.
-    gate = {"name": "CI passed", "status": "in_progress", "conclusion": None}
-    return {"total_count": len(jobs) + 1, "jobs": [*jobs, gate]}
+def _listed(states: dict[str, str | None]) -> dict[str, object]:
+    """The API's answer for jobs by name: a conclusion, a status for a job that
+    has not ended, None for one that is not listed."""
+    jobs = [
+        {
+            "name": name,
+            "status": state if state in {"queued", "in_progress"} else "completed",
+            "conclusion": None if state in {"queued", "in_progress"} else state,
+        }
+        # The gate's own job is always in the list, and still running.
+        for name, state in {**states, "CI passed": "in_progress"}.items()
+        if state is not None
+    ]
+    return {"total_count": len(jobs), "jobs": jobs}
+
+
+def _jobs(
+    *, select: str | None = "success", **changes: str | None
+) -> dict[str, object]:
+    """The answer for a run of the full checks that all succeeded, except
+    `changes`."""
+    states: dict[str, str | None] = {**dict.fromkeys(_CHECKS, "success"), **changes}
+    return _listed(
+        {
+            "Select checks": select,
+            **{f"checks / {name}": state for name, state in states.items()},
+            "Version-only checks": "skipped",
+        }
+    )
+
+
+def _version_only_jobs(
+    state: str | None = "success", *, select: str | None = "success"
+) -> dict[str, object]:
+    """The answer for a run that selected the version-only checks, whose call to
+    `checks.yml` GitHub lists as one skipped job."""
+    return _listed(
+        {
+            "Select checks": select,
+            "checks": "skipped",
+            "Version-only checks": state,
+        }
+    )
 
 
 def _fake_gh(path: Path, *answers: object) -> None:
@@ -79,11 +101,14 @@ def _calls(path: Path) -> list[str]:
     return (path / "calls").read_text().splitlines()
 
 
-def _run(path: Path, answer: object) -> subprocess.CompletedProcess[str]:
+def _run(
+    path: Path, answer: object, *selection: str
+) -> subprocess.CompletedProcess[str]:
     """The script's result for one answer, without waiting."""
     _fake_gh(path, answer)
+    wait = ["0", *selection] if selection else []
     return subprocess.run(  # noqa: S603  # argv is fixed; nothing user-supplied
-        [sys.executable, str(SCRIPT), "owner/repo", "42", "2"],
+        [sys.executable, str(SCRIPT), "owner/repo", "42", "2", *wait],
         env={"PATH": str(path)},
         capture_output=True,
         text=True,
@@ -137,6 +162,78 @@ def test_names_every_job_that_did_not_succeed(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.parametrize("selection", ["", "full", "anything"])
+def test_only_version_only_selects_the_short_checks(
+    tmp_path: Path, selection: str
+) -> None:
+    """The short set of jobs never passes for the full one."""
+    assert _run(tmp_path, _jobs(), selection).returncode == 0
+    result = _run(tmp_path, _version_only_jobs(), selection)
+    assert result.returncode == 1
+    assert result.stderr.splitlines() == [
+        f"check_ci_jobs: {name}: missing from the run" for name in _CHECKS
+    ]
+
+
+def test_version_only_needs_its_one_job(tmp_path: Path) -> None:
+    result = _run(tmp_path, _version_only_jobs(), "version-only")
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize(
+    ("state", "message"),
+    [
+        # What GitHub lists when no runner picked the job up.
+        ("cancelled", "cancelled"),
+        ("failure", "failure"),
+        ("skipped", "skipped"),
+        ("queued", "queued"),
+        (None, "missing from the run"),
+    ],
+)
+def test_version_only_fails_unless_its_job_succeeded(
+    tmp_path: Path, state: str | None, message: str
+) -> None:
+    result = _run(tmp_path, _version_only_jobs(state), "version-only")
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr == f"check_ci_jobs: Version-only checks: {message}\n"
+
+
+@pytest.mark.parametrize(
+    ("state", "message"),
+    [
+        ("cancelled", "cancelled"),
+        ("failure", "failure"),
+        ("skipped", "skipped"),
+        (None, "missing from the run"),
+    ],
+)
+def test_a_selection_needs_the_job_that_made_it(
+    tmp_path: Path, state: str | None, message: str
+) -> None:
+    for selection, jobs in (
+        ("", _jobs(select=state)),
+        ("full", _jobs(select=state)),
+        ("version-only", _version_only_jobs(select=state)),
+    ):
+        result = _run(tmp_path, jobs, selection)
+        assert result.returncode == 1
+        assert result.stderr == f"check_ci_jobs: Select checks: {message}\n"
+
+
+def test_a_workflow_that_selects_nothing_needs_no_such_job(tmp_path: Path) -> None:
+    """`publish.yml` passes no selection."""
+    assert _run(tmp_path, _jobs(select=None)).returncode == 0
+
+
+def test_version_only_refuses_a_run_of_the_full_checks(tmp_path: Path) -> None:
+    result = _run(tmp_path, _jobs(), "version-only")
+    assert result.returncode == 1
+    assert "check_ci_jobs: Build: ran beside Version-only checks" in result.stderr
+
+
 def test_an_unreadable_list_fails(tmp_path: Path) -> None:
     result = _run(tmp_path, "gh: Not Found (HTTP 404)")
     assert result.returncode == 1
@@ -180,6 +277,14 @@ class TestWaiting:
         self.script.main()
         assert len(_calls(tmp_path)) == 3
         assert self.now == 10
+
+    def test_a_rerun_of_the_version_only_job_passes(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setattr(sys, "argv", [*sys.argv, "version-only"])
+        _fake_gh(tmp_path, _version_only_jobs("queued"), _version_only_jobs())
+        self.script.main()
+        assert len(_calls(tmp_path)) == 2
 
     def test_gives_up_when_the_wait_is_over(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]

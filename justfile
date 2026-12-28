@@ -303,3 +303,20 @@ update-api-docs *args:
 # Audit public API type annotation coverage
 verify-types:
     uv run pyright --ignoreexternal --verifytypes agent_discogs
+
+# Check, as CI does, whether a pull request to main changes the project version and nothing else
+version-only number:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    fail() { echo "Error: $*" >&2; exit 1; }
+    number={{ quote(number) }}
+    pr=$(gh pr view "$number" --json baseRefName,headRefOid --jq '.baseRefName + " " + .headRefOid')
+    [ "${pr% *}" = main ] || fail "pull request $number goes to ${pr% *}, not to main"
+    git fetch --quiet origin "refs/pull/$number/merge"
+    merge=$(git rev-parse FETCH_HEAD)
+    script=$(mktemp)
+    trap 'rm -f "$script"' EXIT
+    # The base's own copy, as in ci.yml: a pull request never changes the rule
+    # that judges it.
+    git show "$merge^1:scripts/check_version_only.py" >"$script" || fail "the base has no version-only check"
+    uv run --no-project --python ">=3.11" python "$script" "$merge" "${pr##* }"
