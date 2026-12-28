@@ -179,8 +179,12 @@ def _edit(name: str, pattern: str, new: str) -> Callable[[PullRequest], None]:
             _edit("pyproject.toml", '"agent_discogs[^"]*:main"', '"evil:main"'),
             "pyproject",
         ),
-        # Not part of the parsed document.
+        # Not part of the parsed document: in a line of its own, and in one there is.
         (_edit("pyproject.toml", r"\Z", "# A comment.\n"), "pyproject.toml"),
+        (
+            _edit("pyproject.toml", '^name = "agent-discogs"$', r"\g<0> # A comment."),
+            "pyproject.toml",
+        ),
         (_edit("uv.lock", "sha256:[0-9a-f]+", "sha256:0"), "uv.lock"),
         # Whatever line follows the project's version.
         (
@@ -198,7 +202,8 @@ def _edit(name: str, pattern: str, new: str) -> Callable[[PullRequest], None]:
         "new-dependency",
         "build-setting",
         "entry-point",
-        "comment",
+        "comment-line",
+        "comment-in-a-line",
         "lockfile-hash",
         "lockfile-line-removed",
         "script",
