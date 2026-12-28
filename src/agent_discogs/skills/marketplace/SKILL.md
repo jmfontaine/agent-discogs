@@ -207,9 +207,9 @@ Status: works
 agent-discogs search release --barcode "765449234620" --release-type all --wanted --limit 100
 ```
 
-Per candidate: `wanted`, `not wanted` or `wanted ?` (unknown).
+Candidates (A1): `wanted`, `not wanted`, `wanted ?` (undecided).
 
-Cost: 1 search + 1 username + 1 per 100 wants.
+Cost: 1 (the search) + 1 (the username) + 1 per 100 wants.
 
 ### E1 Reprice my inventory from price suggestions
 

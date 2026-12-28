@@ -35,7 +35,7 @@ For recent numbers, add `max_age_seconds` 600.
 | D2 | Wants for sale from a price or less, here at most EUR 25 | `get_wantlist {"for_sale": true, "max_price": 25, "currency": "EUR", "max_requests": 60}`. Alerts, conditions and countries are not possible |
 | D3 | Who sells my wants, and in what condition | Not possible: no endpoint lists a release's sellers. D4 checks one the user names |
 | D4 | Which of my wants a seller has | `get_seller_inventory {"username": "<seller>", "in_wantlist": true, "max_requests": 60}`, with `condition` or `ships_from` to narrow |
-| D5 | Is this barcode on my wantlist? | `search {"type": "release", "barcode": "765449234620", "release_type": "all", "wanted": true, "limit": 100}`. Report `wanted` for each candidate edition. Other identifiers can match unrelated releases |
+| D5 | Is this barcode on my wantlist? | `search {"type": "release", "barcode": "765449234620", "release_type": "all", "wanted": true, "limit": 100}`. Report `wanted` for each candidate edition (A1 in `pressings`) |
 | E1 | Suggested prices for my own listings | `get_seller_inventory {"username": "<your username>", "limit": 100}`, then `get_price_suggestions` for the releases. Compare in one currency and for the listing's `condition`. The user changes the prices on discogs.com |
 | E2 | My listings with images | The listings as in E1, then `get_details {"refs": ["@r847868"], "include": ["images"]}`: links to the images |
 | E3 | The orders I have to ship | Not possible: no tool reads orders |

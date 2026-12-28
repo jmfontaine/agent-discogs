@@ -61,7 +61,7 @@ agent-discogs search release --barcode "765449234620" --release-type all --owned
 
 Each row shows the user's marks, such as `· owned ×2 · not wanted` (`owned ?` or `wanted ?` when undecided), and the master ref `→ @m...` when known. An `owned` mark says which release the user filed, not which disc is in hand.
 
-Other identifiers can match unrelated releases. Check the artist, title and Barcode entries. Say "I found several editions of The Downward Spiral, including @r847868. What runout do you see on the disc?"
+Discogs searches identifier text, so even an unrelated release can match. Check the artist and title. To verify the barcode itself, see A6. The barcode alone leaves the pressing *unresolved*: "I found several editions of The Downward Spiral, including @r847868. What runout do you see on the disc?"
 
 The pressing stays *unresolved* if the editions share the runout or all lack it (Reporting Results in `agent-discogs skills get core`). A runout that fits one edition (A2) makes it *confirmed* only if the copy contradicts every rival. If a rival lists none and still fits, or only the country favors one, say *probable* and ask for a mark both list. If the runout and sleeve disagree, see A7.
 
