@@ -1,56 +1,415 @@
 # MCP server
 
-`agent-discogs mcp serve` is a local [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server. An MCP client starts it as a child process, writes messages to its stdin and reads answers from its stdout. It opens no network port and never asks for input.
+Connect a desktop agent, such as Claude Desktop, to Discogs. Ask it about releases, pressings and prices, and about your own collection, wantlist and lists, in your own words. It only reads: it cannot change anything on Discogs.
+
+`agent-discogs mcp serve` is a local [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server. The desktop app is its MCP client: it starts the server on your computer, writes messages to its stdin and reads answers from its stdout. The server opens no network port and never asks for input.
 
 An agent that can run shell commands does not need it: the commands print less, and `agent-discogs skills get core` explains them. The server is for clients that only speak MCP.
 
-The server only reads. Ask it for the available tools and their input schemas.
+- [Set up Claude Desktop](#set-up-claude-desktop): the short path, with a way to check each step
+- [Set up the ChatGPT desktop app](#set-up-the-chatgpt-desktop-app)
+- [Install, launch and remove](#install-launch-and-remove): `uvx`, `pipx run` and an installation
+- [Give the server your credentials](#give-the-server-your-credentials)
+- [What your client can see](#what-your-client-can-see)
+- [Things to ask](#things-to-ask)
+- [Which clients work](#which-clients-work)
+- [Troubleshooting](#troubleshooting)
+- For agents and developers: [the server](#what-the-server-does-with-its-streams), [each tool](#tools), [what every tool takes](#what-every-tool-takes) and [answers](#what-every-tool-answers)
 
-## Install
+## Set up Claude Desktop
 
-The server needs the official [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), which the extra `mcp` adds. The commands work without it.
+You need [Claude Desktop](https://claude.ai/download), [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/), and a Discogs account.
+
+**1. Install agent-discogs with its `mcp` extra**, in a terminal. Use one of these:
 
 ```bash
-pipx install "agent-discogs[mcp]"
 uv tool install "agent-discogs[mcp]"
-pip install "agent-discogs[mcp]"
+pipx install "agent-discogs[mcp]"
 ```
 
-To add it to an existing pipx installation, run `pipx install --force "agent-discogs[mcp]"`. The Homebrew formula does not include the extra: use pipx or uv for the server.
+Then print the full path of the program. You need it in step 3, because a desktop app may not find a program that your terminal finds:
 
-Without the extra, `mcp serve` exits 1 with [a message that says how to install it](errors.md#mcp-serve-without-its-extra).
+```bash
+command -v agent-discogs                 # macOS and Linux
+```
 
-## Set up a client
+```powershell
+(Get-Command agent-discogs).Source       # Windows, in PowerShell
+```
 
-Most clients read a JSON configuration with an `mcpServers` object. For an installed agent-discogs:
+If it finds nothing, ask for the directory of the program: `uv tool dir --bin` with uv, or `pipx environment --value PIPX_BIN_DIR` with pipx. The full path is that directory, then `agent-discogs`, or `agent-discogs.exe` on Windows. Your terminal does not find the program by its name then, so write the full path, between quotes, in every command of this guide that starts with `agent-discogs`: `"/Users/you/.local/bin/agent-discogs" auth login`. PowerShell needs `&` before the quotes.
+
+**2. Store your Discogs token.** Get one from [your Discogs developer settings](https://www.discogs.com/settings/developers). On macOS, run this in your terminal and paste the token when it asks:
+
+```bash
+agent-discogs auth login
+```
+
+It ends with `Logged in as <your username>: token stored in the macOS Keychain.` On Linux and Windows, the token goes in the configuration of step 3.
+
+**3. Add the server to the configuration of Claude Desktop.** In Claude Desktop, open **Settings**, then **Developer**, and click **Edit Config**. If your version has no such button, open the file itself:
+
+| System | File |
+|---|---|
+| macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+| Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
+| Linux | `~/.config/Claude/claude_desktop_config.json` |
+
+On macOS, put this in it, with your own path from step 1 as the `command`:
 
 ```json
 {
   "mcpServers": {
     "discogs": {
-      "command": "agent-discogs",
+      "command": "/Users/you/.local/bin/agent-discogs",
       "args": ["mcp", "serve"]
     }
   }
 }
 ```
 
-A client started from the desktop may not find a program on your shell's `PATH`. Then give the full path, which `command -v agent-discogs` prints.
+On Linux, the token goes in `env`:
 
-`uvx` and `pipx run` start the same command without an installation:
+```json
+{
+  "mcpServers": {
+    "discogs": {
+      "command": "/home/you/.local/bin/agent-discogs",
+      "args": ["mcp", "serve"],
+      "env": {"DISCOGS_TOKEN": "your-token-here"}
+    }
+  }
+}
+```
+
+On Windows too, and each `\` of the path is written twice:
+
+```json
+{
+  "mcpServers": {
+    "discogs": {
+      "command": "C:\\Users\\you\\.local\\bin\\agent-discogs.exe",
+      "args": ["mcp", "serve"],
+      "env": {"DISCOGS_TOKEN": "your-token-here"}
+    }
+  }
+}
+```
+
+If the file already has settings, keep them. If it already has `mcpServers`, add only the `"discogs"` entry to it. `command` is the program alone, and each argument is its own string in `args`: `"command": "agent-discogs mcp serve"` does not work.
+
+**4. Restart Claude Desktop.** Quit the app and open it again. Closing its window is not enough. On macOS, use **Claude > Quit Claude**.
+
+**5. Check that Claude found the server.** Click **+** next to the message box, then **Connectors**. `discogs` is in the list. Open **Manage connectors** and select it to see its 15 tools:
+
+`get_details`, `get_tracklist`, `search`, `get_releases`, `get_versions`, `get_market_stats`, `get_price_suggestions`, `get_wantlist`, `get_seller_inventory`, `get_lists`, `get_collection`, `check_ownership`, `analyze_collection`, `get_collection_value` and `get_guide`.
+
+If it is not there, or shows an error, see [Troubleshooting](#troubleshooting).
+
+**6. Look something up.** Start a new chat and try these three, in this order. Claude can ask for your permission before it uses a tool. The words of its answers vary, but not what they are based on. "Fresh" matters here: an answer from [the cache](#old-answers) proves nothing about your credentials.
+
+| Ask | What it tests | What to expect |
+|---|---|---|
+| "Which Discogs research guides do you have?" | The server alone: it needs no credentials and sends nothing. | Claude uses `get_guide` and names `core`, `collection`, `marketplace`, `pressings` and `tracks`. |
+| "Look up the Discogs release @r847868: title, artist and year. Read it fresh from Discogs." | That Discogs accepts your credentials. | Claude uses `get_details` and answers *The Downward Spiral*, by Nine Inch Nails, 1994. |
+| "How many records are in my Discogs collection, and which 5 did I add last? Read it fresh from Discogs." | That the credentials are those of your account. | Claude uses `get_collection` and gives the number of records, then up to 5 of yours, the newest first. |
+
+When one fails, the agent says why: [Troubleshooting](#a-tool-answers-with-an-error) explains each error. When only the third one fails, the credentials probably name an application and not you: see [Give the server your credentials](#give-the-server-your-credentials).
+
+These steps follow the instructions of [Anthropic](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop) and of [the MCP project](https://modelcontextprotocol.io/docs/develop/connect-local-servers). The names of buttons can differ in your version: newer ones list the server under **Settings > Desktop app**, **Manage** next to **Extensions**, in **Local MCP servers**.
+
+## Set up the ChatGPT desktop app
+
+This is about the app for your computer. ChatGPT in a browser or on a phone [cannot start this server](#which-clients-work).
+
+1. Install agent-discogs and get your token, as in [steps 1 and 2 for Claude Desktop](#set-up-claude-desktop). On Linux and Windows, the token goes in step 4.
+2. In the app, open **Settings**, then **MCP servers**, and select **Add server**.
+3. Enter the name `discogs` and choose **STDIO**. The command is the full path of `agent-discogs` that step 1 printed, and its two arguments are `mcp` and `serve`.
+4. On Linux and Windows, give the server your token. It is an environment variable of the server, `DISCOGS_TOKEN`. Set it with the server, or in the file below.
+5. Save, then select **Restart**.
+6. Type `/mcp` in the message box to see the connected servers. Then ask the three questions of [step 6 for Claude Desktop](#set-up-claude-desktop).
+
+The app keeps this in `~/.codex/config.toml`, which the Codex CLI and the Codex IDE extension also read. You can write it there yourself, with your own path as the `command`. On macOS, with the token in the Keychain:
+
+```toml
+[mcp_servers.discogs]
+command = "/Users/you/.local/bin/agent-discogs"
+args = ["mcp", "serve"]
+```
+
+On Linux, with the token in the file:
+
+```toml
+[mcp_servers.discogs]
+command = "/home/you/.local/bin/agent-discogs"
+args = ["mcp", "serve"]
+env = { DISCOGS_TOKEN = "your-token-here" }
+```
+
+On Windows, with the path between single quotes, so that each `\` stays as it is:
+
+```toml
+[mcp_servers.discogs]
+command = 'C:\Users\you\.local\bin\agent-discogs.exe'
+args = ["mcp", "serve"]
+env = { DISCOGS_TOKEN = "your-token-here" }
+```
+
+`env_vars = ["DISCOGS_TOKEN"]` in place of the `env` line keeps the token out of the file: it passes on a variable that the app itself has. On Windows, set that variable under **Edit environment variables for your account**, then restart the app. On Linux, the app has it only when your desktop session sets it, which an `export` in the startup file of a shell may not do.
+
+See [the documentation of OpenAI](https://learn.chatgpt.com/docs/extend/mcp) for every setting.
+
+## Install, launch and remove
+
+The server needs agent-discogs 0.12.0 or later and Python 3.11 or later. It also needs the official [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), which the extra `mcp` adds. The commands work without the extra.
+
+| | Install | `command` | `args` |
+|---|---|---|---|
+| Installed with uv | `uv tool install "agent-discogs[mcp]"` | `agent-discogs` | `mcp`, `serve` |
+| Installed with pipx | `pipx install "agent-discogs[mcp]"` | `agent-discogs` | `mcp`, `serve` |
+| `uvx` | Nothing | `uvx` | `--python`, `>=3.11`, `--from`, `agent-discogs[mcp]`, `agent-discogs`, `mcp`, `serve` |
+| `pipx run` | Nothing | `pipx` | `run`, `--spec`, `agent-discogs[mcp]`, `agent-discogs`, `mcp`, `serve` |
+
+**An installation is the best choice for a desktop app.** It starts at once and without the network, its version changes only when you upgrade it, and you have the commands in your terminal too. In a virtual environment, `pip install "agent-discogs[mcp]"` does the same, and the `command` is the full path of the `agent-discogs` in that environment.
+
+- **Already installed without the extra?** Run `pipx install --force "agent-discogs[mcp]"`, or the `uv tool install` command above.
+- **From Homebrew?** The formula does not include the extra. Install with uv or pipx for the server, and give the client the full path of that program, not of the one from Homebrew.
+
+**`uvx` and `pipx run`** download agent-discogs at the first start and keep it in a cache:
 
 ```json
 {
   "mcpServers": {
     "discogs": {
       "command": "uvx",
-      "args": ["--from", "agent-discogs[mcp]", "agent-discogs", "mcp", "serve"]
+      "args": ["--python", ">=3.11", "--from", "agent-discogs[mcp]", "agent-discogs", "mcp", "serve"]
     }
   }
 }
 ```
 
-For pipx, the command is `pipx` and the arguments are `run`, `--spec`, `agent-discogs[mcp]`, `agent-discogs`, `mcp`, `serve`.
+```json
+{
+  "mcpServers": {
+    "discogs": {
+      "command": "pipx",
+      "args": ["run", "--spec", "agent-discogs[mcp]", "agent-discogs", "mcp", "serve"]
+    }
+  }
+}
+```
+
+`--python` is there because a desktop app may show `uvx` another Python than your terminal does, such as the 3.9 of macOS, which is too old. With it, uv finds a newer one or downloads it.
+
+The first start downloads agent-discogs, and sometimes Python, which can take longer than a client waits for a server. When it fails, restart the client: it finds what was already downloaded. These commands do most of the download in a terminal beforehand:
+
+```bash
+uvx --python ">=3.11" --from "agent-discogs[mcp]" agent-discogs --version
+pipx run --spec "agent-discogs[mcp]" agent-discogs --version
+```
+
+They do not guarantee a fast first start. The app can have another `PATH` than your terminal, so `uvx` can choose another Python there, and `pipx run` can build its environment again. An installation has neither problem.
+
+To run another command without an installation, such as `auth login`, put it at the end in the same way.
+
+**The full path.** When a desktop app does not find `agent-discogs`, `uvx` or `pipx`, write its full path as the `command`, such as `/opt/homebrew/bin/uvx`. The `args` stay the same. `command -v uvx` prints it on macOS and Linux, and `(Get-Command uvx).Source` in PowerShell. For an installed agent-discogs, `uv tool dir --bin` and `pipx environment --value PIPX_BIN_DIR` print its directory.
+
+**Upgrade**, then restart the client:
+
+| | Upgrade | Remove |
+|---|---|---|
+| Installed with uv | `uv tool upgrade agent-discogs` | `uv tool uninstall agent-discogs` |
+| Installed with pipx | `pipx upgrade agent-discogs` | `pipx uninstall agent-discogs` |
+| `uvx` | `uvx --refresh --python ">=3.11" --from "agent-discogs[mcp]" agent-discogs --version` | `uv cache clean agent-discogs` |
+| `pipx run` | `pipx run --refresh --spec "agent-discogs[mcp]" agent-discogs --version` | `pipx cache purge`, which removes what `pipx run` keeps for every program. When you have uv, pipx uses it: also run `uv cache clean agent-discogs` |
+
+The upgrade commands of `uvx` and `pipx run` refresh what your terminal uses. When the app still starts the older version, it uses another copy: install agent-discogs instead. `uv cache clean agent-discogs` deletes the downloaded package, but an environment that `uvx` or `pipx run` made from it can stay in the cache until uv cleans up. It holds no data of yours.
+
+### Disconnect and remove the server
+
+1. Delete the `"discogs"` entry from the configuration of Claude Desktop, or the server from **Settings > MCP servers** in the ChatGPT desktop app. Restart the app. This is enough to disconnect it: the app cannot start it any more.
+2. To delete what it stored, run these before you remove the program. The first deletes the cached answers, and the second, on macOS, the stored token:
+
+   ```bash
+   agent-discogs cache clear
+   agent-discogs auth logout
+   ```
+
+   The first one clears the cache that your shell uses. When `XDG_CACHE_HOME` is set in your shell and not for the app, the server has another. Clear that one too, with `env -u XDG_CACHE_HOME agent-discogs cache clear` on macOS and Linux, or in a new PowerShell window with `$env:XDG_CACHE_HOME = $null` and then `agent-discogs cache clear`. When the configuration of the client sets it, clear the cache with that same value in your shell.
+
+3. Remove the program with the command of the table above.
+
+A token that was in the configuration, or in a file you shared, stays valid. Replace it in [your Discogs developer settings](https://www.discogs.com/settings/developers). The conversations stay with the client: delete them there.
+
+## Give the server your credentials
+
+The server uses the first credentials it finds, [in the order the commands use](../README.md#authentication): a complete set of `DISCOGS_*` variables in its own environment, then, on macOS, the token in your login Keychain. It has no other way to get them.
+
+| System | What to do |
+|---|---|
+| macOS | Run `agent-discogs auth login` once in a terminal. The configuration then needs no credentials. |
+| Linux, Windows | Set `DISCOGS_TOKEN` where the client configures the server: `env` in Claude Desktop, `env` or `env_vars` in `config.toml`. |
+
+**Do not count on an `export` in your shell.** An app started from the desktop may not read the startup files of your shell. Clients also [pass on only a few of their own variables](https://modelcontextprotocol.io/docs/tools/debugging#environment-variables), such as `PATH` and your home directory. That holds on every system. So put `DISCOGS_TOKEN` in the configuration of the server. The same goes for `XDG_CACHE_HOME`: without it, the server keeps its cache in `~/.cache/agent-discogs/`, even when your shell says otherwise.
+
+**The environment wins over the Keychain.** With a `DISCOGS_TOKEN` in the configuration, or another complete set, the server never reads the stored token, not even when Discogs rejects the first one.
+
+What each kind of credentials allows:
+
+| Credentials | Catalogue, copies for sale, a seller's listings | Your collection, wantlist and lists |
+|---|---|---|
+| A token, or all four OAuth variables | Yes | Yes |
+| `DISCOGS_CONSUMER_KEY` and `DISCOGS_CONSUMER_SECRET` alone | Yes, without price suggestions | No |
+| None | No | No |
+
+### Keep the token private
+
+Whoever has your token can use your Discogs account with it, for more than this server does.
+
+- **Never write it in a chat.** The server never asks for it, and an agent that does is wrong. What you type goes to the model and stays in the conversation.
+- **Never put it in `args`** or on a command line, `codex mcp add --env` included. Other programs can read the arguments of a process, and your shell keeps its history. The server takes no credentials as arguments.
+- **Keep it out of shared files.** `env` holds it as plain text. Use the configuration of your user account only, never one in a project, such as `.mcp.json` or `.codex/config.toml`, that others get through Git. Remove it before you send the file to anyone, and before you back it up to a place that others can read.
+- On Linux, let only your account read the file: `chmod 600 ~/.config/Claude/claude_desktop_config.json`.
+
+If a token got out, replace it in [your Discogs developer settings](https://www.discogs.com/settings/developers).
+
+## What your client can see
+
+**It is a program on your computer, not a hosted connector.** The client starts it for itself, under your user account, and talks to it directly. It can run several copies at once. Nobody else can connect to it. The server sends requests to Discogs and to no other place. A hosted connector is the opposite: a server on the internet with a URL, which the provider of the client calls. This server has no URL, so a client that only takes one cannot use it, even when that client is an app on your desktop.
+
+**It has the rights of your credentials, and uses them to read.** No tool changes your collection, buys, sells or sends a message. No tool reads other files of yours, [collector profile](commands.md#profile) and [backups](backups.md) included.
+
+**What a tool answers goes to the client, and the client can send it to its model.** This includes personal data, when a question leads the agent to it:
+
+- your collection: what you own, the names of your folders, your ratings, and your notes when the agent asks for custom fields;
+- your wantlist, with your notes and ratings;
+- the names, descriptions and items of your lists, private ones too;
+- the estimated value of your collection;
+- when you sell and the agent reads your own inventory, your listings that are not public, such as drafts.
+
+What the provider keeps, and for how long, is in its own terms and in the settings of your account there. The server cannot take an answer back. Do not count on a question before each read: that depends on the permission settings of the client, and some never ask about tools that only read, as all of these do. To decide each time, set these tools to ask first in the client.
+
+To give a client the catalogue without your personal data, set a [consumer key and secret](https://www.discogs.com/settings/developers) in its configuration and no token. They win over a stored token, and Discogs does not tell the server who you are.
+
+**Answers stay on your disk.** The server keeps what Discogs sent in [the cache of the commands](caching-and-budget.md#cache), your personal data included, and uses it again for up to six hours. The next lookup is then faster and costs no request. An older answer is not used, but it can stay in the file for longer. `agent-discogs cache clear` deletes them all, [as long as your shell and the server use the same cache](#disconnect-and-remove-the-server), and a read that asks for fresh data stores nothing. The server writes no other file.
+
+[Discogs' terms and your account](responsible-use.md) says what to be careful with, such as keeping prices or passing on data.
+
+## Things to ask
+
+Ask in your own words. The tools in this table are those a good agent uses, not something to type.
+
+| Goal | Ask, for example | Tools | Good to know |
+|---|---|---|---|
+| Research | "I have a US CD of The Downward Spiral, from 1994. Which pressing can it be, and what should I check on the disc?" | `get_guide`, `search`, `get_versions`, `get_details` | The `pressings` guide has the rules for a match. The agent asks you for the matrix or the barcode when the data alone cannot decide. |
+| Ownership | "Do I own any version of @m3719? In which folder?" | `check_ownership` | The answer is about every release that Discogs links to that master. An edition can be missing from it, so "no" does not prove that you own no edition of the album. The first question about a master can read your whole collection. |
+| Your collection | "Which styles do I own the most? Then pick 3 techno records at random for tonight." | `analyze_collection` | A large collection can take several calls. See [Incomplete answers](#incomplete-answers). |
+| Value | "What does Discogs think my collection is worth?" | `get_collection_value` | A minimum, a median and a maximum, estimated by Discogs for the whole collection. It is no offer and no appraisal. |
+| Price | "What is the lowest price for @r352665 now, and what does Discogs suggest asking for a VG+ copy?" | `get_market_stats`, `get_price_suggestions` | Suggestions need your [seller settings](https://www.discogs.com/settings/seller) filled in. Neither number is a sale. [Discogs' API has no sales history](api-limits.md). |
+| Guides | "Which Discogs research guides do you have, and which one helps to compare pressings?" | `get_guide` | The agent loads the guides by itself. Ask for one when an answer seems careless. |
+
+## Which clients work
+
+Last checked on 2026-12-28, against the documentation of each vendor. The status means:
+
+- **Verified**: someone ran this client with this server and saw the result in the last column.
+- **Documented**: the vendor says that the client runs local servers over stdio, as this one. Nobody has tested it with this server.
+- **Unsupported**: the client connects only to servers with a URL.
+- **Unverified**: no test, and no vendor documentation that settles it.
+
+| Client | Status | Source, or what was seen |
+|---|---|---|
+| [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) 2.4.1, on macOS 27.3.1 (Apple silicon) | Verified | It started the server through `uvx`, `pipx run`, uv and pipx, found the 15 tools and read every guide. No lookup in Discogs was made. It is a library, not an app: this says nothing about the clients below. |
+| Claude Desktop, chat, on macOS, Windows and Linux | Documented | The Linux app is [in beta](https://code.claude.com/docs/en/desktop-linux). [Anthropic](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop), [MCP project](https://modelcontextprotocol.io/docs/develop/connect-local-servers) |
+| Claude Desktop, Code tab, sessions on this computer | Documented | They load the same file. A session in WSL does too, when it has connectors, and the server then runs on Windows: [Anthropic](https://code.claude.com/docs/en/desktop#mcp-servers-from-the-claude-desktop-chat-app) |
+| Claude Desktop, Cowork | Documented | It starts its own copy of a server from the same file, apart from the one of the chat: [Anthropic](https://code.claude.com/docs/en/desktop#mcp-servers-from-the-claude-desktop-chat-app) |
+| Claude Desktop, Code tab, sessions over SSH | Documented | Most local servers start on the remote computer, which then needs agent-discogs and credentials of its own: [Anthropic](https://code.claude.com/docs/en/desktop-ssh#plugins-connectors-and-mcp-servers-from-desktop) |
+| Claude Code | Documented | It has a configuration of its own: [Anthropic](https://code.claude.com/docs/en/mcp). It has a shell, so the commands serve it better. |
+| ChatGPT desktop app, on macOS, Windows and Linux | Documented | [OpenAI](https://learn.chatgpt.com/docs/extend/mcp). The Linux app is [a preview](https://learn.chatgpt.com/docs/linux/linux-app). For work that runs on your computer: OpenAI says that local servers may not be available to work that runs in its cloud. |
+| Codex CLI and Codex IDE extension | Documented | They share the configuration of the ChatGPT desktop app: [OpenAI](https://learn.chatgpt.com/docs/extend/mcp) |
+| ChatGPT in a browser, directly | Unsupported | It takes remote servers only, and does not read the configuration of the desktop app: [OpenAI](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) |
+| ChatGPT on a phone, directly | Unsupported | Custom servers can only be added on the web, and those are remote: [OpenAI](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) |
+| ChatGPT in a browser, through OpenAI's Secure MCP Tunnel | Unverified | OpenAI offers it for private servers. This guide does not cover it. |
+| Claude in a browser or on a phone, directly | Unsupported | Local servers are for the desktop app and Claude Code: [Anthropic](https://support.claude.com/en/articles/11725091-when-to-use-desktop-and-web-connectors) |
+| A phone or a browser that controls a session on your computer | Documented | The session and the MCP servers run on the computer, which must stay on. The phone only steers it. For ChatGPT: [OpenAI](https://learn.chatgpt.com/docs/remote-connections). For sessions of Claude Code: [Anthropic](https://code.claude.com/docs/en/remote-control). |
+| A computer that an organization manages | Unverified | Its policies can block local servers. Ask the administrator. |
+| Any other client | Unverified | It can work when it starts a local command over stdio. Give it the `command` and the `args` of [the table](#install-launch-and-remove). |
+
+## Troubleshooting
+
+Start with two questions. Does the client list the server and its tools? If not, the server did not start: see the first table. Does a tool answer with an error? Then the server works, and the second table says what the error means.
+
+**Test the command yourself**, in a terminal. Do not paste the `args` as they are: a configuration keeps each argument apart, but a shell reads `>=3.11` as a file to write to and `[mcp]` as a pattern. Put them between quotes, as here:
+
+```bash
+"/Users/you/.local/bin/agent-discogs" mcp serve
+uvx --python ">=3.11" --from "agent-discogs[mcp]" agent-discogs mcp serve
+pipx run --spec "agent-discogs[mcp]" agent-discogs mcp serve
+```
+
+Quote a path that holds a space too. PowerShell needs `&` before a quoted path: `& "C:\Users\you\.local\bin\agent-discogs.exe" mcp serve`. In the configuration, a path with a space needs nothing more than the quotes it already has.
+
+A server that starts prints nothing and waits: press Ctrl-C to stop it. An error that ends it is the problem. `uvx` and `pipx` can print lines of their own first, which do no harm.
+
+**Read the log.** Claude Desktop writes what the server prints to `mcp-server-discogs.log`. The directory is `~/Library/Logs/Claude` on macOS and `~/.config/Claude/logs` on Linux. On Windows, look in `%APPDATA%\Claude\logs` and in `%LOCALAPPDATA%\Claude\logs`. The credentials in use are hidden in what the server writes, but a log can hold local paths: read it before you share it.
+
+### The server does not start
+
+| What you see | Cause | What to do |
+|---|---|---|
+| The server is not in the list, and there is no log for it. | The client did not read the configuration. | Check that the file is valid JSON: a missing or extra comma is enough to break it. Check that you edited [the right file](#set-up-claude-desktop). Quit the app, not only its window, and open it again. |
+| `ENOENT`, `No such file or directory`, `command not found` | The client does not find the program. | Write [the full path](#install-launch-and-remove) as the `command`. Check that `command` holds no arguments. |
+| `mcp serve needs the MCP SDK, which this installation does not have.` | The extra `mcp` is missing. | Run the command that the message gives for your installation, then restart the client. With `uvx`, the argument is `agent-discogs[mcp]`, brackets included. When the message stays, the client starts another agent-discogs, such as the one from Homebrew: write the full path of the right one. |
+| `No such command 'mcp'` | agent-discogs is older than 0.12.0. | [Upgrade it](#install-launch-and-remove). |
+| `does not satisfy Python>=3.11`, with `uvx` | `uvx` took a Python that is too old. | Add `--python` and `>=3.11` to the start of the `args`, as [in the example](#install-launch-and-remove). |
+| It fails the first time only, or times out, with `uvx` or `pipx run`. | The download takes longer than the client waits. | Restart the client: the next start finds what was downloaded. If it still fails, [install agent-discogs](#install-launch-and-remove). |
+| `mcp serve takes no global option` | An option such as `--cached` is in `args`. | Remove it. [Each call has its own](#what-every-tool-takes). |
+
+### A tool answers with an error
+
+`agent-discogs --fresh auth whoami` in a terminal asks Discogs which account the commands use. The server can use another one: a variable of your shell may not reach it, and one in its configuration does not reach your shell.
+
+| What the agent reports | Cause | What to do |
+|---|---|---|
+| `This server has no Discogs credentials.` | The environment of the server has no complete set of `DISCOGS_*` variables, and there is no stored token. | [Give it credentials](#give-the-server-your-credentials). An `export` in your shell is not enough. |
+| `Discogs rejected the credentials in this server's environment.` | The token, or the other credentials, in the configuration are wrong or were replaced. | Correct them and restart the client. On macOS, you can also remove them and use `agent-discogs auth login`. |
+| `Discogs rejected the token stored in the macOS Keychain.` | The stored token was replaced. | Run `agent-discogs auth login` again. No restart is needed. |
+| `The Discogs token in the macOS Keychain could not be read.` | The login keychain is locked, or macOS asks for its password. | Unlock it, then ask again. |
+| The credentials `name an app, not a user` | There is only a consumer key and secret. | Set a token to read your own data. |
+| `seller settings` | Discogs gives price suggestions only to users who filled them in. | Fill in [your seller settings](https://www.discogs.com/settings/seller), or ask for the lowest price. |
+| `The cache cannot answer` | The agent asked for cached answers only, and there is none. | Tell it to ask Discogs. |
+| `Discogs' rate limit is spent.` | See [Request limits](#request-limits). | Wait a minute, then ask again. |
+
+### Old answers
+
+An answer can be up to six hours old. A record that you added a minute ago can be missing, and a price can have changed. Tell the agent:
+
+> Read it again from Discogs, with `cache` set to `fresh`.
+
+For prices, "use nothing older than 10 minutes" costs less: the agent sets [`max_age_seconds`](#what-every-tool-takes) to 600. A fresh read does not replace the old answer in the cache, so ask for it each time until six hours are over, or run `agent-discogs cache clear`. When clearing changes nothing, the server may use another cache than your shell: [step 2 of the removal](#disconnect-and-remove-the-server) says how to clear that one.
+
+### Request limits
+
+Discogs allows 60 requests a minute. It counts them by internet address, so other programs on your network that use Discogs share them. The server never waits and never retries: the agent says that the limit is spent, and you ask again a minute later. What was read before is in the cache and costs nothing again, unless it was a fresh read.
+
+To stay below the limit, most tools stop after [10 requests](#the-request-cap) in one call. That is no error. A second token does not help, and [may break Discogs' terms](responsible-use.md).
+
+### Incomplete answers
+
+An answer can hold a part of a list, for two reasons. An agent can miss both and speak of the part as if it were everything.
+
+- **It is one page.** A listing gives 5 rows unless the agent asks for more. `complete` is true, since that page was read whole, and `page` says that there is more.
+- **A read stopped early**, for example at its request cap or at the rate limit. `complete` is false, and `stop` says what is missing and what to do. The rows can all be there while something about them is not, such as whether you own each one.
+
+So ask:
+
+> Was that the whole answer? Say how many there are, how many you read and what is missing. Then get the rest.
+
+When a read stopped, `stop.advice` comes first: it can ask for a higher request cap, or for the same call again. Then `next`: in a list, it goes on to later rows and does not always complete those you have. For an analysis or an ownership check, it reads further, and its results replace the earlier ones.
+
+- **Ownership.** For a release, Discogs answers directly. For a master, and for the marks of a search, "you do not own it" is certain only when your collection was read to the end. Until then the tool says "not known", and the agent should too.
+- **A large collection.** A filter, a count or a question about a master may need more than one call allows. Say "use up to 40 requests", and the agent sets [`max_requests`](#the-request-cap) where the read takes one. [What commands cost](caching-and-budget.md#what-commands-cost) says how many requests each one takes.
+- **A changed collection.** A read of the whole collection stops when its pages do not fit together, which happens when you add or remove a record meanwhile. It does not notice every change. Ask for a fresh read when you have just changed something.
 
 ## What the server does with its streams
 

@@ -10,7 +10,8 @@ server, by default the console script next to this interpreter. Another one chec
 launcher, here with the wheel `uv build` made::
 
     python scripts/check_mcp_server.py \\
-        uvx --from "$(echo dist/*.whl)[mcp]" agent-discogs mcp serve
+        uvx --python ">=3.11" --from "$(echo dist/*.whl)[mcp]" \\
+        agent-discogs mcp serve
 
 First an SDK client starts the command, discovers the server, reads its guides and
 leaves. A name that is no guide must be refused, a path included, and no answer may
