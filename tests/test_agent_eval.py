@@ -6,6 +6,7 @@ has one (macOS)."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import time
@@ -149,6 +150,39 @@ def test_a_command_is_bounded(tmp_path: Path) -> None:
         assert shell.run(left, 30).stdout == b"x\n"
         assert time.monotonic() - started < 15
         assert shell.run("echo \0", 5).exit_code == 126
+
+
+def _ask(fixture: Fixture) -> int:
+    """The status of one request, sent to the fixture whatever proxy is set."""
+    url = f"{fixture.url}/oauth/identity"
+    headers = {"Authorization": f"Discogs token={TOKEN}"}
+    return httpx2.get(url, headers=headers, trust_env=False).status_code
+
+
+@pytest.mark.parametrize("asked", [False, True])
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_fixture_stops_when_its_run_ends(asked: bool, fails: bool) -> None:
+    for _ in range(5):
+        with contextlib.suppress(RuntimeError), Fixture(no_fault) as fixture:
+            if asked:
+                assert _ask(fixture) == 200
+            if fails:
+                raise RuntimeError
+        with pytest.raises(httpx2.ConnectError):
+            _ask(fixture)
+        assert len(fixture.requests) == asked
+
+
+def test_fixtures_share_no_request_and_no_budget() -> None:
+    with Fixture(no_fault) as fixture:
+        fixture.reset(2)
+        with Fixture(no_fault) as other:
+            other.reset(1)
+            assert [_ask(other), _ask(other), _ask(fixture)] == [200, 429, 200]
+            assert (len(fixture.requests), len(other.requests)) == (1, 2)
+        # The end of one leaves the other as it was.
+        assert [_ask(fixture), _ask(fixture)] == [200, 429]
+        assert (fixture.refused, other.refused) == (1, 1)
 
 
 def test_a_launcher_report_is_taken_once() -> None:
