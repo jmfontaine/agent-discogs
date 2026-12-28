@@ -29,7 +29,7 @@ What the evidence can support:
 
 ```bash
 agent-discogs search release --catno "INT-92346"         # on the spine or label
-agent-discogs search release --barcode "606949235024"    # digits from the packaging
+agent-discogs search release --barcode "765449234620"    # digits from the packaging
 agent-discogs search release --artist "Human League" --barcode "A3 TOWNHOUSE" --country UK --format LP --release-type all   # runout
 ```
 

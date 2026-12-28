@@ -133,6 +133,7 @@ NIN_ROWS = 130  # rows of Nine Inch Nails' discography: 2 pages
 LISTINGS = 120  # listings of any seller's inventory: 2 pages
 
 TDS = "The Downward Spiral"
+_SHARED_BARCODE = "765449234620"
 NIN = {"id": 3857, "name": "Nine Inch Nails", "join": ""}
 NOTHING = {"id": 647, "name": "Nothing Records", "catno": "INT-92346"}
 # The versions of master 3719; 900003 shares 847868's barcode, under another
@@ -347,7 +348,7 @@ def _release(release_id: int) -> dict[str, Any]:
         ],
         "notes": "Mastered at Future Disc.",
         "identifiers": [
-            {"type": "Barcode", "value": "606949235024"},
+            {"type": "Barcode", "value": _SHARED_BARCODE},
             {"type": "Matrix / Runout", "value": f"INTD-92346 {release_id} TB"},
         ],
         "extraartists": [
@@ -1295,7 +1296,6 @@ def test_a3_versions_then_credits_and_runouts(discogs: World) -> None:
 # The releases of the pressings guide's worked comparison, with the runout and
 # the plant each entry gives, and one more edition with their barcode, which
 # the filters of its search leave out. `ARC` can also start a runout.
-_SHARED_BARCODE = "765449234620"
 _COMPARED = {
     847868: ("[SRC logo]  3 92346-2 SRC**01 M2S3", "Specialty Records Corporation"),
     10521246: (
@@ -1508,7 +1508,7 @@ def test_a6_identifiers_and_notes(discogs: World) -> None:
     run = discogs.run(get)
     assert len(run.sent) == 1
     assert "Notes: Mastered at Future Disc." in run.stdout
-    assert "Barcode: 606949235024" in run.stdout
+    assert f"Barcode: {_SHARED_BARCODE}" in run.stdout
     assert "Mastered At: Future Disc [@l265644]" in run.stdout
 
 
@@ -1517,14 +1517,14 @@ def test_a7_runout_and_sleeve_disagree(discogs: World) -> None:
     search, compare = commands("A7")
     run = discogs.run(search)
     assert len(run.sent) == 1
-    assert run.sent[0][1]["barcode"] == "606949235024"
+    assert run.sent[0][1]["barcode"] == _SHARED_BARCODE
     candidates = run.refs()
     assert candidates == ["@r847868", "@r900003"]
     run = discogs.run(compare)
     # 1 per edition, and no other release.
     assert paths(run.sent) == ["/releases/847868", "/releases/900003"]
     # What every candidate carries, the barcode included, decides nothing.
-    assert run.matching("606949235024") == run.matching("Future Disc") == candidates
+    assert run.matching(_SHARED_BARCODE) == run.matching("Future Disc") == candidates
     # Clues seen on the copy, which no response carries as such: the runout
     # read off the disc, and the catalog number in a seller's photo.
     runout, sleeve = "INTD-92346 847868 TB", '"INTSD-92346"'
