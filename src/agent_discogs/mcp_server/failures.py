@@ -56,7 +56,8 @@ def _named(entity: Entity | None) -> str | None:
 
 
 def _rejected(failure: Failure) -> tuple[str, str]:
-    """A 401 can mean a private list, not a problem with the credentials."""
+    """Explain a 401 or missing user credentials. A private list can cause a 401
+    even with valid credentials."""
     kind = failure.entity.kind if failure.entity is not None else None
     if failure.auth_mode == "none":
         return "This server has no Discogs credentials.", _FIX_ACCESS
@@ -90,9 +91,9 @@ def _rejected(failure: Failure) -> tuple[str, str]:
             f"Discogs refused these credentials for {_named(failure.entity)}.",
             (
                 "It may be the private list of another user, which cannot be read. "
-                "To check the credentials, use `get_details` for a public release "
-                'with `cache` set to "fresh". If that returns `auth_required`, '
-                f"follow its advice. {_NEVER_ASK}"
+                "To check the credentials, use `get_details` for a public release, "
+                'for example `{"refs": ["@r847868"], "cache": "fresh"}`. If the '
+                f"release returns `auth_required`, follow its advice. {_NEVER_ASK}"
             ),
         )
     if failure.stored_token:
