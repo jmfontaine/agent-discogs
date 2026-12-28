@@ -12,7 +12,7 @@ This guide assumes `get_guide {"guide": "core"}`. Every call here but one with `
 - **Which rows of a list do they own?** `owned` true on `get_versions` and `get_releases`, at no request. On `search` and `get_seller_inventory` it reads the whole collection.
 - **Which copies, in which folder?** `get_collection`, one result per copy.
 - **How many, which twice, or a random pick?** `analyze_collection`. Do not page through `get_collection` to count.
-- **What is on a list?** `get_lists`, then again with `list_id`.
+- **What is on a list?** `get_lists`, then again with `list_id`. Only the owner can read a private list. An `auth_required` error on a list ID does not prove the credentials are wrong.
 
 **An ownership check that failed is not a "no".** `owned` null and an `error` leave ownership *unresolved* (Reporting Results in `get_guide {"guide": "core"}`). Say "I could not check", not "You don't own it". Only `owned` 0 says so, as of when Discogs was last asked. A number from a call that stopped is sure but may be low (`may_be_low`): say "at least 2 copies".
 

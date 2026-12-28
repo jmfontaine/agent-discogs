@@ -500,7 +500,13 @@ class TestInventory:
             assert "name an app, not a user" in error["message"]
             # Those in the environment win over a token `auth login` stores.
             assert "auth login" not in error["advice"]
-        assert real_sdk.sends == [_INVENTORY, "/lists/123"]
+        # The same key can read a public list but not someone else's private one.
+        real_sdk.respond = lambda _request: _status(401)
+        denied = error_of("get_lists", list_id=9)
+        assert denied["code"] == "auth_required"
+        assert "private list" in denied["advice"]
+        assert "credentials are wrong" not in denied["advice"]
+        assert real_sdk.sends == [_INVENTORY, "/lists/123", "/lists/9"]
 
     def test_a_part_of_the_wantlist_scans_nothing(
         self, api: _FakeAPI, world: World
@@ -795,9 +801,10 @@ class TestLists:
         assert said in error["message"]
         if code != "forbidden":
             assert "private list of another user" in error["advice"]
-        if code == "auth_required":  # the token comes from the environment
-            assert "correct or remove the DISCOGS_* variables" in error["advice"]
-            assert "auth login" not in error["advice"]
+        if code == "auth_required":
+            assert "`get_details` for a public release" in error["advice"]
+            assert '"fresh"' in error["advice"]
+            assert "Never ask for a credential" in error["advice"]
         assert _paths(api.sends) == ["/lists/9"]
 
     def test_the_guide_shows_a_list(self, api: _FakeAPI) -> None:

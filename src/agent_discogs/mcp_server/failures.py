@@ -56,7 +56,7 @@ def _named(entity: Entity | None) -> str | None:
 
 
 def _rejected(failure: Failure) -> tuple[str, str]:
-    """A 401, or credentials that name no user: the ones in use are to correct."""
+    """A 401 can mean a private list, not a problem with the credentials."""
     kind = failure.entity.kind if failure.entity is not None else None
     if failure.auth_mode == "none":
         return "This server has no Discogs credentials.", _FIX_ACCESS
@@ -85,6 +85,16 @@ def _rejected(failure: Failure) -> tuple[str, str]:
                 f"without a user. {_NEVER_ASK}"
             ),
         )
+    if kind == "list":
+        return (
+            f"Discogs refused these credentials for {_named(failure.entity)}.",
+            (
+                "It may be the private list of another user, which cannot be read. "
+                "To check the credentials, use `get_details` for a public release "
+                'with `cache` set to "fresh". If that returns `auth_required`, '
+                f"follow its advice. {_NEVER_ASK}"
+            ),
+        )
     if failure.stored_token:
         message = "Discogs rejected the token stored in the macOS Keychain."
         advice = (
@@ -96,12 +106,6 @@ def _rejected(failure: Failure) -> tuple[str, str]:
         advice = (
             "Only the user can fix this: correct or remove the DISCOGS_* variables "
             f"this server starts with, and restart it. {_NEVER_ASK}"
-        )
-    if failure.entity is not None and failure.entity.kind == "list":
-        message = f"Discogs refused these credentials for {_named(failure.entity)}."
-        advice = (
-            "It may be the private list of another user, which cannot be read. If "
-            f"other calls fail too, the credentials are wrong. {advice}"
         )
     return message, advice
 
