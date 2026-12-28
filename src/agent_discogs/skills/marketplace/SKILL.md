@@ -204,12 +204,12 @@ Would need: a seller search (Discogs API limit).
 Status: works
 
 ```bash
-agent-discogs search release --barcode "606949235024" --release-type all --wanted
+agent-discogs search release --barcode "765449234620" --release-type all --wanted --limit 100
 ```
 
-Each row ends `· wanted`, `· not wanted` or `· wanted ?` (undecided).
+Per candidate: `wanted`, `not wanted` or `wanted ?` (unknown).
 
-Cost: 1 (the search) + 1 (the username) + 1 per 100 wants.
+Cost: 1 search + 1 username + 1 per 100 wants.
 
 ### E1 Reprice my inventory from price suggestions
 

@@ -56,15 +56,19 @@ Status: works
 Search the barcode with every release type (a counterfeit copies it), marking each row with your copies and your wantlist (needs a token or OAuth):
 
 ```bash
-agent-discogs search release --barcode "606949235024" --release-type all --owned --wanted
+agent-discogs search release --barcode "765449234620" --release-type all --owned --wanted --limit 100
 ```
 
-Each row ends `· owned ×2 · not wanted` (`owned ?` or `wanted ?` when undecided) and names its album as `→ @m...`. Several rows: the barcode alone leaves the pressing *unresolved* (Reporting Results in `agent-discogs skills get core` defines the terms); an `owned` mark says which release the user filed, not which disc is in hand. With `@r847868` and another edition both listed, say "Your barcode is on two editions, @r847868 and ...; the matrix / runout on the disc may tell which is yours", not "You have @r847868". A2 compares runouts: one read off the disc that fits one edition makes it *confirmed* only when the copy contradicts every other. It is *probable* while another edition lists none and nothing else rules it out, or on a detail that favors one without ruling out the other, such as the country: ask for a mark both list. A runout the editions share, or that both lack, decides nothing. When the runout and the sleeve disagree, see A7.
+Each row shows the user's marks, such as `· owned ×2 · not wanted` (`owned ?` or `wanted ?` when undecided), and the master ref `→ @m...` when known. An `owned` mark says which release the user filed, not which disc is in hand.
+
+Other identifiers can match unrelated releases. Check the artist, title and Barcode entries. Say "I found several editions of The Downward Spiral, including @r847868. What runout do you see on the disc?"
+
+The pressing stays *unresolved* if the editions share the runout or all lack it (Reporting Results in `agent-discogs skills get core`). A runout that fits one edition (A2) makes it *confirmed* only if the copy contradicts every rival. If a rival lists none and still fits, or only the country favors one, say *probable* and ask for a mark both list. If the runout and sleeve disagree, see A7.
 
 For a big collection, cap the read, then ask about the editions it left open:
 
 ```bash
-agent-discogs search release --barcode "606949235024" --release-type all --owned --max-requests 3
+agent-discogs search release --barcode "765449234620" --release-type all --owned --max-requests 3 --limit 100
 agent-discogs get owned @r847868 <other edition>
 ```
 
@@ -137,10 +141,10 @@ Cost: 1.
 
 Status: works, costly (comparing the editions); not possible (checking the copy itself)
 
-List the editions that share the barcode, then read what each entry says:
+Search by barcode, then check the identifiers of each candidate edition:
 
 ```bash
-agent-discogs search release --barcode "606949235024" --release-type all --limit 100
+agent-discogs search release --barcode "765449234620" --release-type all --limit 100
 agent-discogs get release @r847868 <other edition> -c --include identifiers --include companies --include notes --json --max-requests 20
 ```
 
@@ -163,10 +167,10 @@ Status: works, costly
 One search per barcode, digits only:
 
 ```bash
-agent-discogs search release --barcode "606949235024" --release-type all
+agent-discogs search release --barcode "765449234620" --release-type all --limit 100
 ```
 
-Reissues and other plants reuse a barcode and counterfeits copy it: keep every row, and report several as in A1. After an interruption, rerun the batch as it was: the barcodes still cached cost nothing.
+Reissues and counterfeits can share a barcode. Report every candidate as in A1. After an interruption, rerun the batch as it was: the barcodes still cached cost nothing.
 
 Cost: 1 per barcode, so 60 barcodes a minute.
 

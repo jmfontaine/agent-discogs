@@ -78,8 +78,6 @@ longest one that fits is used. A spelling can span lines, and part of a sentence
 + get_versions {"ref": "@m3719", "limit": 100}
 - agent-discogs get releases @l647 --owned --limit 100
 + get_releases {"ref": "@l647", "owned": true, "limit": 100}
-- agent-discogs search release --barcode "606949235024" --release-type all
-+ search {"type": "release", "barcode": "606949235024", "release_type": "all"}
 
 # core: Refs
 
@@ -201,12 +199,12 @@ longest one that fits is used. A spelling can span lines, and part of a sentence
 + the Matrix / Runout of each candidate in `identifiers`:
 - Recipes for requests about pressings, by stable ID. The legend and the other skills' tasks are under Tasks in `agent-discogs skills get core`.
 + Recipes for requests about pressings, by stable ID. "Costly" means many requests.
-- agent-discogs search release --barcode "606949235024" --release-type all --owned --wanted
-+ search {"type": "release", "barcode": "606949235024", "release_type": "all", "owned": true, "wanted": true}
-- Each row ends `· owned ×2 · not wanted` (`owned ?` or `wanted ?` when undecided) and names its album as `→ @m...`.
-+ Each row has `owned`, a number of copies, and `wanted`, both null when undecided, and names its album as `master`.
-- agent-discogs search release --barcode "606949235024" --release-type all --owned --max-requests 3
-+ search {"type": "release", "barcode": "606949235024", "release_type": "all", "owned": true, "max_requests": 3}
+- agent-discogs search release --barcode "765449234620" --release-type all --owned --wanted --limit 100
++ search {"type": "release", "barcode": "765449234620", "release_type": "all", "owned": true, "wanted": true, "limit": 100}
+- Each row shows the user's marks, such as `· owned ×2 · not wanted` (`owned ?` or `wanted ?` when undecided), and the master ref `→ @m...` when known.
++ Each row has `owned`, a number of copies, and `wanted`, both null when undecided, and the master ref `master` when known.
+- agent-discogs search release --barcode "765449234620" --release-type all --owned --max-requests 3 --limit 100
++ search {"type": "release", "barcode": "765449234620", "release_type": "all", "owned": true, "max_requests": 3, "limit": 100}
 - agent-discogs get owned @r847868 <other edition>
 + check_ownership {"refs": ["@r847868", "<other edition>"]}
 - A read the cap stopped exits 0 and says so (`the collection read stopped at --max-requests 3 (100 of 150 records read)`): an `owned` row is yours, though its count may be short, and an `owned ?` row is *unresolved*, never "not owned". `get owned` decides it for the refs you name, whatever the size of the collection. Running the capped search again also helps: it reads on past the cached pages.
@@ -227,8 +225,8 @@ longest one that fits is used. A spelling can span lines, and part of a sentence
 + get_details {"refs": ["@r847868"], "include": ["notes", "identifiers"]}
 - `-v` adds `Notes:`, the credits, the identifiers (barcodes, matrix/runout, label codes) and the companies; `get identifiers @r...` prints the identifiers alone.
 + The identifiers are barcodes, matrix/runout and label codes. `include` can name `credits`, `companies` and `images` too.
-- agent-discogs search release --barcode "606949235024" --release-type all --limit 100
-+ search {"type": "release", "barcode": "606949235024", "release_type": "all", "limit": 100}
+- agent-discogs search release --barcode "765449234620" --release-type all --limit 100
++ search {"type": "release", "barcode": "765449234620", "release_type": "all", "limit": 100}
 - agent-discogs get release @r847868 <other edition> -c --include identifiers --include companies --include notes --json --max-requests 20
 + get_details {"refs": ["@r847868", "<other edition>"], "include": ["identifiers", "companies", "notes"], "max_requests": 20}
 - A ref from the `stop_reason` on was not compared: run those before you confirm.
@@ -271,8 +269,8 @@ longest one that fits is used. A spelling can span lines, and part of a sentence
 + `get_details`, with `include`. `released` can hold
 - agent-discogs search release --catno "INT-92346"
 + search {"type": "release", "catno": "INT-92346"}
-- agent-discogs search release --barcode "606949235024"
-+ search {"type": "release", "barcode": "606949235024"}
+- agent-discogs search release --barcode "765449234620"
++ search {"type": "release", "barcode": "765449234620"}
 - agent-discogs search release --artist "Human League" --barcode "A3 TOWNHOUSE" --country UK --format LP --release-type all
 + search {"type": "release", "artist": "Human League", "barcode": "A3 TOWNHOUSE", "country": "UK", "format": "LP", "release_type": "all"}
 - (`--include notes`)
