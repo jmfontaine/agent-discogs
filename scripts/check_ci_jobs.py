@@ -19,19 +19,21 @@ jobs API reports each job's own conclusion, so the `ci-passed` job of `ci.yml`
 and the `release-check` job of `publish.yml` run this script instead, with a
 token that has `actions: read`.
 
-It passes only when every job in EXPECTED_JOBS is in the run and succeeded. A
-job of `checks.yml` that is not in EXPECTED_JOBS fails it too, so the list and
-the workflow cannot drift apart. So does any job of `checks.yml` in a run that
-selected VERSION_ONLY_JOB.
+On the full path, every job in EXPECTED_JOBS must have succeeded. An unlisted
+job of `checks.yml` fails the check too, so the list and the workflow cannot
+drift apart. On the version-only path, any job of `checks.yml` fails the check.
 
 GitHub can list a job, or its conclusion, some seconds after the jobs that
 need it start, above all the jobs a rerun carries over. <wait-seconds>, 0 by
 default, is how long to wait for them. A job that ended without success fails
 the script at once.
 
-It calls the GitHub CLI, so it also checks any past run from a terminal::
+To check a past CI run, use its attempt number and the selection shown in
+`Select checks`. For a publish run, omit the selection::
 
-    python scripts/check_ci_jobs.py jmfontaine/agent-discogs <run-id> 1
+    python scripts/check_ci_jobs.py <repository> <run-id> <attempt> 0 full
+    python scripts/check_ci_jobs.py <repository> <run-id> <attempt> 0 version-only
+    python scripts/check_ci_jobs.py <repository> <run-id> <attempt>
 """
 
 from __future__ import annotations
