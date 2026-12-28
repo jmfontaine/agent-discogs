@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import json
 import secrets
+import selectors
+import socket
 import threading
 import time
 from collections.abc import Callable
@@ -78,16 +80,30 @@ class Fixture:
         self._expected = 0  # those of them that have not arrived
         self._lock = threading.Lock()
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        self._server.timeout = 0  # `_serve` waits, not `handle_request()`
+        # Closing the first makes the second readable, which ends `_serve`.
+        self._stop, self._stopped = socket.socketpair()
+        self._thread = threading.Thread(target=self._serve, daemon=True)
         self.port: int = self._server.server_address[1]
         self.url = f"http://127.0.0.1:{self.port}"
 
     def __enter__(self) -> Self:
-        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        self._thread.start()
         return self
 
     def __exit__(self, *_: object) -> None:
-        self._server.shutdown()
-        self._server.server_close()
+        self._stop.close()
+        self._thread.join()
+
+    def _serve(self) -> None:
+        """Take connections until `__exit__`, then release the listener. It sleeps
+        until one of the two comes, where `serve_forever()` looks for its end every
+        half second and holds up the end of each run."""
+        with self._server, self._stopped, selectors.DefaultSelector() as selector:
+            selector.register(self._server, selectors.EVENT_READ)
+            stopped = selector.register(self._stopped, selectors.EVENT_READ)
+            while stopped not in [key for key, _ in selector.select()]:
+                self._server.handle_request()
 
     def reset(self, max_sends: int | None = None) -> None:
         with self._lock:
