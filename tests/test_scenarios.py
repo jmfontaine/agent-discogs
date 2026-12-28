@@ -14,11 +14,13 @@ import json
 import random
 import re
 import shlex
+import subprocess
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import httpx2
 import pytest
 from click.testing import CliRunner, Result
 
@@ -937,10 +939,10 @@ class World:
     def cold(self) -> None:
         self._api = _FakeAPI(self._monkeypatch, self._answer)
 
-    def run(self, argv: list[str]) -> Run:
+    def run(self, argv: list[str], *, exit_code: int = 0) -> Run:
         start = len(self._api.sends)
         result = CliRunner().invoke(cli, argv)
-        assert result.exit_code == 0, result.output
+        assert result.exit_code == exit_code, result.output
         return Run(result.stdout, list(self._api.sends[start:]))
 
     def cached(self, argv: list[str]) -> tuple[Result, Sent]:
@@ -1706,12 +1708,205 @@ def test_b11_sorted_by_artist(discogs: World) -> None:
 
 @recipe("B12", "works, costly")
 def test_b12_mirror_keyed_on_instance_id(discogs: World) -> None:
-    (mirror,) = commands("B12")
-    first, second = discogs.run(mirror), discogs.run(page(mirror, 2))
-    assert len(first.sent) + len(second.sent) == 1 + pages(COLLECTION)
-    rows = first.json()["results"] + second.json()["results"]
-    copies = [row for row in rows if row["id"] == 847868]
-    assert [row["instance_id"] for row in copies] == [10_000, 10_140]
+    mirror, details = commands("B12")
+    run = discogs.run(mirror)
+    assert len(run.sent) == 1 + pages(COLLECTION)
+    document = run.json()
+    assert document["collection"]["complete"] is True
+    groups = {group["ref"]: group["instances"] for group in document["groups"]}
+    copies = [copy for group in groups.values() for copy in group]
+    assert len({copy["instance_id"] for copy in copies}) == COLLECTION
+    assert [copy["instance_id"] for copy in groups["@r847868"]] == [10_000, 10_140]
+    # The listing's ids, each once, are the same refs: no second read.
+    rows = [
+        row
+        for number in range(1, pages(COLLECTION) + 1)
+        for row in discogs.run(
+            page(shlex.split("get collection --json --full --limit 100"), number)
+        ).json()["results"]
+    ]
+    assert list(dict.fromkeys(f"@r{row['id']}" for row in rows)) == list(groups)
+
+    run = discogs.run(details)
+    assert paths(run.sent) == ["/releases/847868", "/releases/352665"]  # not 3 copies
+    records = [json.loads(line) for line in run.stdout.splitlines()]
+    assert [(r["kind"], r["ref"]) for r in records] == [
+        ("result", "@r847868"),
+        ("result", "@r352665"),
+    ]
+    assert all("identifiers" in record["result"] for record in records)
+    assert not any({"tracklist", "credits"} & r["result"].keys() for r in records)
+    assert discogs.run(details).sent == []
+
+    # A read that stops short says so, and a rerun sends the rest.
+    discogs.cold()
+    part = discogs.run([*mirror, "--max-requests", "2"]).json()["collection"]
+    assert (part["complete"], part["records_read"]) == (False, 100)
+    run = discogs.run(mirror)
+    assert run.json()["collection"]["complete"] is True
+    assert len(run.sent) == pages(COLLECTION) - 1
+
+
+# The copies of the docs' example on adding release details: two copies of one
+# pressing and one of another pressing of the same master.
+_COPIES = [0, 1, 140]
+
+
+class _Enrichment:
+    """The commands of the docs section on adding release details to copies, run
+    as written in `directory` over a collection of `records`; the first runs at
+    once. Discogs answers 404 for the path `missing`."""
+
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        directory: Path,
+        records: list[dict[str, Any]],
+    ) -> None:
+        self.missing = ""
+        self._directory = directory
+
+        def _answer(path: str, params: dict[str, str]) -> object:
+            if _FOLDER.fullmatch(path):
+                return _page(records, params, "releases")
+            if path == self.missing:
+                return httpx2.Response(404, json={"message": "Release not found."})
+            return world(path, params)
+
+        self.discogs = World(monkeypatch, _answer)
+        text = (REPO_ROOT / "docs/commands.md").read_text("utf-8")
+        section = text.split("\n#### Adding release details to your copies\n", 1)[1]
+        section = section.split("\n#### ", 1)[0]
+        blocks = re.findall(
+            r"^ *```bash\n(.*?)^ *```$", section, re.MULTILINE | re.DOTALL
+        )
+        listing, self._lookup, self._join, self._remaining = blocks
+        self._run(listing)
+
+    def _run(
+        self, command: str, refs: tuple[str, ...] = (), cap: int | None = None
+    ) -> Run:
+        """Run `command` with its redirection, on `refs` and under `cap` when
+        given in place of its own."""
+        text, mode, file = re.split(r" (>>?) ", command.strip())
+        argv = shlex.split(text)[1:]
+        if refs:
+            argv = [*argv[:2], *refs, *(a for a in argv[2:] if a[0] != "@")]
+        if cap is not None:
+            argv[argv.index("--max-requests") + 1] = str(cap)
+        run = self.discogs.run(argv, exit_code=1 if self.missing else 0)
+        with (self._directory / file).open(
+            "a" if mode == ">>" else "w", encoding="utf-8"
+        ) as output:
+            output.write(run.stdout)
+        return run
+
+    def look_up(self, *refs: str, cap: int | None = None) -> Run:
+        return self._run(self._lookup, refs, cap)
+
+    def write(self, line: str) -> None:
+        (self._directory / "details.jsonl").write_text(line, encoding="utf-8")
+
+    def _shell(self, command: str) -> str:
+        return subprocess.run(  # noqa: S603  # the command is the docs' own
+            ["/bin/sh", "-c", command],
+            cwd=self._directory,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+
+    def remaining(self) -> list[str]:
+        """The refs the last `join()` left without a result."""
+        return self._shell(self._remaining).splitlines()
+
+    def join(self) -> dict[str, Any]:
+        self._shell(self._join)
+        return json.loads((self._directory / "collection.json").read_text("utf-8"))
+
+    def kinds(self) -> list[tuple[int | None, str]]:
+        return [
+            (copy["instance_id"], copy["detail"]["kind"])
+            for copy in self.join()["copies"]
+        ]
+
+
+def test_release_details_reach_every_copy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    mirror = _Enrichment(monkeypatch, tmp_path, [_record(n) for n in _COPIES])
+    run = mirror.look_up()
+    assert paths(run.sent) == ["/releases/847868", "/releases/352665"]
+    joined = mirror.join()
+    assert joined["collection"]["complete"] is True
+    copies = {copy["instance_id"]: copy for copy in joined["copies"]}
+    assert len(joined["copies"]) == len(copies) == 3
+    for n in _COPIES:
+        copy = copies[10_000 + n]
+        assert copy["identified"] is True
+        assert copy["id"] == copy_of(n)
+        assert copy["folder_id"] == _record(n)["folder_id"]
+        assert copy["detail"]["result"]["ref"] == f"@r{copy_of(n)}"
+        assert f"INTD-92346 {copy_of(n)} TB" in json.dumps(copy["detail"])
+
+    # By master the three copies are one group, of two releases; the listing
+    # has a row for each.
+    get = ["get", "collection", "--json", "--full"]
+    (album,) = mirror.discogs.run([*get, "--distinct", "master"]).json()["groups"]
+    assert album["ref"] == "@m3719"
+    assert len(album["instances"]) == 3
+    assert {copy["id"] for copy in album["instances"]} == {847868, 352665}
+    assert len(mirror.discogs.run(get).json()["results"]) == 3
+
+
+def test_a_copy_without_its_detail_stays_and_says_so(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    mirror = _Enrichment(monkeypatch, tmp_path, [_record(n) for n in (*_COPIES, 5)])
+    refs = ("@r847868", "@r352665", "@r2005")
+    # The whole command failed: no lookup started.
+    mirror.write('{"error":{"code":"auth_required","message":"m"}}\n')
+    first, second = (10_000, "result"), (10_140, "result")
+    assert {kind for _, kind in mirror.kinds()} == {"not read"}
+    assert sorted(mirror.remaining()) == sorted(refs)  # 4 copies, 3 releases
+
+    # The cap stops the batch after one release, which has two of the copies.
+    assert len(mirror.look_up(*refs, cap=1).sent) == 1
+    stopped = [first, second, (10_001, "incomplete"), (10_005, "not read")]
+    assert mirror.kinds() == stopped
+    reasons = [c["detail"].get("stop_reason") for c in mirror.join()["copies"]]
+    assert reasons == [None, None, "max_requests", None]
+
+    # The rest, without the release already read: one lookup fails.
+    rest = mirror.remaining()
+    assert sorted(rest) == ["@r2005", "@r352665"]
+    mirror.missing = "/releases/352665"
+    assert len(mirror.look_up(*rest).sent) == 2
+    failed = [first, second, (10_001, "error"), (10_005, "result")]
+    assert mirror.kinds() == failed
+    assert mirror.remaining() == ["@r352665"]
+
+    # A result stands, whatever a later run says of the same release.
+    mirror.discogs.cold()
+    mirror.missing = "/releases/847868"
+    mirror.look_up(*refs)
+    assert mirror.kinds() == [first, second, (10_001, "result"), (10_005, "result")]
+    assert mirror.remaining() == []
+
+
+def test_copies_without_an_instance_id_are_flagged_not_merged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    unidentified = {**_record(140), "instance_id": None}
+    records = [_record(0), unidentified, unidentified]
+    mirror = _Enrichment(monkeypatch, tmp_path, records)
+    mirror.write("")  # nothing looked up yet
+    assert {kind for _, kind in mirror.kinds()} == {"not read"}
+    assert mirror.remaining() == ["@r847868"]
+    assert len(mirror.look_up("@r847868").sent) == 1
+    copies = mirror.join()["copies"]
+    assert [copy["identified"] for copy in copies] == [True, False, False]
+    assert {copy["detail"]["kind"] for copy in copies} == {"result"}
 
 
 @recipe("C1", "works")
@@ -2280,7 +2475,10 @@ def _error_codes(node: object) -> set[str]:
 
 def _misses(argv: list[str], result: Result) -> bool:
     """Whether `result` reports a cache miss where `argv` puts its errors: the
-    JSON document, the blocks of several refs on stdout, else stderr."""
+    JSON document or records, the blocks of several refs on stdout, else stderr."""
+    if "--jsonl" in argv:
+        records = [json.loads(line) for line in result.stdout.splitlines()]
+        return {"cache_miss"} == set().union(*map(_error_codes, records))
     if "--json" in argv:
         return "cache_miss" in _error_codes(json.loads(result.stdout))
     several = sum(arg.startswith("@") for arg in argv) > 1
