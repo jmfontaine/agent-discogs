@@ -64,6 +64,11 @@ If you use [direnv](https://direnv.net/), the `.envrc` already loads `.env` auto
 > `just test` never hits the network, so you do not need a token to run the test suite. The opt-in live suite
 > (`just test-live`, tests marked `live`) resolves the documentation's example refs against the real Discogs API and
 > needs `DISCOGS_TOKEN`.
+>
+> Resolving a ref does not check that a search finds it. When a worked example depends on a public search, run it
+> with `--fresh` before the command and follow `Next page:` until you find the expected ref or run out of pages.
+> If the example uses that ref in the next step, show how to reach it. For a barcode, check the release's identifiers
+> too: the search can match other identifier text.
 
 ## Development workflow
 
@@ -135,9 +140,12 @@ A maintainer will review your PR, usually within a few days. Change requests are
 Push additional commits to the same branch; no need to squash. Every commit on the branch must be signed and show as
 verified on GitHub: `main` requires signed commits, and an unsigned one blocks the merge until it is re-signed and
 force-pushed. Pull requests are squash-merged, so the pull request title becomes the commit subject on `main`, and
-git-cliff builds the changelog from it: write it as a Conventional Commit. The `CI passed` check summarizes the Linux jobs
-and must be green before a pull request merges. It also fails when GitHub cancels a job because it has no runner free; a
-maintainer then reruns the failed jobs.
+git-cliff builds the changelog from it: write it as a Conventional Commit.
+
+`Select checks` shows which Linux jobs the pull request needs. Only a [version-only change](AGENTS.md#version-only-pull-requests)
+can run the shorter package checks instead of the full suite. Pushes to `main` and publishing still run the full suite.
+`CI passed` must be green before a merge. If GitHub cancels a required job because it has no runner free, a maintainer
+reruns the failed jobs.
 
 ## License
 
