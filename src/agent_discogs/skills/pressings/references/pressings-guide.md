@@ -8,14 +8,6 @@ A **release** is one product, a **master** a group of related releases that cont
 - **Its tracklist is that of one version**, the `Main release:` line of `get master @m...`, chosen to represent the group. That version can be a later edition, and it can lack a bonus track that another one has: read `tracks @r...` of the edition in question.
 - **Its year is the one Discogs lists for the group.** It does not prove when the first edition came out.
 
-## When to Use Master vs Release
-
-| You want to... | Use |
-|----------------|-----|
-| List the pressings grouped as one album | `search master` → `get versions @m3719`, narrowed by `--country` or `--format` |
-| Find editions outside the master | `search release` with the title and `--artist`: rows with no `→ @m...`, or with another master's |
-| Get details, or the tracklist, of one pressing | `get release @r847868`, `tracks @r847868` |
-
 ## Finding the Original Pressing
 
 The commands and their cost are in task A3 of SKILL.md.
@@ -52,21 +44,32 @@ All three are leads, even when one row comes back: check it as in the next secti
 
 A barcode, a catalog number, a label code or a plant mark can fit several editions. Each is a lead; marks read off the item decide.
 
-1. **List the candidates.** Search the lead with `--release-type all`, to the last page, and add editions the master lacks.
-2. **Compare the identifiers.** The parentheses after a `Matrix / Runout:` or SID line usually name its side and variant; without them, do not guess the grouping. Compare the item with one whole variant at a time: every side of a record; the matrix, mastering SID and mould SID of an optical disc.
-3. **Read the full profile only of those still in doubt**: imprint, company roles, packaging and `Notes:`, which hold the exceptions. It is the response step 2 read, so it is free while cached. Text shows the first label only: read every label and catalog number in `labels`, with `--json`, before you call a sleeve different.
-4. **Rule out on a contradiction only**: a documented mark the item cannot have. It must concern the same thing, such as the same side or the same role. An empty field or `(no companies listed)` is missing evidence, and the rival stays; the value `none` records that the mark is absent.
+1. **List the candidates.** Search the lead with `--release-type all`. The format, country and catalog number on the item shorten a long list, but a filter can hide a rival: before you confirm, read the list without them, to the last page, and add editions the master lacks.
+2. **Compare the identifiers.** The `description` of a Matrix / Runout or a SID code usually names its side and variant; without one, do not guess the grouping. Compare the item with one whole variant at a time: every side of a record; the matrix, mastering SID and mould SID of an optical disc.
+3. **Read the full profile only of those still in doubt**: imprint, company roles, packaging and the notes (`--include notes`), which hold the exceptions. It is the response step 2 read, so it is free while cached. Read every label and catalog number in `labels` before you call a sleeve different.
+4. **Rule out on a contradiction only**: a documented mark the item cannot have. It must concern the same thing, such as the same side or the same role. A field that is left out is missing evidence, and the rival stays; the value `none` records that the mark is absent.
 5. **Ask for what decides**: the inscription or photo on which the remaining candidates differ, such as "the whole side B runout, stamps and symbols included". When their entries differ on nothing, name them all.
 
 ```bash
-agent-discogs get identifiers @r847868 @r352665      # step 2
-agent-discogs get release @r847868 @r352665 -c -v    # step 3; add --json for every label
-agent-discogs get release @r847868 @r352665 --include images --json   # photo URLs, to give the user
+agent-discogs search release --barcode "765449234620" --format CD --country US --catno "92346-2" --release-type all --limit 10    # step 1
+agent-discogs get release @r847868 @r10521246 @r12453760 -c --include identifiers --include companies --json --max-requests 10    # step 2
+agent-discogs get release @r847868 @r12453760 -c --include images --json    # step 5, only when a photo can decide
 ```
+
+These three share the barcode, country and catalog number, so none of those proves which one a copy is:
+
+| Entry | A Matrix / Runout | Pressed By |
+|---|---|---|
+| @r847868 | `92346-2 SRC**01 M2S3` | Specialty Records Corporation |
+| @r10521246 | `[wea mfg. OLYPHANT Logo] W2510 5 IND 92346-2 02` | WEA Mfg. Olyphant |
+| @r12453760 | `92346-2 SRC**01 ARC ✳M3 S14` | Allied Record Company |
+
+- **It decides**: `OLYPHANT` in the matrix fits only @r10521246, and the other two list another matrix. That is *confirmed* once the whole variant fits and every edition the filters hid is contradicted too, *probable* while one lists no matrix.
+- **A tie**: a photo that shows only `92346-2 SRC**01` fits @r847868 and @r12453760. Name both, *unresolved*, and ask for the whole matrix: is `ARC` anywhere in it?
+- **Cut short**: a page not read, a ref that failed and any from the `stop_reason` on are rivals not examined. Say which, and confirm nothing yet.
 
 | You find | It supports |
 |---|---|
-| Entries that share a barcode, with another `Pressed By` | Candidates only: ask for the runout |
 | Side A of variant 1 with side B of variant 2 of one entry | Perhaps a variant that entry does not list. Check the rest, and keep the rivals |
 | Only another stamper or mother number | A variant, no evidence of another edition |
 | Another company, engineer or job number in the runout | Probably a separate edition: look for its entry |
