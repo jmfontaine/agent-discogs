@@ -37,6 +37,8 @@ command -v agent-discogs                 # macOS and Linux
 (Get-Command agent-discogs).Source       # Windows, in PowerShell
 ```
 
+If it finds nothing, ask for the directory of the program: `uv tool dir --bin` with uv, or `pipx environment --value PIPX_BIN_DIR` with pipx. The full path is that directory, then `agent-discogs`, or `agent-discogs.exe` on Windows.
+
 **2. Store your Discogs token.** Get one from [your Discogs developer settings](https://www.discogs.com/settings/developers). On macOS, run this in your terminal and paste the token when it asks:
 
 ```bash
@@ -118,7 +120,7 @@ These steps follow the instructions of [Anthropic](https://support.claude.com/en
 
 ## Set up the ChatGPT desktop app
 
-This is about the app for your computer. ChatGPT in a browser or on a phone [cannot use this server](#which-clients-work).
+This is about the app for your computer. ChatGPT in a browser or on a phone [cannot start this server](#which-clients-work).
 
 1. Install agent-discogs and get your token, as in [steps 1 and 2 for Claude Desktop](#set-up-claude-desktop). On Linux and Windows, the token goes in step 4.
 2. In the app, open **Settings**, then **MCP servers**, and select **Add server**.
@@ -199,12 +201,14 @@ The server needs agent-discogs 0.12.0 or later and Python 3.11 or later. It also
 
 `--python` is there because a desktop app may show `uvx` another Python than your terminal does, such as the 3.9 of macOS, which is too old. With it, uv finds a newer one or downloads it.
 
-The download can take longer than a client waits for a server. Run the command once in a terminal first, with `--version` in place of `mcp serve`:
+The first start downloads agent-discogs, and sometimes Python, which can take longer than a client waits for a server. When it fails, restart the client: it finds what was already downloaded. These commands do most of the download in a terminal beforehand:
 
 ```bash
 uvx --python ">=3.11" --from "agent-discogs[mcp]" agent-discogs --version
 pipx run --spec "agent-discogs[mcp]" agent-discogs --version
 ```
+
+They do not guarantee a fast first start. The app can have another `PATH` than your terminal, so `uvx` can choose another Python there, and `pipx run` can build its environment again. An installation has neither problem.
 
 To run another command without an installation, such as `auth login`, put it at the end in the same way.
 
@@ -218,6 +222,8 @@ To run another command without an installation, such as `auth login`, put it at 
 | Installed with pipx | `pipx upgrade agent-discogs` | `pipx uninstall agent-discogs` |
 | `uvx` | `uvx --refresh --python ">=3.11" --from "agent-discogs[mcp]" agent-discogs --version` | `uv cache clean agent-discogs` |
 | `pipx run` | `pipx run --refresh --spec "agent-discogs[mcp]" agent-discogs --version` | `pipx cache purge`, which removes what `pipx run` keeps for every program. When you have uv, pipx uses it: also run `uv cache clean agent-discogs` |
+
+The upgrade commands of `uvx` and `pipx run` refresh what your terminal uses. When the app still starts the older version, it uses another copy: install agent-discogs instead. `uv cache clean agent-discogs` deletes the downloaded package, but an environment that `uvx` or `pipx run` made from it can stay in the cache until uv cleans up. It holds no data of yours.
 
 ### Disconnect and remove the server
 
@@ -313,18 +319,19 @@ Last checked on 2026-12-28, against the documentation of each vendor. The status
 
 | Client | Status | Source, or what was seen |
 |---|---|---|
-| [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) 2.4.1, on macOS 27.3.1 (Apple silicon) | Verified | It started the server through `uvx`, `pipx run`, uv and pipx, found the 15 tools and read every guide. It is a library, not an app: this says nothing about the clients below. |
-| Claude Desktop, chat, on macOS, Windows and Linux | Documented | [Anthropic](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop), [MCP project](https://modelcontextprotocol.io/docs/develop/connect-local-servers) |
+| [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) 2.4.1, on macOS 27.3.1 (Apple silicon) | Verified | It started the server through `uvx`, `pipx run`, uv and pipx, found the 15 tools and read every guide. No lookup in Discogs was made. It is a library, not an app: this says nothing about the clients below. |
+| Claude Desktop, chat, on macOS, Windows and Linux | Documented | The Linux app is [in beta](https://code.claude.com/docs/en/desktop-linux). [Anthropic](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop), [MCP project](https://modelcontextprotocol.io/docs/develop/connect-local-servers) |
 | Claude Desktop, Code tab, sessions on this computer | Documented | They load the same file. A session in WSL does too, when it has connectors, and the server then runs on Windows: [Anthropic](https://code.claude.com/docs/en/desktop#mcp-servers-from-the-claude-desktop-chat-app) |
 | Claude Desktop, Cowork | Documented | It starts its own copy of a server from the same file, apart from the one of the chat: [Anthropic](https://code.claude.com/docs/en/desktop#mcp-servers-from-the-claude-desktop-chat-app) |
 | Claude Desktop, Code tab, sessions over SSH | Documented | Most local servers start on the remote computer, which then needs agent-discogs and credentials of its own: [Anthropic](https://code.claude.com/docs/en/desktop-ssh#plugins-connectors-and-mcp-servers-from-desktop) |
 | Claude Code | Documented | It has a configuration of its own: [Anthropic](https://code.claude.com/docs/en/mcp). It has a shell, so the commands serve it better. |
-| ChatGPT desktop app, on macOS, Windows and Linux | Documented | [OpenAI](https://learn.chatgpt.com/docs/extend/mcp). For work that runs on your computer: OpenAI says that local servers may not be available to work that runs in its cloud. |
+| ChatGPT desktop app, on macOS, Windows and Linux | Documented | [OpenAI](https://learn.chatgpt.com/docs/extend/mcp). The Linux app is [a preview](https://learn.chatgpt.com/docs/linux/linux-app). For work that runs on your computer: OpenAI says that local servers may not be available to work that runs in its cloud. |
 | Codex CLI and Codex IDE extension | Documented | They share the configuration of the ChatGPT desktop app: [OpenAI](https://learn.chatgpt.com/docs/extend/mcp) |
-| ChatGPT in a browser | Unsupported | It takes remote servers only, and does not read the configuration of the desktop app: [OpenAI](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) |
-| ChatGPT on a phone | Unsupported | Custom servers can only be added on the web, and those are remote: [OpenAI](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) |
+| ChatGPT in a browser, directly | Unsupported | It takes remote servers only, and does not read the configuration of the desktop app: [OpenAI](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) |
+| ChatGPT on a phone, directly | Unsupported | Custom servers can only be added on the web, and those are remote: [OpenAI](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) |
 | ChatGPT in a browser, through OpenAI's Secure MCP Tunnel | Unverified | OpenAI offers it for private servers. This guide does not cover it. |
-| Claude in a browser or on a phone | Unsupported | Local servers are for the desktop app and Claude Code: [Anthropic](https://support.claude.com/en/articles/11725091-when-to-use-desktop-and-web-connectors) |
+| Claude in a browser or on a phone, directly | Unsupported | Local servers are for the desktop app and Claude Code: [Anthropic](https://support.claude.com/en/articles/11725091-when-to-use-desktop-and-web-connectors) |
+| A phone or a browser that controls a session on your computer | Documented | The session and the MCP servers run on the computer, which must stay on. The phone only steers it. For ChatGPT: [OpenAI](https://learn.chatgpt.com/docs/remote-connections). For sessions of Claude Code: [Anthropic](https://code.claude.com/docs/en/remote-control). |
 | A computer that an organization manages | Unverified | Its policies can block local servers. Ask the administrator. |
 | Any other client | Unverified | It can work when it starts a local command over stdio. Give it the `command` and the `args` of [the table](#install-launch-and-remove). |
 
@@ -332,7 +339,17 @@ Last checked on 2026-12-28, against the documentation of each vendor. The status
 
 Start with two questions. Does the client list the server and its tools? If not, the server did not start: see the first table. Does a tool answer with an error? Then the server works, and the second table says what the error means.
 
-**Test the command yourself.** Copy the `command` and the `args` from the configuration into a terminal. A server that starts prints nothing and waits: press Ctrl-C to stop it. An error that ends it is the problem. `uvx` and `pipx` can print lines of their own first, which do no harm.
+**Test the command yourself**, in a terminal. Do not paste the `args` as they are: a configuration keeps each argument apart, but a shell reads `>=3.11` as a file to write to and `[mcp]` as a pattern. Put them between quotes, as here:
+
+```bash
+"/Users/you/.local/bin/agent-discogs" mcp serve
+uvx --python ">=3.11" --from "agent-discogs[mcp]" agent-discogs mcp serve
+pipx run --spec "agent-discogs[mcp]" agent-discogs mcp serve
+```
+
+Quote a path that holds a space too. PowerShell needs `&` before a quoted path: `& "C:\Users\you\.local\bin\agent-discogs.exe" mcp serve`. In the configuration, a path with a space needs nothing more than the quotes it already has.
+
+A server that starts prints nothing and waits: press Ctrl-C to stop it. An error that ends it is the problem. `uvx` and `pipx` can print lines of their own first, which do no harm.
 
 **Read the log.** Claude Desktop writes what the server prints to `mcp-server-discogs.log`. The directory is `~/Library/Logs/Claude` on macOS and `~/.config/Claude/logs` on Linux. On Windows, look in `%APPDATA%\Claude\logs` and in `%LOCALAPPDATA%\Claude\logs`. The credentials in use are hidden in what the server writes, but a log can hold local paths: read it before you share it.
 
@@ -345,7 +362,7 @@ Start with two questions. Does the client list the server and its tools? If not,
 | `mcp serve needs the MCP SDK, which this installation does not have.` | The extra `mcp` is missing. | Run the command that the message gives for your installation, then restart the client. With `uvx`, the argument is `agent-discogs[mcp]`, brackets included. When the message stays, the client starts another agent-discogs, such as the one from Homebrew: write the full path of the right one. |
 | `No such command 'mcp'` | agent-discogs is older than 0.12.0. | [Upgrade it](#install-launch-and-remove). |
 | `does not satisfy Python>=3.11`, with `uvx` | `uvx` took a Python that is too old. | Add `--python` and `>=3.11` to the start of the `args`, as [in the example](#install-launch-and-remove). |
-| It fails the first time only, or times out, with `uvx` or `pipx run`. | The download takes longer than the client waits. | [Run it once in a terminal](#install-launch-and-remove), or install agent-discogs. |
+| It fails the first time only, or times out, with `uvx` or `pipx run`. | The download takes longer than the client waits. | Restart the client: the next start finds what was downloaded. If it still fails, [install agent-discogs](#install-launch-and-remove). |
 | `mcp serve takes no global option` | An option such as `--cached` is in `args`. | Remove it. [Each call has its own](#what-every-tool-takes). |
 
 ### A tool answers with an error

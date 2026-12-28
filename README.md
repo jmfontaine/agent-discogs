@@ -73,7 +73,7 @@ A desktop agent that cannot run shell commands, such as Claude Desktop, can use 
 uv tool install "agent-discogs[mcp]"   # or: pipx install "agent-discogs[mcp]"
 ```
 
-The [MCP guide](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md) has the rest: [the setup of Claude Desktop](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md#set-up-claude-desktop) step by step, [`uvx`, `pipx run` and how to remove it](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md#install-launch-and-remove), [what your client can see](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md#what-your-client-can-see), [which clients work](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md#which-clients-work) and [troubleshooting](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md#troubleshooting). ChatGPT in a browser cannot use a local server.
+The [MCP guide](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md) has the rest: [the setup of Claude Desktop](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md#set-up-claude-desktop) step by step, [`uvx`, `pipx run` and how to remove it](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md#install-launch-and-remove), [what your client can see](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md#what-your-client-can-see), [which clients work](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md#which-clients-work) and [troubleshooting](https://github.com/jmfontaine/agent-discogs/blob/main/docs/mcp.md#troubleshooting). ChatGPT in a browser cannot start a local server.
 
 ## Authentication
 
