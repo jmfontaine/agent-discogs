@@ -37,7 +37,7 @@ command -v agent-discogs                 # macOS and Linux
 (Get-Command agent-discogs).Source       # Windows, in PowerShell
 ```
 
-If it finds nothing, ask for the directory of the program: `uv tool dir --bin` with uv, or `pipx environment --value PIPX_BIN_DIR` with pipx. The full path is that directory, then `agent-discogs`, or `agent-discogs.exe` on Windows.
+If it finds nothing, ask for the directory of the program: `uv tool dir --bin` with uv, or `pipx environment --value PIPX_BIN_DIR` with pipx. The full path is that directory, then `agent-discogs`, or `agent-discogs.exe` on Windows. Your terminal does not find the program by its name then, so write the full path, between quotes, in every command of this guide that starts with `agent-discogs`: `"/Users/you/.local/bin/agent-discogs" auth login`. PowerShell needs `&` before the quotes.
 
 **2. Store your Discogs token.** Get one from [your Discogs developer settings](https://www.discogs.com/settings/developers). On macOS, run this in your terminal and paste the token when it asks:
 
