@@ -45,7 +45,7 @@ get_versions {"ref": "@m3719", "country": "US"}
 Discogs allows 60 requests a minute, and `cost` says what a call spent and what is left.
 
 - **`max_requests`**: only a call that can need many requests takes it, and it stops at 10 without one. Go on with `next`, or give a higher number for a long list. A call that nothing can stop there refuses it, such as an unfiltered page without marks or prices.
-- **`cache`**: answers are reused for six hours. `fresh` asks Discogs again, after a change the user just made. `cached` sends nothing, and its `cache_miss` means that nobody asked Discogs, never "not found".
+- **`cache`**: answers are reused for six hours. `fresh` asks Discogs again, after a change the user just made. `cached` sends nothing, and its `cache_miss` means that the cache has no answer, or none as recent as `max_age_seconds` asks, never "not found".
 - **`max_age_seconds`**: such as 600 for prices and copies for sale. Keep one value for a whole comparison.
 - **`rate_limited`**: nothing is repeated for you, so follow the `advice`. With credentials, that is to wait the seconds in `retry_after`, or a minute when it is null, then to go on with `next`, or with the same call. Without them, waiting does not help.
 - **An `error`** has a stable `code`. Do not make a call again when `retryable` is false. When it is about credentials, relay it: only the user can set them, and never in the conversation.

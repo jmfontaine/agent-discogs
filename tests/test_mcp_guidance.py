@@ -211,7 +211,8 @@ def test_it_reads_no_credentials_no_profile_and_no_cache_and_sends_nothing(
     real_sdk: RealSdk,
 ) -> None:
     secret = "SENTINEL"  # noqa: S105  # looked for in what the tool answers
-    profile = tmp_path / "config" / "agent-discogs" / "profile.md"
+    profile = collector_profile.location()
+    assert profile.is_relative_to(tmp_path)
     profile.parent.mkdir(parents=True)
     profile.write_text(secret)
     fake_keychain.stored = secret
@@ -268,6 +269,7 @@ OF_THE_CLI = re.compile(
     r"|`(?:get|price|tracks|backup|status) [^`]"
     r"|`search (?:release|master|artist|label)\b"
     r"|Next page:|Continue scan:|→|· owned|owned \?|wanted \?|next_cursor|--json"
+    r"|token or OAuth|the header\b|`Remix` line|[Ii]ndex line"
     r"|SKILL\.md|\bskills?\b|^Cost: |^Would need: |<!--|\]\((?!https:)",
     re.MULTILINE,
 )
@@ -315,6 +317,8 @@ def test_every_example_is_a_call_its_tool_accepts() -> None:
     calls = [call for text in everything().values() for call in examples(text)]
     for name, given in calls:
         TOOLS[name].arguments.model_validate(given)
+        if name == "get_guide" and given:
+            assert (given["guide"], given.get("reference")) in NAMES
     assert {name for name, _given in calls} == set(TOOLS)
 
 

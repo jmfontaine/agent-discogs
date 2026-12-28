@@ -195,6 +195,10 @@ longest one that fits is used. A spelling can span lines, and part of a sentence
 
 # pressings: Tasks
 
+- marking each row with your copies and your wantlist (needs a token or OAuth):
++ marking each row with the user's copies and wantlist (needs credentials that name a user):
+- each candidate's Matrix / Runout lines:
++ the Matrix / Runout of each candidate in `identifiers`:
 - Recipes for requests about pressings, by stable ID. The legend and the other skills' tasks are under Tasks in `agent-discogs skills get core`.
 + Recipes for requests about pressings, by stable ID. "Costly" means many requests.
 - agent-discogs search release --barcode "606949235024" --release-type all --owned --wanted
@@ -319,6 +323,8 @@ longest one that fits is used. A spelling can span lines, and part of a sentence
 
 # tracks
 
+- Releases with the artist in the header only
++ Releases that name the artist only in the `artists` of the release
 - both answer `search artist "Coil"`
 + both answer a `search` for Coil with `type` "artist"
 - `--artist "<name>"`
@@ -402,6 +408,20 @@ longest one that fits is used. A spelling can span lines, and part of a sentence
 
 # tracks/track-research
 
+- Tracks where X is on the `Remix` line; their artist
++ Tracks where X is under the `Remix` role; their artist
+- The other names on the `Remix` line, with their positions
++ The other names under the `Remix` role, with their `tracks`
+- the `Remix` line (who), its positions (which tracks), and
++ the names under the `Remix` role (who), their `tracks` (which tracks), and
+- **Index line** (`Lizard`)
++ **Index row** (`Lizard`)
+- with or without an index line;
++ with or without an index row;
+- **An index line's duration**
++ **An index row's duration**
+- If the line and a part are untimed
++ If the row and a part are untimed
 - | Missing | No line |
 + | Missing | No name |
 - The recipes that use these rules are in the Tasks of SKILL.md.

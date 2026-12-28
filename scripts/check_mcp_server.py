@@ -37,6 +37,8 @@ from pathlib import Path
 from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from agent_discogs.collector_profile import location
+
 DEFAULT = (str(Path(sys.executable).with_name("agent-discogs")), "mcp", "serve")
 # Written to the collector profile, and looked for in what the server says.
 PRIVATE = "PRIVATE-PROFILE"
@@ -84,16 +86,18 @@ async def read_guides(client: Client, env: dict[str, str]) -> int:
         failed, text = await _ask(**arguments)
         if failed or not text.startswith("# "):
             fail(f"get_guide {arguments} is no guide:\n{text}")
-    profile = Path(env["XDG_CONFIG_HOME"]) / "agent-discogs" / "profile"
+    profile = location()
+    if not profile.is_relative_to(env["XDG_CONFIG_HOME"]):
+        fail(f"the server would look for the collector profile elsewhere: {profile}")
     refused: list[dict[str, str]] = [
         {"guide": "nope"},
         {"guide": "review"},
         {"guide": "/etc/passwd"},
         {"guide": "../skills/core"},
-        {"guide": f"{profile}.md"},
+        {"guide": str(profile)},
         {"guide": "core", "reference": "pressings-guide"},
         {"guide": "core", "reference": "../../pressings/references/pressings-guide"},
-        {"guide": "core", "reference": str(profile)},
+        {"guide": "core", "reference": str(profile.with_suffix(""))},
     ]
     for arguments in refused:
         failed, text = await _ask(**arguments)
@@ -157,12 +161,12 @@ def check_streams(command: list[str], env: dict[str, str]) -> None:
 
 def main(command: list[str]) -> None:
     with tempfile.TemporaryDirectory() as cache, tempfile.TemporaryDirectory() as home:
-        profile = Path(home) / "agent-discogs" / "profile.md"
+        os.environ["XDG_CONFIG_HOME"] = home
+        profile = location()
         profile.parent.mkdir()
         profile.write_text(PRIVATE, encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if not k.startswith("DISCOGS_")}
-        env |= {"XDG_CACHE_HOME": cache, "XDG_CONFIG_HOME": home}
-        env |= {"AGENT_DISCOGS_DEBUG": "1"}
+        env |= {"XDG_CACHE_HOME": cache, "AGENT_DISCOGS_DEBUG": "1"}
         asyncio.run(discover(command, env))
         check_streams(command, env)
         if (Path(cache) / "agent-discogs").exists():
