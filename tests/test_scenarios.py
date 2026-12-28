@@ -1753,9 +1753,9 @@ _COPIES = [0, 1, 140]
 
 
 class _Enrichment:
-    """The three commands of the docs section on adding release details to
-    copies, run as written in `directory` over a collection of `records`; the
-    first runs at once. Discogs answers 404 for the path `missing`."""
+    """The commands of the docs section on adding release details to copies, run
+    as written in `directory` over a collection of `records`; the first runs at
+    once. Discogs answers 404 for the path `missing`."""
 
     def __init__(
         self,
@@ -1776,10 +1776,11 @@ class _Enrichment:
         self.discogs = World(monkeypatch, _answer)
         text = (REPO_ROOT / "docs/commands.md").read_text("utf-8")
         section = text.split("\n#### Adding release details to your copies\n", 1)[1]
+        section = section.split("\n#### ", 1)[0]
         blocks = re.findall(
             r"^ *```bash\n(.*?)^ *```$", section, re.MULTILINE | re.DOTALL
         )
-        listing, self._lookup, self._join = blocks[:3]
+        listing, self._lookup, self._join, self._remaining = blocks
         self._run(listing)
 
     def _run(
@@ -1806,10 +1807,21 @@ class _Enrichment:
     def write(self, line: str) -> None:
         (self._directory / "details.jsonl").write_text(line, encoding="utf-8")
 
+    def _shell(self, command: str) -> str:
+        return subprocess.run(  # noqa: S603  # the command is the docs' own
+            ["/bin/sh", "-c", command],
+            cwd=self._directory,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+
+    def remaining(self) -> list[str]:
+        """The refs the last `join()` left without a result."""
+        return self._shell(self._remaining).splitlines()
+
     def join(self) -> dict[str, Any]:
-        subprocess.run(  # noqa: S603  # the command is the docs' own
-            ["/bin/sh", "-c", self._join], cwd=self._directory, check=True
-        )
+        self._shell(self._join)
         return json.loads((self._directory / "collection.json").read_text("utf-8"))
 
     def kinds(self) -> list[tuple[int | None, str]]:
@@ -1856,6 +1868,7 @@ def test_a_copy_without_its_detail_stays_and_says_so(
     mirror.write('{"error":{"code":"auth_required","message":"m"}}\n')
     first, second = (10_000, "result"), (10_140, "result")
     assert {kind for _, kind in mirror.kinds()} == {"not read"}
+    assert sorted(mirror.remaining()) == sorted(refs)  # 4 copies, 3 releases
 
     # The cap stops the batch after one release, which has two of the copies.
     assert len(mirror.look_up(*refs, cap=1).sent) == 1
@@ -1865,16 +1878,20 @@ def test_a_copy_without_its_detail_stays_and_says_so(
     assert reasons == [None, None, "max_requests", None]
 
     # The rest, without the release already read: one lookup fails.
+    rest = mirror.remaining()
+    assert sorted(rest) == ["@r2005", "@r352665"]
     mirror.missing = "/releases/352665"
-    assert len(mirror.look_up(*refs[1:]).sent) == 2
+    assert len(mirror.look_up(*rest).sent) == 2
     failed = [first, second, (10_001, "error"), (10_005, "result")]
     assert mirror.kinds() == failed
+    assert mirror.remaining() == ["@r352665"]
 
     # A result stands, whatever a later run says of the same release.
     mirror.discogs.cold()
     mirror.missing = "/releases/847868"
     mirror.look_up(*refs)
     assert mirror.kinds() == [first, second, (10_001, "result"), (10_005, "result")]
+    assert mirror.remaining() == []
 
 
 def test_copies_without_an_instance_id_are_flagged_not_merged(
@@ -1885,6 +1902,7 @@ def test_copies_without_an_instance_id_are_flagged_not_merged(
     mirror = _Enrichment(monkeypatch, tmp_path, records)
     mirror.write("")  # nothing looked up yet
     assert {kind for _, kind in mirror.kinds()} == {"not read"}
+    assert mirror.remaining() == ["@r847868"]
     assert len(mirror.look_up("@r847868").sent) == 1
     copies = mirror.join()["copies"]
     assert [copy["identified"] for copy in copies] == [True, False, False]

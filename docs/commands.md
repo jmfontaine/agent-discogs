@@ -481,7 +481,13 @@ A count (`copies`, `records`, [`--count-by`](#--count-by)) says how many copies 
        ]}' > collection.json
    ```
 
-Every copy is in `collection.json`, whatever became of its lookup. Only a `detail.kind` of `result` holds details. `error` is a lookup that failed, `incomplete` one that the cap or Ctrl+C prevented (`stop_reason` says which), and `not read` one that never started, also when the whole command failed. Report those as missing, not as a release with nothing to show. To go on, run step 2 again for the refs without a `result`, then step 3.
+Every copy is in `collection.json`, whatever became of its lookup. Only a `detail.kind` of `result` holds details. `error` is a lookup that failed, `incomplete` one that the cap or Ctrl+C prevented (`stop_reason` says which), and `not read` one that never started, also when the whole command failed. Report those as missing, not as a release with nothing to show. To go on, list the releases that still lack a `result`, each once however many copies you have:
+
+```bash
+jq -r '[.copies[] | select(.detail.kind != "result") | "@r\(.id)"] | unique[]' collection.json
+```
+
+Run step 2 again for those refs, without the ones whose error says [`"retryable": false`](errors.md#whether-a-retry-can-help), then step 3. No output means that every copy in the file has its details.
 
 - **Cost.** Step 1 reads the username and the whole collection, without the folder list. What step 2 costs depends on the number of releases, not of copies, and a release in the cache is free. Step 3 sends nothing. The counts are in [What commands cost](caching-and-budget.md#what-commands-cost).
 - **Two commands, two caps.** [`--max-requests`](caching-and-budget.md#capping-requests-with---max-requests) covers one command. Step 1 takes one too, and its requests do not count toward that of step 2. For a list longer than a minute's budget, see [Resuming a run](json-output.md#resuming-a-run---resume).
