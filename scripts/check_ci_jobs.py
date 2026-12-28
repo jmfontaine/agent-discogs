@@ -31,9 +31,9 @@ the script at once.
 To check a past CI run, use its attempt number and the selection shown in
 `Select checks`. For a publish run, omit the selection::
 
-    python scripts/check_ci_jobs.py <owner/repo> <run-id> <attempt> 0 full
-    python scripts/check_ci_jobs.py <owner/repo> <run-id> <attempt> 0 version-only
-    python scripts/check_ci_jobs.py <owner/repo> <run-id> <attempt>
+    python scripts/check_ci_jobs.py <repository> <run-id> <attempt> 0 full
+    python scripts/check_ci_jobs.py <repository> <run-id> <attempt> 0 version-only
+    python scripts/check_ci_jobs.py <repository> <run-id> <attempt>
 """
 
 from __future__ import annotations
