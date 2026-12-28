@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 from pathlib import Path
@@ -10,7 +11,7 @@ from typing import Any
 import click
 
 from evals.agent import GUIDANCE, ChatModel, Model
-from evals.goals import SPLITS, SetupError
+from evals.goals import INTERFACES, SPLITS, SetupError
 from evals.guides import REPOSITORY, GuidesError, pin
 from evals.scripted import ScriptError, read_script, scripted, steps_of
 from evals.shell import SANDBOX
@@ -37,6 +38,18 @@ def _several(name: str, choices: tuple[str, ...], text: str) -> Any:
         default=choices,
         help=f"{text} Repeat it for several. Default: all.",
     )
+
+
+def _goals(
+    named: tuple[str, ...], suites: tuple[str, ...], interfaces: tuple[str, ...]
+) -> list[str]:
+    """The goals to run, each of which every one of `interfaces` can reach."""
+    goals = list(named) or [key for name in suites for key in SUITES[name]]
+    reached = [key for key in goals if set(interfaces) <= set(GOALS[key].interfaces)]
+    if not reached or (named and reached != goals):
+        left_out = ", ".join(key for key in goals if key not in reached)
+        raise click.UsageError(f"The MCP server cannot reach: {left_out}.")
+    return reached
 
 
 @click.command(context_settings={"show_default": True})
@@ -70,6 +83,14 @@ def _several(name: str, choices: tuple[str, ...], text: str) -> Any:
 @_several("--cache", CACHES, "The state of the HTTP cache at the start.")
 @_several("--guidance", GUIDANCE, "How the agent gets the core guide.")
 @click.option(
+    "--interface",
+    multiple=True,
+    type=click.Choice(INTERFACES),
+    default=("cli",),
+    help="How the agent reaches agent-discogs: shell commands, or the tools of its "
+    "MCP server. With mcp, only the goals both can reach run. Repeat it for several.",
+)
+@click.option(
     "--guides",
     "trees",
     multiple=True,
@@ -101,6 +122,7 @@ def main(
     split: tuple[str, ...],
     cache: tuple[str, ...],
     guidance: tuple[str, ...],
+    interface: tuple[str, ...],
     trees: tuple[str, ...],
     repetitions: int,
     max_turns: int,
@@ -111,7 +133,8 @@ def main(
 ) -> None:
     """Measure how well a model completes Discogs tasks with agent-discogs.
 
-    The model runs shell commands of its own against a synthetic Discogs. An
+    The model runs shell commands of its own, or calls the tools of the MCP
+    server, against a synthetic Discogs. An
     API key, when the API needs one, comes from AGENT_EVAL_API_KEY.
     """
     if not SANDBOX.exists():
@@ -121,6 +144,12 @@ def main(
         raise click.UsageError(message)
     if script is not None and (model or base_url or model_revision):
         raise click.UsageError("--script takes the place of a model.")
+    if "mcp" in interface and trees:
+        # A guide of the server is made of its own text and of the CLI's.
+        raise click.UsageError("--guides compares the guides of the CLI only.")
+    goals = _goals(goal, suite, interface)
+    if "mcp" in interface and importlib.util.find_spec("mcp") is None:
+        raise click.ClickException("--interface mcp needs the mcp extra.")
     out = out.resolve()
     if out.exists() and any(out.iterdir()):
         raise click.ClickException(f"{out} is not empty: pass a new directory.")
@@ -131,7 +160,6 @@ def main(
         raise click.UsageError("--guides takes NAME=SOURCE, such as baseline=main.")
     if len({name for name, _, _ in names}) < len(names):
         raise click.UsageError("Each --guides needs a name of its own.")
-    goals = goal or [key for name in suite for key in SUITES[name]]
     options = {"temperature": temperature, "seed": seed}
     options = {name: value for name, value in options.items() if value is not None}
     try:
@@ -142,10 +170,12 @@ def main(
             name: pin(source, out / "guides" / str(number))
             for number, (name, _, source) in enumerate(names, 1)
         }
-        planned = cases(goals, split, cache, guidance, repetitions, tuple(pinned))
+        planned = cases(
+            goals, split, cache, guidance, repetitions, tuple(pinned), interface
+        )
         if script:
             for case in planned:
-                steps_of(steps, case.goal, case.guides)
+                steps_of(steps, case.goal, case.guides, case.interface)
         header = {
             **versions(pinned),
             "model": f"none: the script {script.name}" if script else model,
@@ -176,7 +206,7 @@ def main(
     def model_of(case: Case) -> Model:
         if script is None:
             return chat
-        return scripted(steps_of(steps, case.goal, case.guides))
+        return scripted(steps_of(steps, case.goal, case.guides, case.interface))
 
     limits = Limits(max_turns, time_limit, max_sends)
     run_trial(planned, model_of, runtime, out, limits, header, report, pinned)

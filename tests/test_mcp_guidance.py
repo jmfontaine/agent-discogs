@@ -19,6 +19,7 @@ from click.testing import CliRunner
 
 pytest.importorskip("mcp")
 
+import jsonschema
 from mcp import Client
 
 from agent_discogs import collector_profile, guides
@@ -314,8 +315,17 @@ def test_a_section_that_is_gone_is_reported() -> None:
 
 
 def test_every_example_is_a_call_its_tool_accepts() -> None:
+    """By the schema a client discovers, which says less than the checks of a call."""
+
+    async def _discovered() -> dict[str, Any]:
+        async with Client(build()) as client:
+            tools = (await client.list_tools()).tools
+        return {tool.name: tool.input_schema for tool in tools}
+
+    schemas = asyncio.run(_discovered())
     calls = [call for text in everything().values() for call in examples(text)]
     for name, given in calls:
+        jsonschema.validate(given, schemas[name])
         TOOLS[name].arguments.model_validate(given)
         if name == "get_guide" and given:
             assert (given["guide"], given.get("reference")) in NAMES

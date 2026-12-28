@@ -10,11 +10,13 @@ from typing import Any
 
 from evals.agent import Model, Reply, Usage
 
-# A command to run, `{"ask": <observation>}`, `{"say": <text>}`, which ends a
+# A command to run, `{"call": <tool of the MCP server>, "arguments": {...}}`,
+# `{"ask": <observation>}`, `{"say": <text>}`, which ends a
 # turn of a conversation unless it has a command to `run` too, or an answer to
 # submit.
 Step = str | dict[str, Any]
-Script = Mapping[str, Mapping[str, Sequence[Step]]]  # by goal, then guides
+# By goal, then by the name of the guides, `<guides>/mcp` for the MCP server.
+Script = Mapping[str, Mapping[str, Sequence[Step]]]
 _NO_USAGE = Usage(None, None, None)
 
 
@@ -39,6 +41,8 @@ def scripted(steps: Sequence[Step], usage: Usage = _NO_USAGE) -> Model:
             step = step["run"]
         if isinstance(step, str):
             name, arguments = "bash", {"command": step}
+        elif "call" in step:
+            name, arguments = step["call"], step.get("arguments", {})
         elif "ask" in step:
             name, arguments = "ask_collector", {"observation": step["ask"]}
         else:
@@ -51,8 +55,7 @@ def scripted(steps: Sequence[Step], usage: Usage = _NO_USAGE) -> Model:
 
 
 def read_script(path: Path) -> Script:
-    """The steps of a JSON file: goal, then the name of the guides, then a
-    list of steps."""
+    """The steps of a JSON file, laid out as a `Script`."""
     try:
         script = json.loads(path.read_text(encoding="utf-8"))
         lists = [steps for arms in script.values() for steps in arms.values()]
@@ -65,8 +68,11 @@ def read_script(path: Path) -> Script:
     return script
 
 
-def steps_of(script: Script, goal: str, guides: str) -> Sequence[Step]:
+def steps_of(
+    script: Script, goal: str, guides: str, interface: str = "cli"
+) -> Sequence[Step]:
+    arm = guides if interface == "cli" else f"{guides}/{interface}"
     try:
-        return script[goal][guides]
+        return script[goal][arm]
     except KeyError as e:
-        raise ScriptError(f"the script has no steps for {goal} with {guides}") from e
+        raise ScriptError(f"the script has no steps for {goal} with {arm}") from e

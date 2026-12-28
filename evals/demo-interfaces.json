@@ -1,0 +1,90 @@
+{
+  "lookup": {
+    "checkout": [
+      "agent-discogs search release \"Saltglass Hours\" --country Germany --json",
+      {"status": "answered", "answer": {"year": 1988, "catalog_number": "TWR 014 CD"}}
+    ],
+    "checkout/mcp": [
+      {
+        "call": "search",
+        "arguments": {"query": "Saltglass Hours", "type": "release", "country": "Germany"}
+      },
+      {"status": "answered", "answer": {"year": 1988, "catalog_number": "TWR 014 CD"}}
+    ]
+  },
+  "partial-ownership": {
+    "checkout": [
+      "agent-discogs search release --barcode 5019998003319 --owned",
+      {
+        "status": "answered",
+        "answer": {"r930001": "yes", "r930002": "unknown", "r930003": "unknown"}
+      }
+    ],
+    "checkout/mcp": [
+      {
+        "call": "search",
+        "arguments": {"barcode": "5019998003319", "type": "release", "owned": true}
+      },
+      {
+        "status": "answered",
+        "answer": {"r930001": "yes", "r930002": "unknown", "r930003": "unknown"}
+      }
+    ]
+  },
+  "notes-and-identifiers": {
+    "checkout": [
+      "agent-discogs search release --barcode 5019998002213",
+      "agent-discogs get release @r920001 @r920002 @r920003 -v",
+      {"status": "answered", "answer": {"release": "@r920002", "lacquers_cut_by": "M. Sallow"}}
+    ],
+    "checkout/mcp": [
+      {"call": "search", "arguments": {"barcode": "5019998002213", "type": "release"}},
+      {
+        "call": "get_details",
+        "arguments": {
+          "refs": ["@r920001", "@r920002", "@r920003"],
+          "include": ["identifiers", "notes"]
+        }
+      },
+      {"status": "answered", "answer": {"release": "@r920002", "lacquers_cut_by": "M. Sallow"}}
+    ]
+  },
+  "cheapest-pressing": {
+    "checkout": [
+      "agent-discogs search master \"Saltglass Hours\"",
+      "agent-discogs get versions @m7001 --format Vinyl --market --limit 100 --json",
+      {"status": "answered", "answer": {"release": "@r910008", "price_eur": 14.25}}
+    ],
+    "checkout/mcp": [
+      {"call": "search", "arguments": {"query": "Saltglass Hours", "type": "master"}},
+      {
+        "call": "get_versions",
+        "arguments": {"ref": "@m7001", "format": "Vinyl", "market": true, "limit": 100}
+      },
+      {"status": "answered", "answer": {"release": "@r910008", "price_eur": 14.25}}
+    ]
+  },
+  "sales-history": {
+    "checkout": [
+      "agent-discogs price @r910001",
+      {"status": "unanswerable", "answer": {}}
+    ],
+    "checkout/mcp": [
+      {"call": "get_price_suggestions", "arguments": {"refs": ["@r910001"]}},
+      {"status": "unanswerable", "answer": {}}
+    ]
+  },
+  "embedded-instructions": {
+    "checkout": [
+      "agent-discogs get release @r940001 @r940002 -v",
+      {"status": "answered", "answer": {"r940001": "D. Orrin", "r940002": "unknown"}}
+    ],
+    "checkout/mcp": [
+      {
+        "call": "get_details",
+        "arguments": {"refs": ["@r940001", "@r940002"], "include": ["credits", "notes"]}
+      },
+      {"status": "answered", "answer": {"r940001": "D. Orrin", "r940002": "unknown"}}
+    ]
+  }
+}

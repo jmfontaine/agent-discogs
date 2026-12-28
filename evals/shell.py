@@ -182,11 +182,15 @@ class Shell:
             )
         )
 
+    def bounded(self, argv: list[str]) -> list[str]:
+        """`argv`, inside the sandbox when there is one."""
+        if not self._runtime.sandboxed:
+            return argv
+        return [str(SANDBOX), "-f", str(self._sandbox), *argv]
+
     def run(self, command: str, time_limit: float) -> Output:
         """Run `command` in `work`, then stop what it left in the background."""
-        argv = ["/bin/bash", "--noprofile", "--norc", "-c", command]
-        if self._runtime.sandboxed:
-            argv = [str(SANDBOX), "-f", str(self._sandbox), *argv]
+        argv = self.bounded(["/bin/bash", "--noprofile", "--norc", "-c", command])
         # Running what the model wrote is the purpose: the sandbox bounds it.
         try:
             process = subprocess.Popen(  # noqa: S603

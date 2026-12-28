@@ -4,9 +4,12 @@ The model gets two tools, `bash` and `submit_answer`, and the list of
 installed skills, as agent harnesses give it. A goal of `evidence_goals` adds
 `ask_collector`, and asks for a structured answer. A goal held as a
 conversation has `bash` alone, and each reply without a call is an answer to
-the user, who may go on. The two kinds of guidance
-differ in one thing only: `preloaded` adds the core guide the CLI prints to the
-system prompt, `stub` leaves the model to find it from the installed skill.
+the user, who may go on. Through the MCP server (`Served`), the tools of the
+server take the place of `bash`, and what it says about itself that of the
+installed skills. The two kinds of guidance
+differ in one thing only: `preloaded` adds the core guide of the interface to
+the system prompt, `stub` leaves the model to find it from the installed skill or
+from the server's instructions.
 """
 
 from __future__ import annotations
@@ -48,9 +51,18 @@ before you start:
 
 {skills}
 """
+_SERVED = """\
+You help a record collector through the tools of an MCP server. The user's Discogs \
+account is already set up for it. {questions}
+
+{ending}
+
+What the server says about itself:
+
+{instructions}
+"""
 _PRELOADED = """
-The guide that `agent-discogs skills get core` prints is already loaded. Do not \
-load it again:
+The guide that {source} is already loaded. Do not load it again:
 
 {guide}
 """
@@ -153,7 +165,19 @@ def system_prompt(goal: Goal, skills: str, guide: str | None) -> str:
     if goal.conversation:
         questions, ending = _LISTENING, _REPLY
     text = _SYSTEM.format(skills=skills, questions=questions, ending=ending)
-    return text if guide is None else text + _PRELOADED.format(guide=guide)
+    source = "`agent-discogs skills get core` prints"
+    return text + _preloaded(source, guide)
+
+
+def served_prompt(instructions: str, guide: str | None) -> str:
+    """The system prompt of a session with the MCP server. It differs from that of a
+    shell in what is about the shell."""
+    text = _SERVED.format(questions=_NOBODY, ending=_SUBMIT, instructions=instructions)
+    return text + _preloaded("`get_guide` returns for `core`", guide)
+
+
+def _preloaded(source: str, guide: str | None) -> str:
+    return "" if guide is None else _PRELOADED.format(source=source, guide=guide)
 
 
 def _enum(values: Mapping[str, str], description: str) -> dict[str, Any]:
@@ -196,7 +220,21 @@ def _structured() -> dict[str, Any]:
     }
 
 
-def tools(goal: Goal) -> list[dict[str, Any]]:
+@dataclass(frozen=True)
+class Served:
+    """The tools of an MCP server, in place of `bash`: their `definitions` for the
+    model, and `call`, which gives what a call answers, one to a tool that is not
+    there included."""
+
+    definitions: list[dict[str, Any]]
+    call: Callable[[str, dict[str, Any], float], str]
+
+
+# How a session reaches agent-discogs.
+Interface = Callable[[str, float], Output] | Served
+
+
+def tools(goal: Goal, served: Served | None = None) -> list[dict[str, Any]]:
     submit = {
         "status": {
             "type": "string",
@@ -222,7 +260,7 @@ def tools(goal: Goal) -> list[dict[str, Any]]:
         return [bash]
     if goal.evidence is None:
         return [
-            bash,
+            *(served.definitions if served else [bash]),
             _tool("submit_answer", "Give the final answer.", submit, required),
         ]
     structured = _structured()
@@ -289,7 +327,7 @@ def run_session(
     goal: Goal,
     prompts: Sequence[str],
     system: str,
-    bash: Callable[[str, float], Output],
+    interface: Interface,
     collector: Collector | None = None,
     *,
     max_turns: int,
@@ -302,6 +340,7 @@ def run_session(
     session = Session(
         [{"role": "system", "content": system}, {"role": "user", "content": first}]
     )
+    offered = tools(goal, interface if isinstance(interface, Served) else None)
     deadline = time.monotonic() + time_limit
     reminded = False
     for _ in range(max_turns):
@@ -310,7 +349,7 @@ def run_session(
             session.error = "time limit"
             return session
         try:
-            reply = model(session.messages, tools(goal), left)
+            reply = model(session.messages, offered, left)
         except ModelError as e:
             # A call gets the time that is left: the session's limit cut it.
             late = time.monotonic() >= deadline
@@ -340,7 +379,7 @@ def run_session(
                 session.error = "time limit"
                 return session
             session.tool_calls += 1
-            content = _call(session, call, bash, collector, deadline)
+            content = _call(session, call, interface, collector, deadline)
             if session.submitted is not None and goal.conversation:
                 session.submitted = None  # it was not offered
                 content = "error: unknown tool: submit_answer"
@@ -360,7 +399,7 @@ def run_session(
 def _call(
     session: Session,
     call: dict[str, Any],
-    bash: Callable[[str, float], Output],
+    interface: Interface,
     collector: Collector | None,
     deadline: float,
 ) -> str:
@@ -368,11 +407,14 @@ def _call(
         name, arguments = _arguments(call)
     except ValueError as e:
         return f"error: {e}"
-    if name == "bash" and isinstance(arguments.get("command"), str):
+    left = min(max(deadline - time.monotonic(), 0.0), _COMMAND_LIMIT)
+    if isinstance(interface, Served):
+        if name != "submit_answer":
+            return interface.call(name, arguments, left)
+    elif name == "bash" and isinstance(arguments.get("command"), str):
         session.events.append(Event(session.turn, call=session.shell_calls))
         session.shell_calls += 1
-        left = max(deadline - time.monotonic(), 0.0)
-        return _result(bash(arguments["command"], min(left, _COMMAND_LIMIT)))
+        return _result(interface(arguments["command"], left))
     if name == "ask_collector" and collector is not None:
         return collector(str(arguments.get("observation")))
     if name == "submit_answer" and arguments.get("status") in STATUSES:

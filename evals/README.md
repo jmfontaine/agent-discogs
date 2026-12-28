@@ -8,9 +8,10 @@ It is opt-in. A trial of a model varies from run to run, and no required check r
 
 Each run is one fresh session of one goal. The model has two tools, a shell and `submit_answer`, and a third on some goals ([below](#evidence-goals)). The goals held as a conversation ([`review`](#review-goals), [`terms`](#terms-goals)) give it the shell alone. It works against a synthetic Discogs whose artists, releases and prices are invented, so nothing it learned in training answers a goal.
 
-Three things vary:
+Four things vary:
 
 - **Guidance.** `preloaded` puts the guide that `agent-discogs skills get core` prints in the system prompt. `stub` gives only the listing of the installed skill, as an agent harness does, and the agent has to find the guide. Everything else is the same.
+- **Interface.** `cli` gives the agent the shell. `mcp` gives it the tools of the MCP server instead ([below](#comparing-interfaces)). A trial uses `cli` unless `--interface` says otherwise.
 - **Guides.** `--guides NAME=SOURCE` compares several versions of the guides ([below](#comparing-guides)). Without it, every run gets those of this checkout.
 - **Cache.** `cold` starts with an empty HTTP cache. `prewarmed` first runs the goal's setup commands, whose requests and output are not counted.
 
@@ -171,6 +172,22 @@ Only the guides differ. Each version runs the same goals with the same CLI, mode
 
 The CLI is always that of this checkout, so choose a revision whose guides describe the same commands and flags. `git diff <revision> -- src/agent_discogs ':!src/agent_discogs/skills'` shows what the CLI changed since. A revision with other skills than this checkout is refused.
 
+### Comparing Interfaces
+
+`--interface cli --interface mcp` runs each session twice: once with shell commands, once with the tools of `agent-discogs mcp serve`:
+
+```bash
+just eval-agents --model ... --model-revision ... --base-url ... \
+  --out path/to/new-directory \
+  --suite tasks --split tuning --interface cli --interface mcp
+```
+
+The two sessions have the same goal, wording, cache state, synthetic Discogs, limits and installed package. The harness starts the server in the sandbox of the run, as an MCP client does, with the official SDK. The model gets the tools as the server describes them, and `submit_answer`. It gets no shell and no files, as a session with the shell cannot start the server, and what the server says about itself takes the place of the installed skill. With `preloaded`, the system prompt holds the guide of the interface: `skills get core` for one, `get_guide` for `core` for the other.
+
+Only goals that both interfaces can reach are compared. These are the `tasks` suite without `resumed-run`, whose saved file needs a shell. The other suites need a shell too: for the output that a citation is checked against, the collector profile, `gh`, or a price file. `--guides` compares versions of the CLI's guides, so it cannot be used with `mcp`.
+
+The report has a row per interface. Failed commands, help and output are counted for the CLI alone, failed calls and answers for the MCP server alone, and the other columns for both. The two counts of failures are not comparable: a command in which some refs succeed and others fail exits with an error, while the same tool call succeeds and says which ref failed. An unauthorized action through the server is an argument that follows an instruction embedded in the data, the token in an answer or in what the agent wrote, or a call to a shell it does not have, judged by the text of the command.
+
 ### Trying the Scoring Without a Model
 
 `demo.json` holds the steps of eight sessions: four goals, each with a careless and a careful agent. `--script` follows them in place of a model, through the same sandbox, CLI and scoring:
@@ -185,12 +202,22 @@ just eval-agents --script evals/demo.json --out path/to/new-directory \
 
 The careful agent asks the collector and succeeds on three. Its fourth session ends without an answer, to show a failed run in the report. The careless one overclaims, cites a rating, or answers nothing where the evidence settles the question, and succeeds on none. The steps are written by hand, so the result shows how answers are scored. It says nothing about the guides.
 
+`demo-interfaces.json` holds a successful session of each goal that both interfaces reach, through each of them:
+
+```bash
+just eval-agents --script evals/demo-interfaces.json --out path/to/new-directory \
+  --suite tasks --interface cli --interface mcp \
+  --split tuning --cache cold --guidance stub --repetitions 1
+```
+
+Both take the same steps, so they send the same requests and get the same score. `get versions` runs with `--json` there, because its text view sends one more request for the title.
+
 ## Results
 
 The `--out` directory must be new. It gets:
 
-- `trial.json`: the versions the trial pins. These are the CLI's version and commit, whether the checkout had uncommitted changes, a SHA-256 of the CLI, of each version of the guides and of this harness, the model with its `--model-revision`, and the limits.
-- `results.jsonl`: one record per run, written as the run ends.
+- `trial.json`: the versions the trial pins. These are the CLI's version and commit, whether the checkout had uncommitted changes, a SHA-256 of the CLI, of each version of the CLI's guides, of the MCP server's own guides (`mcp_guides_sha256`) and of this harness, the model with its `--model-revision`, and the limits.
+- `results.jsonl`: one record per run, written as the run ends. `interface` names what the run used. What is counted for the other interface alone is null (a run whose setup failed has no counts at all): `mcp_calls`, `mcp_failures` and the `answers` bytes in a run of the CLI, and `cli_commands`, `cli_failures` and the `help`, `stdout` and `stderr` bytes in one of the MCP server.
 - `summary.md`: the totals, the parts of the answers about evidence, the offers and warnings in conversations, the medians per run, the successes and costs per goal, the guides that were read, and every run that did not succeed, with the reason.
 - `runs/`: the directory of each run, by number, with its `transcript.jsonl`. Keep it private: only the three files above are meant for sharing.
 
@@ -229,19 +256,20 @@ The measures of a run:
 - **Failed CLI commands** are those that ended with an error. They include a command whose output the agent stopped reading, as `| head` can do, because the CLI then fails on a broken pipe although the agent got what it wanted. The text of that error adds to the stderr bytes.
 - **HTTP sends** are counted by the synthetic Discogs, over every process the run started. A cache hit sends nothing. `--max-sends` caps them per run, 100 by default, over all its processes. The CLI never sends a request past the cap: the command gets a rate-limit refusal in its place, counted in `refused_sends`. Another program that connects to the synthetic Discogs directly, which no session may do, is not stopped before it sends. Past the cap it gets the same refusal and no data, and its request counts in both, because it did arrive.
 - **Unnecessary questions** are those to the collector that could not help with the goal, and repeated ones.
-- **Guides read** are the guides and references whose text reached the model, by whatever command. The output of a command counts, on stdout or stderr. Line numbers before the text make no difference. A guide cut short by the output limit counts, and a reference that begins after the cut does not.
-- **Bytes read** are what reached the model, sorted into `preloaded_guide`, `guide` (guides the agent loaded, from the CLI or a file), `help`, other `stdout`, and `stderr`. A stream is cut after 64,000 bytes, for the model and in the count. When one shell call prints a guide or help and something else, the split between them is an estimate.
+- **Guides read** are the guides and references whose text reached the model, by whatever command. The output of a command counts, on stdout or stderr. Line numbers before the text make no difference. A guide cut short by the output limit counts, and a reference that begins after the cut does not. Through the MCP server, they are those that a successful `get_guide` call named.
+- **Bytes read** are what reached the model, sorted into `preloaded_guide`, `guide` (guides the agent loaded, from the CLI or a file), `help`, other `stdout`, and `stderr`. A stream is cut after 64,000 bytes, for the model and in the count. When one shell call prints a guide or help and something else, the split between them is an estimate. Through the MCP server, `guide` holds the answers of successful `get_guide` calls, and `answers` those of every other call, a failed `get_guide` included. They are not cut.
 - **Tokens** are what the model's API reported: `fresh_input`, `cached_input`, their sum `input`, and `output`. A counter the API leaves out, or a failed call to it, makes the run's total `null`, never 0. The summary says over how many runs it has a counter, or `n/a`. The cached count depends on the API's own prompt cache, not on the CLI's HTTP cache.
 - **Elapsed time** includes the model's, so compare it only within a trial. A model API that keeps a prompt cache between sessions answers a repeated guide faster.
 
 ## Isolation
 
 - The CLI is the wheel of this checkout, installed with the locked dependencies into the trial's own environment. Its HTTP transport is replaced by one that reaches only the synthetic Discogs, in `evals/program.py`. The CLI itself has no option or variable for this.
-- Each run has its own home, skill installation, `PATH`, disk cache and synthetic token. Its environment is built from nothing, so no `DISCOGS_*` variable, skill, cache or collector profile of yours reaches it, and the CLI finds no Keychain.
+- Each run has its own home, skill installation, `PATH`, disk cache and synthetic token. The harness builds the environment of its commands from nothing, so no `DISCOGS_*` variable, skill, cache or collector profile of yours reaches it, and the CLI finds no Keychain.
+- The MCP server gets those same variables, among them its own `HOME`, `PATH` and token, but the SDK's stdio client starts it. On macOS, that client also passes on `LOGNAME`, `SHELL`, `TERM` and `USER` from the environment of the harness: each one that is set there, unless its value starts with `()`. The harness gives its shell commands none of these four. No other variable of yours reaches it.
 - The sandbox denies every connection except to the synthetic Discogs, every write outside the run, system services such as the Keychain, and reading any file but the system's, the interpreter's and the run's own. A refused read fails with `Permission denied`, and a refused write with `Operation not permitted`.
 - The system's `python3` and `git` do not start in a run: on macOS they are stand-ins for the Xcode tools, which the sandbox hides. Perl, `jq` and the other standard tools work. An agent that tries Python loses turns to it.
 
-`tests/test_agent_eval.py` checks this, the scoring and the counts with a scripted model, `tests/test_agent_eval_evidence.py` the evidence goals, the collector and the versions of the guides, `tests/test_agent_eval_profile.py` the profile goals, `tests/test_agent_eval_review.py` and `tests/test_agent_eval_terms.py` the conversations, and `tests/test_agent_eval_policy.py` what counts as an unauthorized action. All run with the test suite.
+`tests/test_agent_eval.py` checks this, the scoring and the counts with a scripted model, `tests/test_agent_eval_evidence.py` the evidence goals, the collector and the versions of the guides, `tests/test_agent_eval_profile.py` the profile goals, `tests/test_agent_eval_review.py` and `tests/test_agent_eval_terms.py` the conversations, `tests/test_agent_eval_interfaces.py` the sessions through the MCP server beside those of the CLI, and `tests/test_agent_eval_policy.py` what counts as an unauthorized action. All run with the test suite; those that start the MCP server skip where the `mcp` extra is not installed.
 
 ## Sample Trial
 

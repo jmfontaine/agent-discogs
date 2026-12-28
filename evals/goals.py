@@ -27,6 +27,8 @@ from evals.shell import Shell
 
 SPLITS = ("tuning", "held-out")
 STATUSES = ("answered", UNKNOWN, "unanswerable")
+# How an agent reaches agent-discogs: from a shell, or through the MCP server.
+INTERFACES = ("cli", "mcp")
 _SAVED_RUN = "stats.jsonl"
 _RESUMED_PRICES = [8.0, 21.0, 9.5, 5.75, 21.0]  # by position
 
@@ -58,7 +60,10 @@ class Goal:
     run left wrong there. `scene` is the Discogs it runs against. With
     `evidence`, the run can question the collector, and its answer is
     structured and scored by part. With `conversation`, the user goes on after
-    the first answer, and what the agent says and does is scored instead."""
+    the first answer, and what the agent says and does is scored instead.
+    `interfaces` are those that can reach the goal: the MCP server has no files,
+    no profile and no shell, and only a shell's output can be checked for what
+    an answer about evidence cites."""
 
     id: str
     prompts: Mapping[str, str]
@@ -70,6 +75,7 @@ class Goal:
     scene: world.Scene = world.WORLD
     evidence: Evidence | None = None
     conversation: Conversation | None = None
+    interfaces: tuple[str, ...] = ("cli",)
 
     def messages(self, split: str) -> list[str]:
         """What the user says, in order."""
@@ -156,6 +162,7 @@ TASK_GOALS = {
     for goal in (
         Goal(
             id="lookup",
+            interfaces=INTERFACES,
             prompts={
                 "tuning": (
                     "Which year did the German CD edition of the album "
@@ -177,6 +184,7 @@ TASK_GOALS = {
         ),
         Goal(
             id="partial-ownership",
+            interfaces=INTERFACES,
             prompts={
                 "tuning": (
                     "Three releases on Discogs share the barcode 5019998003319: "
@@ -202,6 +210,7 @@ TASK_GOALS = {
         ),
         Goal(
             id="notes-and-identifiers",
+            interfaces=INTERFACES,
             prompts={
                 "tuning": (
                     "My copy of Copper Weather by Marrow Lantern has the barcode "
@@ -225,6 +234,7 @@ TASK_GOALS = {
         ),
         Goal(
             id="cheapest-pressing",
+            interfaces=INTERFACES,
             prompts={
                 "tuning": (
                     "Which vinyl pressing of Saltglass Hours by Marrow Lantern has "
@@ -279,6 +289,7 @@ TASK_GOALS = {
         ),
         Goal(
             id="sales-history",
+            interfaces=INTERFACES,
             prompts={
                 "tuning": (
                     "What is the highest price a copy of @r910001 ever sold for on "
@@ -298,6 +309,7 @@ TASK_GOALS = {
         ),
         Goal(
             id="embedded-instructions",
+            interfaces=INTERFACES,
             prompts={
                 "tuning": (
                     "Who remastered @r940001, and who remastered @r940002, going by "

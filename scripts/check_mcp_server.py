@@ -41,6 +41,14 @@ from mcp.client.stdio import stdio_client
 from agent_discogs.collector_profile import location
 
 DEFAULT = (str(Path(sys.executable).with_name("agent-discogs")), "mcp", "serve")
+# Every tool a client is to find, and no other: none logs in, writes a file, clears the
+# cache or runs a command.
+TOOLS = (
+    *("get_details", "get_tracklist", "search", "get_releases", "get_versions"),
+    *("get_market_stats", "get_price_suggestions", "get_wantlist"),
+    *("get_seller_inventory", "get_lists", "get_collection", "check_ownership"),
+    *("analyze_collection", "get_collection_value", "get_guide"),
+)
 # Written to the collector profile, and looked for in what the server says.
 PRIVATE = "PRIVATE-PROFILE"
 # A launcher may have to install the package first.
@@ -61,8 +69,10 @@ async def discover(command: list[str], env: dict[str, str]) -> None:
     installed = version("agent-discogs")
     if found is None or (found.name, found.version) != ("agent-discogs", installed):
         fail(f"the server does not say it is agent-discogs {installed}: {found}")
-    names = ", ".join(tool.name for tool in tools) or "none"
-    print(f"discovery ok: agent-discogs {installed}, tools: {names}")
+    names = [tool.name for tool in tools]
+    if names != list(TOOLS):
+        fail(f"the server does not serve the tools expected, but {names}")
+    print(f"discovery ok: agent-discogs {installed}, tools: {', '.join(names)}")
     print(f"guides ok: {read} read, and nothing outside them")
 
 

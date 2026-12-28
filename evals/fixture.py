@@ -37,6 +37,7 @@ _SPENT = Response(
 class Request(NamedTuple):
     path: str
     status: int
+    query: str = ""
 
 
 @dataclass
@@ -57,9 +58,14 @@ class Fixture:
     `reset()` empties them after the setup commands, and sets how many requests
     the run can send from then on, over all its processes."""
 
-    def __init__(self, fault: Fault, scene: Scene = WORLD) -> None:
+    def __init__(
+        self, fault: Fault, scene: Scene = WORLD, *, serves: bool = False
+    ) -> None:
         self.fault = fault
         self._scene = scene
+        # Whether the MCP server may start. A session of the CLI must not find it:
+        # nothing would see what it is asked.
+        self._serves = serves
         self._max_sends: int | None = None
         # Called as each command starts and ends, before it goes on.
         self.on_command: Callable[[], None] = lambda: None
@@ -131,7 +137,7 @@ class Fixture:
                 url.path, params
             )
         with self._lock:
-            self.requests.append(Request(url.path, response.status))
+            self.requests.append(Request(url.path, response.status, url.query))
             self._sent.append(time.monotonic())
             limits = self._limits()
         return response._replace(headers={**limits, **response.headers})
@@ -153,7 +159,7 @@ class Fixture:
                 key = secrets.token_hex(8)
                 self._running[key] = invocation
                 self.invocations.append(invocation)
-                return Response(200, {"id": key})
+                return Response(200, {"id": key, "serves": self._serves})
             invocation = self._running.pop(body["id"])
             invocation.exit_code = int(body["exit_code"])
             invocation.stdout = int(body["stdout"])

@@ -51,7 +51,7 @@ dead-code:
 # Measure how well a model completes Discogs tasks, against a synthetic Discogs (opt-in; see evals/README.md)
 [positional-arguments]
 eval-agents *args:
-    uv run python -m evals "$@"
+    uv run --extra mcp python -m evals "$@"
 
 # Run formatters
 format:
