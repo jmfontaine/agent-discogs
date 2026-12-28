@@ -457,7 +457,7 @@ A count (`copies`, `records`, [`--count-by`](#--count-by)) says how many copies 
    agent-discogs get collection --distinct release --json --full > copies.json
    ```
 
-   It is the whole collection only when `collection.complete` is `true`. After a read that stopped short, more copies and releases may be missing: do what [`--distinct`](#--distinct) says to finish it. A record whose `instance_id` is `null` is still a copy, one that you cannot recognize in a later read: step 3 flags it, and nothing should merge it with another. With every page of `get collection --json --full` at hand, take each different `id` once instead (`847868` is `@r847868`): no second read is needed.
+   It is the whole collection only when `collection.complete` is `true`. After a read that stopped short, more copies and releases may be missing: do what [`--distinct`](#--distinct) says to finish it. A record whose `instance_id` is `null` is still a copy, one that you cannot recognize in a later read: step 3 flags it, and nothing should merge it with another. With every page of `get collection --json --full` at hand, no second read is needed: look up each different `id` once (`847868` is `@r847868`). Those pages have `results`, not `groups`, so the command of step 3 does not read them: give each row the record whose `ref` is `@r` and its `id`. They are the whole collection only when the rows add up to `pagination.total_items`.
 
 2. **Look up each release once.** `jq -r '.groups[].ref' copies.json` lists the refs. Leave out those whose details you have, and name with [`--include`](#release) only the parts you lack (without `-c`, the tracklist comes too):
 
