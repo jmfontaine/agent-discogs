@@ -46,6 +46,12 @@ jobs:
           elif reason=$({ git show "$GITHUB_SHA^1:scripts/check_version_only.py" >"$script" && python3 "$script" "$GITHUB_SHA" "$HEAD_SHA"; } 2>&1); then
             selected=version-only
           fi
+          # TEMPORARY: run the version-only path once on real runners.
+          echo "real selection: $selected ($reason)"
+          python3 scripts/check_version_only.py "$GITHUB_SHA" "$HEAD_SHA" || true
+          git ls-remote --exit-code --tags origin refs/tags/v0.12.0
+          selected=version-only
+          reason="forced"
           echo "selected=$selected" >>"$GITHUB_OUTPUT"
           echo "Selected checks: $selected ($reason)" | tee -a "$GITHUB_STEP_SUMMARY"
 
