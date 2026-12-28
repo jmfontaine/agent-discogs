@@ -61,6 +61,8 @@ disposable keychain, and runs only on request.
 tests that fill a trace by hand. A stand-in for the SDK client reports nothing
 by itself, so one that must be counted passes an event to `report_request()`,
 which records it in the running command's trace.
+`run_git()` runs git under `GIT_ENV` in a repository a test builds
+(`test_check_release.py` and `test_check_version_only.py`).
 `DOC_FILES` is the one list of docs the doc tests read.
 `session` runs one case of `evals/` with a scripted model, for the
 `test_agent_eval*.py` modules."""
@@ -73,9 +75,11 @@ import functools
 import importlib
 import importlib.metadata
 import json
+import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 from collections.abc import Callable, Generator, Iterator, Mapping
 from dataclasses import replace
@@ -129,6 +133,34 @@ DOC_FILES = (
     REPO_ROOT / "skills" / "agent-discogs" / "SKILL.md",
     *sorted((REPO_ROOT / "src" / "agent_discogs" / "skills").rglob("*.md")),
 )
+
+# A throwaway repository: none of the developer's git configuration (signing,
+# hooks, templates) or GIT_* variables (GIT_DIR would point every command at
+# another repository) apply, and the identity is fixed.
+GIT_ENV = {
+    **{
+        name: value for name, value in os.environ.items() if not name.startswith("GIT_")
+    },
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "Test",
+    "GIT_AUTHOR_EMAIL": "test@example.com",
+    "GIT_COMMITTER_NAME": "Test",
+    "GIT_COMMITTER_EMAIL": "test@example.com",
+}
+
+
+def run_git(repo: Path, *args: str) -> str:
+    """The output of a git command that must succeed."""
+    result = subprocess.run(  # noqa: S603  # argv is fixed; nothing user-supplied
+        ["git", *args],  # noqa: S607  # git from PATH, as the scripts run it
+        cwd=repo,
+        env=GIT_ENV,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout.strip()
 
 
 @pytest.fixture(autouse=True)

@@ -14,16 +14,106 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Whether a pull request changes the project version and nothing else, so
+  # that `version-only` replaces `checks`. Every other answer, none included,
+  # runs `checks`.
+  select:
+    name: Select checks
+    runs-on: ubuntu-26.04
+    outputs:
+      selected: ${{ steps.select.outputs.selected }}
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # Without a checkout the next step selects the full checks.
+        continue-on-error: true
+        with:
+          # The merge commit of the pull request and its two parents.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Select the checks
+        id: select
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # The script comes from the base, so a pull request cannot change the
+        # rule that judges it.
+        run: |
+          selected=full
+          script="$RUNNER_TEMP/check_version_only.py"
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            reason="not a pull request"
+          elif reason=$({ git show "$GITHUB_SHA^1:scripts/check_version_only.py" >"$script" && python3 "$script" "$GITHUB_SHA" "$HEAD_SHA"; } 2>&1); then
+            selected=version-only
+          fi
+          echo "selected=$selected" >>"$GITHUB_OUTPUT"
+          echo "Selected checks: $selected ($reason)" | tee -a "$GITHUB_STEP_SUMMARY"
+
   checks:
+    needs: [select]
+    # Also when `select` did not succeed, though `CI passed` fails then.
+    if: ${{ !cancelled() && needs.select.outputs.selected != 'version-only' }}
     uses: ./.github/workflows/checks.yml
 
+  # What a change of version can break: the lockfile, the build, the package's
+  # contents and metadata, and the installed CLI and MCP server. On one Python,
+  # since nothing that differs between versions changes.
+  version-only:
+    name: Version-only checks
+    needs: [select]
+    if: needs.select.outputs.selected == 'version-only'
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          cache-suffix: ${{ github.job }}
+      - name: Check the lockfile
+        run: uv lock --check
+      - name: Build distributions
+        run: uv build
+      - name: Check distribution contents
+        run: uv run --no-project python scripts/check_distributions.py dist
+      - name: Check distribution metadata
+        run: uvx twine check --strict dist/*
+      - name: Install the wheel
+        # As the wheel job of checks.yml does: a clean environment, resolved
+        # from the wheel's published metadata.
+        run: |
+          uv venv --python 3.14 --seed /tmp/artifact-env
+          /tmp/artifact-env/bin/python -m pip install --quiet dist/*.whl
+          /tmp/artifact-env/bin/python -m pip check
+      - name: Check the installed version
+        run: |
+          expected="agent-discogs, version $(uv version --short)"
+          installed=$(/tmp/artifact-env/bin/agent-discogs --version)
+          echo "installed: $installed; expected: $expected"
+          test "$installed" = "$expected"
+      - name: Check the installed package
+        run: /tmp/artifact-env/bin/python scripts/check_installed_package.py
+      - name: Add the MCP extra
+        run: |
+          wheel=$(echo dist/*.whl)
+          /tmp/artifact-env/bin/python -m pip install --quiet "${wheel}[mcp]"
+          /tmp/artifact-env/bin/python -m pip check
+      - name: Check the installed package with the MCP extra
+        run: /tmp/artifact-env/bin/python scripts/check_installed_package.py mcp
+      - name: Check the MCP server
+        run: /tmp/artifact-env/bin/python scripts/check_mcp_server.py
+
   # The one status check `main` requires. It needs `checks`, which holds every
-  # job, so adding, renaming or resizing a job (or a matrix) never touches the
-  # ruleset, only EXPECTED_JOBS in scripts/check_ci_jobs.py. Keep its `needs`
-  # in step with the jobs of this workflow.
+  # job of the full checks, so adding, renaming or resizing a job (or a matrix)
+  # never touches the ruleset, only EXPECTED_JOBS in scripts/check_ci_jobs.py.
+  # Keep its `needs` in step with the jobs of this workflow, and the names of
+  # `select` and `version-only` with SELECT_JOB and VERSION_ONLY_JOB there.
   ci-passed:
     name: CI passed
-    needs: [checks]
+    needs: [select, checks, version-only]
     if: always()
     runs-on: ubuntu-26.04
     permissions:
@@ -37,9 +127,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check that every job succeeded
+      - name: Check that every selected job succeeded
         # `needs` does not show a job that GitHub canceled for want of a
         # runner, so ask for the conclusion of each job.
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/check_ci_jobs.py "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 60
+          SELECTED: ${{ needs.select.outputs.selected }}
+        run: python3 scripts/check_ci_jobs.py "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 60 "$SELECTED"
