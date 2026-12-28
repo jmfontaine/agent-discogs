@@ -54,7 +54,10 @@ def test_the_help_works_without_the_sdk_and_explains_the_extra(
     _remove_sdk(monkeypatch)
     result = CliRunner().invoke(cli, ["mcp", "serve", "--help"])
     assert result.exit_code == 0
-    assert 'uvx --from "agent-discogs[mcp]" agent-discogs mcp serve' in result.stdout
+    assert (
+        'uvx --python ">=3.11" --from "agent-discogs[mcp]" agent-discogs mcp serve'
+        in result.stdout
+    )
 
 
 def test_a_broken_package_module_is_not_reported_as_a_missing_extra(

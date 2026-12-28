@@ -65,7 +65,7 @@ Entry point: `main()` in `src/agent_discogs/cli.py`, for the console script and 
 
 ### MCP Server
 
-`agent-discogs mcp serve` runs a local MCP server over stdio, an interface of its own beside the CLI. [docs/mcp.md](docs/mcp.md) describes it for users.
+`agent-discogs mcp serve` runs a local MCP server over stdio, an interface of its own beside the CLI. [docs/mcp.md](docs/mcp.md) describes it for users: first the setup of a client, which a collector follows without knowing the protocol, then each tool.
 
 - The official MCP SDK (`mcp`) comes with the `mcp` extra only, never with the base install, and never its `cli` extra. Only the modules of `mcp_server/` import it, at module scope. They import shared modules, never click or a module of the CLI.
 - `commands/mcp.py` names the server module as a string and loads it through `importlib` when it must serve, so no other command needs the SDK. A missing SDK is worded there. `mcp serve` refuses every global option typed before it; `cli.py` leaves the `--debug` report out for `mcp`, since `AGENT_DISCOGS_DEBUG` may be set for the whole session.
@@ -170,6 +170,8 @@ Refs are stateless: `@r847868` is just the Discogs ID with a type prefix, so not
 - `DOC_FILES` in `tests/conftest.py` is the one list of docs the doc tests read: `README.md`, `docs/*.md`, the `skills/agent-discogs/SKILL.md` stub and the bundled skills' `**/*.md`.
 - `tests/test_doc_commands.py` parses every `agent-discogs ...` command in `DOC_FILES` and in `_HELP_TEXT` with click's own parser, without running it, so a renamed command or a flag on the wrong command fails with the file and line. An example that shows an error on purpose must end in `# error`, or the test fails on it.
 - `tests/test_doc_examples.py` checks every `@ref` in `DOC_FILES`, AGENTS.md and `_HELP_TEXT` against `KNOWN_REFS`, and that every `KNOWN_REFS` entry is cited somewhere. Its `live`-marked half resolves each ref against the real API through its own uncached client, one request per ref; `just test` excludes it, `just test-live` runs it (needs `DISCOGS_TOKEN`). Adding a new example ID to any doc means adding it to `KNOWN_REFS`; dropping the last citation of one means removing it.
+- `tests/test_doc_mcp.py` checks the setup part of `docs/mcp.md`: the client configurations and the table of launchers against each other, the tools it names and the arguments of each tool against what a client discovers. It launches no `uvx` or `pipx`: after a change to a launcher's arguments, start each one by hand with a local wheel (`scripts/check_mcp_server.py`), with only `/usr/bin:/bin` on the `PATH`, as a desktop app may have.
+- The table of clients in `docs/mcp.md` says "verified" only for a client someone ran with this server. After reading the vendors' pages again, correct the table and its date.
 - `tests/test_doc_links.py` checks that every relative link and `#anchor` in `DOC_FILES`, AGENTS.md and the token benchmark's `README.md` resolves (GitHub heading slugs), so a renamed heading or moved page fails the test.
 
 ### Token benchmark
