@@ -3,7 +3,10 @@
 Every directory of `ROOT` holding a `SKILL.md` is a guide, with optional
 `references/*.md`. A name is only ever looked up among the guides, or among a
 guide's own references, never joined to a path. All of it ships in the wheel,
-and describes the version it ships with. Nothing here needs credentials."""
+and describes the version it ships with. Nothing here needs credentials.
+
+`ROOT` holds the guides of the CLI. A caller with guides of its own, laid out the
+same way, passes their `root`: the MCP server does."""
 
 from __future__ import annotations
 
@@ -46,10 +49,10 @@ class Guide:
     version: str
 
 
-def _directories() -> dict[str, Traversable]:
+def _directories(root: Traversable | None) -> dict[str, Traversable]:
     return {
         entry.name: entry
-        for entry in sorted(ROOT.iterdir(), key=lambda e: e.name)
+        for entry in sorted((root or ROOT).iterdir(), key=lambda e: e.name)
         if entry.is_dir() and (entry / "SKILL.md").is_file()
     }
 
@@ -76,7 +79,7 @@ def _pick(
     return found
 
 
-def _description(text: str) -> str:
+def description(text: str) -> str:
     """The `description:` line of a guide's front matter, or ''."""
     for line in text.splitlines():
         if line.startswith("description:"):
@@ -84,33 +87,35 @@ def _description(text: str) -> str:
     return ""
 
 
-def list_guides() -> list[Guide]:
+def list_guides(root: Traversable | None = None) -> list[Guide]:
     """Every guide, by name."""
     installed = version("agent-discogs")
     return [
-        Guide(name, _description(_read(directory / "SKILL.md")), installed)
-        for name, directory in _directories().items()
+        Guide(name, description(_read(directory / "SKILL.md")), installed)
+        for name, directory in _directories(root).items()
     ]
 
 
 def guide_names() -> list[str]:
-    return list(_directories())
+    return list(_directories(None))
 
 
-def reference_names(name: str) -> list[str]:
+def reference_names(name: str, root: Traversable | None = None) -> list[str]:
     """The references of the guide `name`, in the order `full` appends them."""
-    return list(_references(guide_path(name)))
+    return list(_references(guide_path(name, root)))
 
 
-def guide_path(name: str) -> Traversable:
+def guide_path(name: str, root: Traversable | None = None) -> Traversable:
     """The directory of the guide `name`."""
-    return _pick(_directories(), name)
+    return _pick(_directories(root), name)
 
 
-def read_guide(name: str, *, full: bool = False) -> str:
+def read_guide(
+    name: str, *, full: bool = False, root: Traversable | None = None
+) -> str:
     """The guide `name`; `full` appends every reference, each after a comment
     that names its file."""
-    directory = guide_path(name)
+    directory = guide_path(name, root)
     parts = [_read(directory / "SKILL.md")]
     if full:
         parts.extend(
@@ -120,9 +125,9 @@ def read_guide(name: str, *, full: bool = False) -> str:
     return "".join(parts)
 
 
-def read_reference(name: str, reference: str) -> str:
+def read_reference(name: str, reference: str, root: Traversable | None = None) -> str:
     """One reference of the guide `name`, by its file's name without `.md`."""
-    return _read(_pick(_references(guide_path(name)), name, reference))
+    return _read(_pick(_references(guide_path(name, root)), name, reference))
 
 
 def _read(file: Traversable) -> str:

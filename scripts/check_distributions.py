@@ -25,6 +25,20 @@ WHEEL_REQUIRED = (
     "agent_discogs/__main__.py",
     "agent_discogs/cli.py",
     "agent_discogs/py.typed",
+    # `get_guide` of the MCP server serves these from the installed package.
+    "agent_discogs/mcp_server/guides/collection/SKILL.md",
+    "agent_discogs/mcp_server/guides/core/SKILL.md",
+    "agent_discogs/mcp_server/guides/core/references/discogs-domain.md",
+    "agent_discogs/mcp_server/guides/core/references/recommendations.md",
+    "agent_discogs/mcp_server/guides/core/references/responsible-use.md",
+    "agent_discogs/mcp_server/guides/marketplace/SKILL.md",
+    "agent_discogs/mcp_server/guides/marketplace/references/discogs-domain.md",
+    "agent_discogs/mcp_server/guides/pressings/SKILL.md",
+    "agent_discogs/mcp_server/guides/pressings/references/discogs-domain.md",
+    "agent_discogs/mcp_server/guides/pressings/references/pressings-guide.md",
+    "agent_discogs/mcp_server/guides/tracks/SKILL.md",
+    "agent_discogs/mcp_server/guides/tracks/references/track-research.md",
+    "agent_discogs/mcp_server/guides/wording.txt",
     # `agent-discogs skills get <name> [--full | --ref <reference>]` serves these
     # from the installed package.
     "agent_discogs/skills/collection/SKILL.md",
