@@ -14,7 +14,6 @@ import json
 import random
 import re
 import shlex
-import subprocess
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -26,7 +25,7 @@ from click.testing import CliRunner, Result
 
 from agent_discogs.cli import cli
 from agent_discogs.commands.get import NOUN_HELP
-from tests.conftest import REPO_ROOT, SKILLS, _FakeAPI
+from tests.conftest import REPO_ROOT, SKILLS, _FakeAPI, run_doc_filter
 
 _SKILLS_DIR = REPO_ROOT / "src" / "agent_discogs" / "skills"
 
@@ -1807,21 +1806,19 @@ class _Enrichment:
     def write(self, line: str) -> None:
         (self._directory / "details.jsonl").write_text(line, encoding="utf-8")
 
-    def _shell(self, command: str) -> str:
-        return subprocess.run(  # noqa: S603  # the command is the docs' own
-            ["/bin/sh", "-c", command],
-            cwd=self._directory,
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout
-
     def remaining(self) -> list[str]:
         """The refs the last `join()` left without a result."""
-        return self._shell(self._remaining).splitlines()
+        return run_doc_filter(
+            self._directory, self._remaining, "jq -r '' collection.json"
+        ).splitlines()
 
     def join(self) -> dict[str, Any]:
-        self._shell(self._join)
+        run_doc_filter(
+            self._directory,
+            self._join,
+            "jq -n --slurpfile copies copies.json --slurpfile details details.jsonl "
+            "'' > collection.json",
+        )
         return json.loads((self._directory / "collection.json").read_text("utf-8"))
 
     def kinds(self) -> list[tuple[int | None, str]]:
@@ -1829,6 +1826,25 @@ class _Enrichment:
             (copy["instance_id"], copy["detail"]["kind"])
             for copy in self.join()["copies"]
         ]
+
+
+@pytest.mark.parametrize(
+    "example",
+    [
+        "",
+        "agent-discogs get collection --random",
+        "jq -r '.' collection.json; agent-discogs get collection",
+        'jq -r "$(agent-discogs get collection)" collection.json',
+    ],
+)
+def test_unexpected_collection_example_never_runs_the_cli(
+    example: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cli_marker: Path
+) -> None:
+    mirror = _Enrichment(monkeypatch, tmp_path, [_record(0)])
+    mirror._remaining = example
+    with pytest.raises(ValueError, match="Unexpected shell example"):
+        mirror.remaining()
+    assert not cli_marker.exists()
 
 
 def test_release_details_reach_every_copy(

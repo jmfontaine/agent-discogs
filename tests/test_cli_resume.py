@@ -10,7 +10,6 @@ import os
 import re
 import shlex
 import stat
-import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -21,7 +20,7 @@ from click.testing import CliRunner, Result
 
 import agent_discogs.client as client_module
 from agent_discogs.cli import cli
-from tests.conftest import REPO_ROOT, _FakeAPI, json_error, text_error
+from tests.conftest import REPO_ROOT, _FakeAPI, json_error, run_doc_filter, text_error
 
 
 class World:
@@ -674,6 +673,17 @@ def _throttled() -> httpx2.Response:
     )
 
 
+def test_unexpected_retry_command_never_runs_the_cli(
+    world: World, tmp_path: Path, cli_marker: Path
+) -> None:
+    (command,) = _recipe(_PUBLIC, "copy=")
+    path = tmp_path / "guide.md"
+    path.write_text(f"# Retry\n{command}; agent-discogs get collection\n", "utf-8")
+    with pytest.raises(ValueError, match="Unexpected shell example"):
+        TestRetryCopy()._copy(world, (str(path), "# Retry\n"))
+    assert not cli_marker.exists()
+
+
 @pytest.mark.parametrize("guide", [_BUNDLED, _PUBLIC], ids=["bundled", "public"])
 class TestRetryCopy:
     """The retry both guides describe: their shell command, run as written,
@@ -685,14 +695,13 @@ class TestRetryCopy:
         """The file the guide's copy command names, run in the directory of
         the run under a umask that lets everyone read new files."""
         (command,) = _recipe(guide, "copy=")
-        shell = subprocess.run(  # noqa: S603  # the command is the guide's own
-            ["/bin/sh", "-c", f"umask 022; {command}"],
-            cwd=world.file.parent,
-            check=True,
-            capture_output=True,
-            text=True,
+        name = run_doc_filter(
+            world.file.parent,
+            command,
+            "copy=$(mktemp retry.XXXXXX) && jq -rR '' run.jsonl "
+            '> "$copy" && echo "$copy"',
         )
-        return world.file.with_name(shell.stdout.strip())
+        return world.file.with_name(name.strip())
 
     def _args(self, guide: tuple[str, str], file: Path) -> list[str]:
         """The guide's last command, on this run's refs and `file`."""
