@@ -1847,6 +1847,17 @@ def test_unexpected_collection_example_never_runs_the_cli(
     assert not cli_marker.exists()
 
 
+def test_command_after_the_join_never_runs_the_cli(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cli_marker: Path
+) -> None:
+    mirror = _Enrichment(monkeypatch, tmp_path, [_record(0)])
+    mirror.write("")
+    mirror._join += "\nagent-discogs get collection"
+    with pytest.raises(ValueError, match="Unexpected shell example"):
+        mirror.join()
+    assert not cli_marker.exists()
+
+
 def test_release_details_reach_every_copy(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
