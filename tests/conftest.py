@@ -134,6 +134,36 @@ DOC_FILES = (
     *sorted((REPO_ROOT / "src" / "agent_discogs" / "skills").rglob("*.md")),
 )
 
+
+def run_doc_filter(directory: Path, command: str, recipe: str) -> str:
+    """Only the single-quoted jq filter may vary. Give it to a fixed shell
+    script as data: a subprocess would not inherit our fake Discogs client."""
+    before, after = recipe.split("''")
+    parts = command.strip().split("'")
+    if len(parts) != 3 or parts[0] != before or parts[2] != after or not parts[1]:
+        raise ValueError(f"Unexpected shell example: {command!r}")
+    script = f'umask 022; {before}"$1"{after}'
+    return subprocess.run(  # noqa: S603  # only the test supplies shell syntax
+        ["/bin/sh", "-c", script, "sh", parts[1]],
+        cwd=directory,
+        env={"PATH": os.environ["PATH"]},
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    ).stdout
+
+
+@pytest.fixture
+def cli_marker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A harmless stand-in for any accidental call to the installed CLI."""
+    program = tmp_path / "agent-discogs"
+    program.write_text('#!/bin/sh\n: > "$0.called"\n', encoding="utf-8")
+    program.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+    return tmp_path / "agent-discogs.called"
+
+
 # A throwaway repository: none of the developer's git configuration (signing,
 # hooks, templates) or GIT_* variables (GIT_DIR would point every command at
 # another repository) apply, and the identity is fixed.
