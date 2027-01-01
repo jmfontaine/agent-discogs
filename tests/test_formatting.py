@@ -706,7 +706,7 @@ class TestFormatStatus:
         output = format_status("0.1.0", "token", Path("/tmp/test-cache"), stored=False)
         assert output.splitlines() == [
             "agent-discogs v0.1.0",
-            "Auth: token (authenticated)",
+            "Auth: token configured (environment, not checked)",
             "Cache: /tmp/test-cache (6h TTL)",
         ]
 

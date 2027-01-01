@@ -10,13 +10,13 @@ The CLI maps API errors to recovery-oriented messages with suggested next steps:
 ✗ Release 999999999 not found.
   Try: agent-discogs search "<title>"
 ✗ Authentication failed with DISCOGS_TOKEN.
-  Check the token, or generate a new one at discogs.com/settings/developers. agent-discogs status shows the credentials in use.
+  Get a token at discogs.com/settings/developers. Export DISCOGS_TOKEN in your shell. agent-discogs status shows local configuration only. Verify the terminal account with agent-discogs --fresh auth whoami.
 ✗ Rate limited: 0/60 requests left this minute.
   Retry in 30s. Discogs reported 60 req/min for the credentials in use (token).
 ✗ Not cached: GET /releases/352665
   Rerun without --cached to fetch it from the API.
 ✗ --owned reads your own Discogs account, but no credentials are set.
-  Set a token: export DISCOGS_TOKEN=<token> (discogs.com/settings/developers), or use OAuth (DISCOGS_CONSUMER_KEY, DISCOGS_CONSUMER_SECRET, DISCOGS_ACCESS_TOKEN, DISCOGS_ACCESS_TOKEN_SECRET). agent-discogs status shows the credentials in use.
+  Get a token at discogs.com/settings/developers. Export DISCOGS_TOKEN in your shell. Or use OAuth. agent-discogs status shows local configuration only. Verify the terminal account with agent-discogs --fresh auth whoami.
 ✗ Connection error: [Errno 61] Connection refused
   Check your network and retry.
 ✗ Connection error: 407 Proxy Authentication Required
@@ -85,16 +85,20 @@ A last line cut short is no error: the command drops it and runs its input again
 
 A 401 names the credentials that were sent, as `status` reports them: `DISCOGS_TOKEN`, the consumer key/secret, OAuth (with the variables behind each), or the token `auth login` stored, and says what to check. A consumer key and secret identify an app, not a user, so that hint also points at `DISCOGS_TOKEN` or OAuth for price suggestions.
 
-With the stored token, the message reads `Authentication failed with the token stored in the macOS Keychain.` and the hint `Store a new one with agent-discogs auth login (generate it at discogs.com/settings/developers). agent-discogs status shows the credentials in use.`
+Check the source with `agent-discogs status`. It shows local configuration only. For `Authentication failed: no credentials are set.` or a rejected token, get a token from [Discogs](https://www.discogs.com/settings/developers) and set it in your own terminal, never in chat.
 
-With no credentials set, the message reads `Authentication failed: no credentials are set.` and the hint says to export `DISCOGS_TOKEN`. On macOS, where [`auth login`](commands.md#auth) can store a token, the hint starts `Store a token: agent-discogs auth login, in your own terminal, or export DISCOGS_TOKEN=<token> (discogs.com/settings/developers)` instead.
+- **macOS:** for `Authentication failed with the token stored in the macOS Keychain.`, run `agent-discogs auth login` to replace it. Environment credentials override the Keychain. If the error names `DISCOGS_TOKEN`, update or unset that variable instead. Unset any remaining app or OAuth credentials before relying on a stored token.
+- **Linux:** export `DISCOGS_TOKEN` in your shell.
+- **Windows:** set `$env:DISCOGS_TOKEN` in PowerShell.
+
+After fixing a token or OAuth credentials, run `agent-discogs --fresh auth whoami`. This checks the account in this terminal, not necessarily the desktop server's account. Without `--fresh`, the CLI may return a cached identity. With app-only credentials, check the key and secret and retry a catalogue lookup instead.
 
 ## --owned, --in-wantlist, get owned, get collection, get lists and get wantlist need a user
 
 `--owned`, `--wanted`, `--in-wantlist` (on `get inventory`), `get owned`, `get collection`, `get lists`, `get wantlist`, `backup` and `auth whoami` read the authenticated user's own data (the collection, the wantlist, the lists, the username), so they need credentials that name a user: a token or OAuth. When `agent-discogs status` shows `consumer` or `none`, they fail with `auth_required` before any request is sent (the budget footer is absent):
 
 - `--owned reads your own Discogs account, but no credentials are set.` (no credentials), or `--owned reads your own Discogs account, but a consumer key/secret identifies an app, not a user.` (`--wanted reads ...`, `--in-wantlist reads ...`, `get owned reads ...`, `get collection reads ...`, `get lists reads ...`, `get wantlist reads ...`, `backup reads ...` and `auth whoami reads ...` for the others);
-- the hint: `Set a token: export DISCOGS_TOKEN=<token> (discogs.com/settings/developers), or use OAuth (DISCOGS_CONSUMER_KEY, DISCOGS_CONSUMER_SECRET, DISCOGS_ACCESS_TOKEN, DISCOGS_ACCESS_TOKEN_SECRET). agent-discogs status shows the credentials in use.` On macOS it starts `Store a token: agent-discogs auth login, in your own terminal, or export DISCOGS_TOKEN=<token> (discogs.com/settings/developers), or use OAuth ...` instead.
+- the hint explains [how to set a token on your system](#authentication-failed-401) or use OAuth. On macOS a consumer key and secret also override the stored token.
 
 Under `--json` this is the usual envelope, without `status`, since no HTTP response exists. A 401 on a request that was sent is the [Authentication failed](#authentication-failed-401) case above; a 403 on the collection keeps the generic `forbidden` error.
 
@@ -296,7 +300,7 @@ When Discogs answers 429, the error says how much of the minute is left (`Rate l
 
 With several refs, a 429 on a ref's own request fails that ref only: the later refs still run and send their uncached requests, which most likely fail the same way, unless [`--wait`](caching-and-budget.md#waiting-out-the-rate-limit-with---wait) delays them ([Several refs](commands.md#several-refs)). A read that keeps its partial result on a 429, such as the collection read several `get owned @m...` refs share, stays as its command's section describes ([No retries](caching-and-budget.md#no-retries)).
 
-Without credentials, the hint adds `No credentials are set, and Discogs rejects every request without them: export DISCOGS_TOKEN=<token>.`; with any credentials it states the limit Discogs reported for them instead (`Discogs reported 60 req/min for the credentials in use (oauth).`), or the 60 req/min Discogs allows when the 429 carried no rate-limit headers.
+Without credentials, the hint adds `No credentials are set, and Discogs rejects every request without them: set DISCOGS_TOKEN in your environment.`; with any credentials it states the limit Discogs reported for them instead (`Discogs reported 60 req/min for the credentials in use (oauth).`), or the 60 req/min Discogs allows when the 429 carried no rate-limit headers.
 
 See also [No retries](caching-and-budget.md#no-retries).
 

@@ -130,16 +130,9 @@ The message and hint say what to do; every error: `--ref errors`. Under `--json`
 
 ## Setup
 
-Every request needs credentials. The user sets them in their own terminal, with a token from discogs.com/settings/developers:
+Every request needs credentials. The user sets a token from discogs.com/settings/developers in their terminal: `agent-discogs auth login` on macOS, export `DISCOGS_TOKEN` on Linux or set `$env:DISCOGS_TOKEN` in PowerShell. Environment credentials override the Keychain. Never ask for tokens in chat or run `auth login` or `auth logout` yourself.
 
-```bash
-agent-discogs auth login           # macOS: stores it in the Keychain, input hidden
-export DISCOGS_TOKEN=<your-token>  # anywhere; the environment wins over the stored token
-```
-
-Never ask for the token in the conversation, and never run `auth login` or `auth logout` yourself.
-
-`agent-discogs status` sends nothing and names the credentials in use: `token` or `oauth` (a user), `consumer` (an app, no user) or `none`. What reads the user's own account, such as `--owned` or `get wantlist`, fails without a user, before any request. `agent-discogs auth whoami` names that account (1 request).
+`agent-discogs status` shows local configuration only. With `token` or `oauth`, `agent-discogs --fresh auth whoami` verifies the terminal account (1 request). Plain `auth whoami` can return a cached answer. A desktop server may use another account. Under `consumer` (app only) or `none`, account reads fail before any request.
 
 ### Collector profile
 

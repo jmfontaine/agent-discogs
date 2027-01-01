@@ -820,7 +820,7 @@ Auth: token (from the environment)
 
 ### login and logout
 
-Store a Discogs personal access token in the macOS login Keychain, so it stays out of shell profiles and out of the environment every agent sees. Both commands are for a person at a terminal, and work on macOS only; elsewhere they fail with `invalid_argument` and `DISCOGS_TOKEN` is the only way.
+Store a Discogs personal access token in the macOS login Keychain, so it stays out of shell profiles and out of the environment every agent sees. Both commands are for a person at a terminal, and work on macOS only; elsewhere they fail with `invalid_argument`. To use a personal token on Linux, export `DISCOGS_TOKEN` in your shell. On Windows set `$env:DISCOGS_TOKEN` in PowerShell. Never share a token in chat.
 
 ```bash
 agent-discogs auth login    # Discogs token (input hidden):
@@ -844,7 +844,16 @@ What the Keychain protects: the token is encrypted at rest and is in no shell pr
 
 ## status
 
-Show version, authentication mode, and cache location. The `Auth:` line names the credentials requests will carry: `token (authenticated)`, `oauth (authenticated)`, `consumer (authenticated app, not a user: no price suggestions)`, or `none (no credentials: Discogs rejects every request)`. With no `DISCOGS_*` credentials and a token stored by [`auth login`](#auth), it reads `token (authenticated, stored in the macOS Keychain)`; if the Keychain cannot be read (a locked keychain), `status` exits 1 with `keychain_error`. It makes no API call and never opens or creates the cache. When the cache has no location (no home directory, and `XDG_CACHE_HOME` is not an absolute path), the `Cache:` line reads `unknown (no home directory)` (see [Cache errors](caching-and-budget.md#cache-errors)).
+Show version, local credential configuration and cache location. `status` never contacts Discogs or opens or creates the cache. The `Auth:` line shows what the CLI would send, not whether Discogs accepts it:
+
+- `token configured (environment, not checked)` or `oauth configured (environment, not checked)`.
+- `consumer configured (app only, not a user, not checked)`: a consumer key and secret can read the catalogue but cannot identify an account.
+- `token configured (macOS Keychain, not checked)` for a token stored by [`auth login`](#auth) when no environment credentials take precedence. If the Keychain cannot be read, `status` exits 1 with `keychain_error`.
+- `none (no credentials: Discogs rejects every request)`.
+
+With a token or OAuth, `agent-discogs --fresh auth whoami` checks the terminal account with Discogs. Without `--fresh`, a cached answer can outlive a revoked token. A [desktop server](mcp.md) may use different credentials.
+
+When the cache has no location (no home directory, and `XDG_CACHE_HOME` is not an absolute path), the `Cache:` line reads `unknown (no home directory)` (see [Cache errors](caching-and-budget.md#cache-errors)).
 
 ```bash
 agent-discogs status

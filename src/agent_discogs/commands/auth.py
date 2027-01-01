@@ -44,8 +44,9 @@ def _refusal(problem: TokenProblem, command: str) -> ValueError:
         case "no_keychain":
             message = (
                 f"{command} uses the {keychain.NAME}, which this system does not "
-                "have. Set the token in the environment instead: export "
-                "DISCOGS_TOKEN=<token> (discogs.com/settings/developers)."
+                "have. Set DISCOGS_TOKEN in your shell instead (in PowerShell, "
+                "use $env:DISCOGS_TOKEN). Get a token at "
+                "discogs.com/settings/developers."
             )
         case "empty":
             message = (
@@ -112,8 +113,10 @@ def whoami(invocation: Invocation, json_output: bool) -> None:
 
     Names the username, the auth mode, and whether the credentials come from
     the environment or the macOS Keychain. One request, then served from the
-    cache for up to six hours: put --fresh before the command to ask Discogs
-    again."""
+    cache for up to six hours. Run agent-discogs --fresh auth whoami to verify
+    the terminal account now, even if an old answer is cached. A desktop
+    server may use different credentials. For local configuration only,
+    run agent-discogs status."""
     try:
         found = account.identify(invocation)
         output = (

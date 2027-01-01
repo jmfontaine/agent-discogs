@@ -85,11 +85,9 @@ agent-discogs auth login
 
 It asks for the token with hidden input (or reads one line piped in, such as `op read ... | agent-discogs auth login`), checks it with one request to Discogs and stores it only if Discogs accepts it, so the token stays out of shell profiles and out of the environment every agent sees. `agent-discogs auth logout` removes it (see [auth](https://github.com/jmfontaine/agent-discogs/blob/main/docs/commands.md#auth)).
 
-Everywhere else, export it:
-
-```bash
-export DISCOGS_TOKEN="your-token-here"
-```
+On Linux, export `DISCOGS_TOKEN` in your shell. On Windows, set
+`$env:DISCOGS_TOKEN` in PowerShell. Use your own terminal, never chat, and
+keep the token out of shell history.
 
 Credentials are required for every request: Discogs rejects a request without them, and the command fails with `auth_required`. With a token, every command works at 60 requests/minute.
 
@@ -103,7 +101,12 @@ The CLI sends the first credentials it finds, in this order (discogs-sdk reads t
 4. the token stored in the macOS Keychain by `agent-discogs auth login`;
 5. otherwise none.
 
-A consumer key and secret get 60 requests/minute but identify an app, not a user, so `price` needs a token or OAuth, and so do `--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists`, `get wantlist` and `backup`, which read your own collection, lists and wantlist. `get inventory` alone needs no user: Discogs shows anyone a seller's For Sale listings, so any credentials do, a consumer key/secret included. `agent-discogs status` reports the mode in use, and `agent-discogs auth whoami` the account behind it.
+A consumer key and secret get 60 requests/minute but identify an app, not a user, so `price` needs a token or OAuth, and so do `--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists`, `get wantlist` and `backup`, which read your own collection, lists and wantlist. `get inventory` alone needs no user: Discogs shows anyone a seller's For Sale listings, so any credentials do, a consumer key/secret included.
+
+`agent-discogs status` reports local configuration without checking credentials.
+With a token or OAuth, run `agent-discogs --fresh auth whoami` to verify the
+account in this terminal. Without `--fresh`, you may see a cached answer.
+A desktop server can use a different account.
 
 > [!TIP]
 > Use a `.env` file with [direnv](https://direnv.net/) to avoid exporting tokens manually in every shell.
