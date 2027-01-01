@@ -1932,9 +1932,9 @@ def format_added_releases(
 # them (401). Consumer key/secret identify an app, not a user, so user-only
 # endpoints such as price suggestions refuse them.
 _AUTH_LABELS: dict[AuthMode, str] = {
-    "token": "token (authenticated)",
-    "oauth": "oauth (authenticated)",
-    "consumer": "consumer (authenticated app, not a user: no price suggestions)",
+    "token": "token configured (environment, not checked)",
+    "oauth": "oauth configured (environment, not checked)",
+    "consumer": "consumer configured (app only, not a user, not checked)",
     "none": "none (no credentials: Discogs rejects every request)",
 }
 
@@ -1945,7 +1945,7 @@ def format_status(
     """Format status output. `stored`: the token came from the Keychain;
     `cache_dir` is None when it has no location."""
     auth_str = (
-        f"token (authenticated, stored in the {keychain.NAME})"
+        f"token configured ({keychain.NAME}, not checked)"
         if stored
         else _AUTH_LABELS[auth_mode]
     )

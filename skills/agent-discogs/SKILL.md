@@ -24,7 +24,7 @@ allowed-tools: Bash(agent-discogs:*)
 
 Token-efficient Discogs CLI for AI agents. Typed refs (`@r847868`, `@m3719`, `@a3857`, `@l647`) flow from one command into the next.
 
-Install: `pip install agent-discogs` (or `uv tool install agent-discogs`, or `brew install jmfontaine/tap/agent-discogs`), then the user sets a token from discogs.com/settings/developers, in their own terminal: `agent-discogs auth login` on macOS (stored in the Keychain), or `export DISCOGS_TOKEN=<token>`.
+Install: `pip install agent-discogs` (or `uv tool install agent-discogs`, or `brew install jmfontaine/tap/agent-discogs`), then the user sets a token from discogs.com/settings/developers in their own terminal, never in chat: `agent-discogs auth login` on macOS, export `DISCOGS_TOKEN` on Linux or set `$env:DISCOGS_TOKEN` in PowerShell.
 
 ## Start here
 

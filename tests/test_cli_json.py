@@ -126,7 +126,7 @@ class TestJsonSearch:
             "code": "rate_limited",
             "message": "Rate limit exceeded.",
             "hint": "Retry in 12s. No credentials are set, and Discogs rejects "
-            "every request without them: export DISCOGS_TOKEN=<token>.",
+            "every request without them: set DISCOGS_TOKEN in your environment.",
             "retryable": False,
             "retry_after": 12,
             "status": 429,
@@ -136,7 +136,7 @@ class TestJsonSearch:
         assert text_error(text) == (
             "✗ Rate limit exceeded.\n"
             "  Retry in 12s. No credentials are set, and Discogs rejects every "
-            "request without them: export DISCOGS_TOKEN=<token>.\n"
+            "request without them: set DISCOGS_TOKEN in your environment.\n"
         )
 
     def test_search_json_filtered_cursor(self) -> None:

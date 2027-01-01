@@ -12,7 +12,7 @@ With `--json`, errors are a JSON document on stdout and exit code 1: `{"error":{
 
 ## auth_required
 
-**`auth_required` (401, exit 1):** the message names the credentials that were sent, in the mode `status` reports. The hint says what to check for them (the personal access token, the OAuth access token, or a consumer key, which names an app and no user) and points at `agent-discogs status`. Relay it to the user, who fixes the credentials.
+**`auth_required` (401, exit 1):** relay the source-specific hint. `agent-discogs status` shows local configuration only. The user fixes credentials in their terminal, never in chat. On macOS, update or unset environment credentials that override the Keychain before relying on `auth login`. For a token or OAuth, `agent-discogs --fresh auth whoami` verifies the terminal account, bypassing any cached identity. For an app key and secret retry a catalogue lookup instead.
 
 **`auth_required` before any request (`--owned`, `--wanted`, `--in-wantlist`, `get owned`, `get collection`, `get lists`, `get wantlist`, `auth whoami`):** these read the user's own account, so they need `token` or `oauth` in `status`. Under `consumer` or `none` they fail without sending anything, and the hint says how to set a token or OAuth credentials. No `status` field in the JSON envelope. A 403 stays the generic `forbidden`. `get list` and `get inventory` alone need no user: someone else's private list fails as Discogs answered, and an unknown seller is `not_found`.
 
@@ -21,7 +21,7 @@ With `--json`, errors are a JSON document on stdout and exit code 1: `{"error":{
 **`rate_limited` (429, exit 1):** the message says what is left of the minute (`Rate limited: 0/60 requests left this minute.`; `Rate limit exceeded.` when Discogs sent no rate-limit headers), with `limit`/`remaining` in JSON when Discogs sends them. The hint starts with the wait (`Retry in 30s.`, `retry_after` in JSON, whole seconds rounded up; `Wait a moment and retry.` without a usable `Retry-After`), then the limit that applies:
 
 - With credentials, the limit Discogs reported for them (`Discogs reported 60 req/min for the credentials in use (oauth).`), or the 60 it allows when the 429 named none. Wait, continue with `--cached`, or run a long read with [`--wait`](commands.md#global-flags).
-- Without any credentials, `No credentials are set, and Discogs rejects every request without them: export DISCOGS_TOKEN=<token>.`
+- Without credentials, the hint says to set `DISCOGS_TOKEN` in the environment.
 
 ## bad_response
 

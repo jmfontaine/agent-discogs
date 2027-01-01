@@ -17,7 +17,13 @@ from agent_discogs.maintenance import read_status
 @click.command()
 @click.pass_obj
 def status(invocation: Invocation) -> None:
-    """Show version, auth mode, and cache location.
+    """Show version, configured credentials and cache location.
+
+    This checks local configuration only. It never contacts Discogs or opens
+    the cache. A consumer key and secret identify an app, not a user.
+
+    With a token or OAuth, run agent-discogs --fresh auth whoami to verify
+    this terminal's account. A desktop server may use different credentials.
 
     The location is unknown when there is no home directory and
     XDG_CACHE_HOME is not an absolute path."""

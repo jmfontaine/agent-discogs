@@ -38,7 +38,7 @@ from agent_discogs.keychain import KeychainError
 
 _BUDGET = (
     "No credentials are set, and Discogs rejects every request without them: "
-    "export DISCOGS_TOKEN=<token>."
+    "set DISCOGS_TOKEN in your environment."
 )
 
 
@@ -263,13 +263,13 @@ class TestFormatError:
         assert format_error(exc) == (
             "✗ Rate limited: 0/60 requests left this minute.\n"
             "  Retry in 30s. No credentials are set, and Discogs rejects every "
-            "request without them: export DISCOGS_TOKEN=<token>."
+            "request without them: set DISCOGS_TOKEN in your environment."
         )
         assert json.loads(format_error_json(exc))["error"] == {
             "code": "rate_limited",
             "message": "Rate limited: 0/60 requests left this minute.",
             "hint": "Retry in 30s. No credentials are set, and Discogs rejects "
-            "every request without them: export DISCOGS_TOKEN=<token>.",
+            "every request without them: set DISCOGS_TOKEN in your environment.",
             "retryable": False,
             "retry_after": 30,
             "status": 429,
@@ -528,7 +528,7 @@ class TestFormatErrorJson:
                 "code": "rate_limited",
                 "message": "Rate limit exceeded.",
                 "hint": "Retry in 5s. No credentials are set, and Discogs rejects "
-                "every request without them: export DISCOGS_TOKEN=<token>.",
+                "every request without them: set DISCOGS_TOKEN in your environment.",
                 "retryable": False,
                 "retry_after": 5,
                 "status": 429,

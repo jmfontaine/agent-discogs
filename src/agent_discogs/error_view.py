@@ -110,28 +110,25 @@ def _cache_error(failure: Failure) -> tuple[str, str]:
     return message, f"{hint} --fresh skips the cache."
 
 
-_SEE_STATUS = "agent-discogs status shows the credentials in use."
-_EXPORT = "export DISCOGS_TOKEN=<token> (discogs.com/settings/developers)"
+_SEE_STATUS = "agent-discogs status shows local configuration only."
+_CHECK_USER = "Verify the terminal account with agent-discogs --fresh auth whoami."
+_LOGIN = "Run agent-discogs auth login in your own terminal."
+_OVERRIDE = "Environment credentials override the macOS Keychain."
 
 
-def _token_advice(phrase: str) -> str:
-    """How to give the CLI a token: `auth login` where the Keychain exists,
-    else `phrase` and the export."""
+def _token_advice(*, environment: bool = False) -> str:
+    """Fix an environment token at its source, even on a Mac."""
     if keychain.available():
-        return (
-            "Store a token: agent-discogs auth login, in your own terminal, "
-            f"or {_EXPORT}"
-        )
-    return f"{phrase}: {_EXPORT}"
+        if environment:
+            return f"Update or unset DISCOGS_TOKEN in your shell. {_OVERRIDE}"
+        return _LOGIN
+    if sys.platform == "win32":
+        return "Set $env:DISCOGS_TOKEN in PowerShell."
+    return "Export DISCOGS_TOKEN in your shell."
 
 
-# What a 401 says about each mode the SDK can authenticate with: the
-# credentials it sent, and what to check about them.
+# A 401 with application or OAuth credentials: what was sent and what to check.
 _REJECTED: dict[AuthMode, tuple[str, str]] = {
-    "token": (
-        "DISCOGS_TOKEN",
-        "Check the token, or generate a new one at discogs.com/settings/developers.",
-    ),
     "consumer": (
         "the consumer key/secret (DISCOGS_CONSUMER_KEY, DISCOGS_CONSUMER_SECRET)",
         (
@@ -175,29 +172,33 @@ def _auth_required(failure: Failure) -> tuple[str, str]:
             if mode == "none"
             else "a consumer key/secret identifies an app, not a user"
         )
-        return (
-            f"{reader} reads your own Discogs account, but {sent}.",
-            (
-                f"{_token_advice('Set a token')}, or use OAuth (DISCOGS_CONSUMER_KEY, "
-                "DISCOGS_CONSUMER_SECRET, DISCOGS_ACCESS_TOKEN, "
-                f"DISCOGS_ACCESS_TOKEN_SECRET). {_SEE_STATUS}"
-            ),
-        )
-    if failure.stored_token:
-        return (
-            f"Authentication failed with the token stored in the {keychain.NAME}.",
-            (
-                "Store a new one with agent-discogs auth login (generate it at "
-                f"discogs.com/settings/developers). {_SEE_STATUS}"
-            ),
-        )
-    if mode is None or mode == "none":
-        return (
-            "Authentication failed: no credentials are set.",
-            f"{_token_advice('Set token')}. {_SEE_STATUS}",
-        )
-    sent, check = _REJECTED[mode]
-    return f"Authentication failed with {sent}.", f"{check} {_SEE_STATUS}"
+        message = f"{reader} reads your own Discogs account, but {sent}."
+        check = f"{_token_advice()} Or use OAuth."
+        if mode == "consumer" and keychain.available():
+            check += (
+                f" {_OVERRIDE} Unset the consumer key and secret to use a stored token."
+            )
+    elif failure.stored_token:
+        message = f"Authentication failed with the token stored in the {keychain.NAME}."
+        check = _LOGIN
+    elif mode is None or mode == "none":
+        message = "Authentication failed: no credentials are set."
+        check = _token_advice()
+    elif mode == "token":
+        message = "Authentication failed with DISCOGS_TOKEN."
+        check = _token_advice(environment=True)
+    else:
+        sent, check = _REJECTED[mode]
+        message = f"Authentication failed with {sent}."
+        if keychain.available():
+            check += f" {_OVERRIDE}"
+        if mode == "consumer":
+            return message, f"{check} {_SEE_STATUS}"
+        return message, f"{check} {_SEE_STATUS} {_CHECK_USER}"
+    return message, (
+        f"Get a token at discogs.com/settings/developers. {check} "
+        f"{_SEE_STATUS} {_CHECK_USER}"
+    )
 
 
 def _rate_limited(failure: Failure) -> tuple[str, str]:
@@ -213,7 +214,7 @@ def _rate_limited(failure: Failure) -> tuple[str, str]:
     if failure.auth_mode == "none":
         budget = (
             "No credentials are set, and Discogs rejects every request without "
-            "them: export DISCOGS_TOKEN=<token>."
+            "them: set DISCOGS_TOKEN in your environment."
         )
     else:
         limit = (

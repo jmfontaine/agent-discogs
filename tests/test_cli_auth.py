@@ -344,8 +344,8 @@ def test_refuses_without_the_keychain(command: str, real_sdk: RealSdk) -> None:
     assert result.exit_code == 1
     assert result.stderr == (
         f"✗ auth {command} uses the macOS Keychain, which this system does not "
-        "have. Set the token in the environment instead: export "
-        "DISCOGS_TOKEN=<token> (discogs.com/settings/developers).\n"
+        "have. Set DISCOGS_TOKEN in your shell instead (in PowerShell, "
+        "use $env:DISCOGS_TOKEN). Get a token at discogs.com/settings/developers.\n"
     )
     assert real_sdk.sends == []
 
@@ -554,6 +554,29 @@ class TestWhoami:
         assert (error["code"], error["status"]) == ("auth_required", 401)
         assert self.sdk.sends == [_IDENTITY] * 2
         assert self.keychain.calls == []
+
+    @pytest.mark.parametrize("override", [False, True], ids=["stored", "environment"])
+    def test_fresh_verification_after_revocation(self, override: bool) -> None:
+        self.keychain.stored = _STORED_TOKEN
+        if override:
+            self._set(_TOKEN)
+        username = "env_fan" if override else "stored_fan"
+        token = _TOKEN["DISCOGS_TOKEN"] if override else _STORED_TOKEN
+        assert self._whoami().stdout.startswith(f"User: {username}\n")
+        assert self._whoami("--fresh").stdout.startswith(f"User: {username}\n")
+        self.monkeypatch.delitem(_ACCOUNTS, token)
+        assert self._whoami().stdout.startswith(f"User: {username}\n")
+        assert self.sdk.sends == [_IDENTITY] * 2
+        error = json_error(self._whoami("--fresh", json_output=True))
+        assert (error["code"], error["status"]) == ("auth_required", 401)
+        assert self.sdk.sends == [_IDENTITY] * 3
+        if override:
+            assert "unset DISCOGS_TOKEN" in error["hint"]
+            assert "override" in error["hint"]
+            assert "auth login" not in error["hint"]
+            assert self.keychain.calls == []
+        else:
+            assert "agent-discogs auth login" in error["hint"]
 
     def test_a_token_never_gets_another_accounts_answer(self) -> None:
         """A cached answer belongs to the credentials that fetched it."""

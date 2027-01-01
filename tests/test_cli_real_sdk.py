@@ -51,7 +51,8 @@ _CREDENTIALS: dict[str, dict[str, str]] = {
 }
 
 
-_SEE_STATUS = "agent-discogs status shows the credentials in use."
+_SEE_STATUS = "agent-discogs status shows local configuration only."
+_CHECK_USER = "Verify the terminal account with agent-discogs --fresh auth whoami."
 
 
 class TestRealSdk:
@@ -236,8 +237,8 @@ class TestRealSdk:
             pytest.param(
                 "token",
                 "Authentication failed with DISCOGS_TOKEN.",
-                "Check the token, or generate a new one at "
-                f"discogs.com/settings/developers. {_SEE_STATUS}",
+                "Get a token at discogs.com/settings/developers. "
+                f"Export DISCOGS_TOKEN in your shell. {_SEE_STATUS} {_CHECK_USER}",
                 id="token",
             ),
             pytest.param(
@@ -255,14 +256,14 @@ class TestRealSdk:
                 "DISCOGS_CONSUMER_SECRET, DISCOGS_ACCESS_TOKEN, "
                 "DISCOGS_ACCESS_TOKEN_SECRET).",
                 "Check all four; the access token may have been revoked. "
-                f"{_SEE_STATUS}",
+                f"{_SEE_STATUS} {_CHECK_USER}",
                 id="oauth",
             ),
             pytest.param(
                 "none",
                 "Authentication failed: no credentials are set.",
-                "Set token: export DISCOGS_TOKEN=<token> "
-                f"(discogs.com/settings/developers). {_SEE_STATUS}",
+                "Get a token at discogs.com/settings/developers. "
+                f"Export DISCOGS_TOKEN in your shell. {_SEE_STATUS} {_CHECK_USER}",
                 id="none",
             ),
         ],
@@ -270,6 +271,7 @@ class TestRealSdk:
     def test_401_names_the_credentials_in_use(
         self, mode: str, message: str, hint: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        monkeypatch.setattr("sys.platform", "linux")
         self._use_credentials(mode, monkeypatch)
         self.sdk.respond = lambda _request: httpx2.Response(
             401, json={"message": "You must authenticate to access this resource."}
@@ -320,7 +322,7 @@ class TestRealSdk:
                 "none",
                 25,
                 "Retry in 30s. No credentials are set, and Discogs rejects every "
-                "request without them: export DISCOGS_TOKEN=<token>.",
+                "request without them: set DISCOGS_TOKEN in your environment.",
                 id="none",
             ),
         ],
@@ -365,7 +367,7 @@ class TestRealSdk:
             pytest.param(
                 "none",
                 "Retry in 30s. No credentials are set, and Discogs rejects every "
-                "request without them: export DISCOGS_TOKEN=<token>.",
+                "request without them: set DISCOGS_TOKEN in your environment.",
                 id="none",
             ),
         ],
@@ -945,8 +947,9 @@ class TestStoredToken:
                 "code": "auth_required",
                 "message": "Authentication failed with the token stored in the "
                 "macOS Keychain.",
-                "hint": "Store a new one with agent-discogs auth login (generate it "
-                f"at discogs.com/settings/developers). {_SEE_STATUS}",
+                "hint": "Get a token at discogs.com/settings/developers. "
+                "Run agent-discogs auth login in your own terminal. "
+                f"{_SEE_STATUS} {_CHECK_USER}",
                 "retryable": False,
                 "status": 401,
             }
@@ -954,28 +957,66 @@ class TestStoredToken:
         assert self.sdk.sends == ["/releases/1"]
         assert len(self.keychain.calls) == 1  # the error reuses the client's read
 
-    def test_401_without_credentials_offers_auth_login(self) -> None:
-        result = CliRunner().invoke(cli, ["tracks", "@r1"])
-        assert result.exit_code == 1
-        assert result.stderr.splitlines()[:2] == [
-            "✗ Authentication failed: no credentials are set.",
-            (
-                "  Store a token: agent-discogs auth login, in your own terminal, or "
-                "export DISCOGS_TOKEN=<token> (discogs.com/settings/developers). "
-                f"{_SEE_STATUS}"
-            ),
-        ]
-
-    def test_user_required_offers_auth_login(self) -> None:
+    @pytest.mark.parametrize(
+        ("platform", "action"),
+        [
+            ("darwin", "agent-discogs auth login"),
+            ("linux", "Export DISCOGS_TOKEN"),
+            ("win32", "$env:DISCOGS_TOKEN in PowerShell"),
+        ],
+    )
+    @pytest.mark.parametrize("mode", ["none", "consumer"])
+    def test_recovery_matches_the_platform(
+        self, monkeypatch: pytest.MonkeyPatch, platform: str, action: str, mode: str
+    ) -> None:
+        monkeypatch.setattr("sys.platform", platform)
+        monkeypatch.setattr(
+            "agent_discogs.keychain.available", lambda: platform == "darwin"
+        )
+        for name in _CREDENTIALS[mode]:
+            monkeypatch.setenv(name, f"synthetic-{name}")
         result = CliRunner().invoke(cli, ["get", "wantlist"])
         assert result.exit_code == 1
-        assert result.stderr.splitlines()[1] == (
-            "  Store a token: agent-discogs auth login, in your own terminal, or "
-            "export DISCOGS_TOKEN=<token> (discogs.com/settings/developers), or "
-            "use OAuth (DISCOGS_CONSUMER_KEY, DISCOGS_CONSUMER_SECRET, "
-            f"DISCOGS_ACCESS_TOKEN, DISCOGS_ACCESS_TOKEN_SECRET). {_SEE_STATUS}"
-        )
+        assert result.stdout == ""
         assert self.sdk.sends == []
+        assert action in result.stderr
+        assert "OAuth" in result.stderr
+        assert "synthetic-" not in result.stderr
+        if mode == "consumer" and platform == "darwin":
+            assert "Unset the consumer key and secret" in result.stderr
+        assert _SEE_STATUS in result.stderr
+        assert _CHECK_USER in result.stderr
+
+        if mode == "consumer":
+            monkeypatch.setenv("DISCOGS_TOKEN", "synthetic-override")
+        rejected = CliRunner().invoke(cli, ["tracks", "@r1", "--json"])
+        assert rejected.exit_code == 1
+        assert self.sdk.sends == ["/releases/1"]
+        error = json.loads(rejected.stdout)["error"]
+        assert (error["code"], error["status"]) == ("auth_required", 401)
+        assert "synthetic-" not in rejected.stdout + rejected.stderr
+        if mode == "consumer" and platform == "darwin":
+            assert "unset DISCOGS_TOKEN" in error["hint"]
+        else:
+            assert action in error["hint"]
+        assert _SEE_STATUS in error["hint"]
+        assert _CHECK_USER in error["hint"]
+
+    @pytest.mark.parametrize("mode", ["consumer", "oauth"])
+    def test_rejected_app_credentials_override_keychain(
+        self, monkeypatch: pytest.MonkeyPatch, mode: str
+    ) -> None:
+        self.keychain.stored = "stored-secret"
+        for name in _CREDENTIALS[mode]:
+            monkeypatch.setenv(name, f"synthetic-{name}")
+        result = CliRunner().invoke(cli, ["tracks", "@r1", "--json"])
+        assert result.exit_code == 1
+        assert self.keychain.calls == []
+        assert "stored-secret" not in result.stdout + result.stderr
+        assert "synthetic-" not in result.stdout + result.stderr
+        hint = json.loads(result.stdout)["error"]["hint"]
+        assert "override the macOS Keychain" in hint
+        assert (_CHECK_USER in hint) == (mode == "oauth")
 
     def test_a_keychain_that_cannot_be_read_is_a_json_error(self) -> None:
         self.keychain.fail("security: User interaction is not allowed.")

@@ -18,6 +18,7 @@ from click.testing import CliRunner
 from agent_discogs.cli import cli, main
 from tests.conftest import (
     FakeKeychain,
+    RealSdk,
     UseClient,
     fake_client,
     json_error,
@@ -466,10 +467,10 @@ class TestStatusCommand:
     @pytest.mark.parametrize(
         ("env", "auth"),
         [
-            ({"DISCOGS_TOKEN": "t"}, "token (authenticated)"),
+            ({"DISCOGS_TOKEN": "t"}, "token configured (environment, not checked)"),
             (
                 {"DISCOGS_CONSUMER_KEY": "k", "DISCOGS_CONSUMER_SECRET": "s"},
-                "consumer (authenticated app, not a user: no price suggestions)",
+                "consumer configured (app only, not a user, not checked)",
             ),
             (
                 {
@@ -478,20 +479,30 @@ class TestStatusCommand:
                     "DISCOGS_ACCESS_TOKEN": "a",
                     "DISCOGS_ACCESS_TOKEN_SECRET": "b",
                 },
-                "oauth (authenticated)",
+                "oauth configured (environment, not checked)",
             ),
             ({}, "none (no credentials: Discogs rejects every request)"),
         ],
         ids=["token", "consumer", "oauth", "none"],
     )
     def test_reports_the_auth_mode_in_use(
-        self, env: dict[str, str], auth: str, monkeypatch: pytest.MonkeyPatch
+        self,
+        env: dict[str, str],
+        auth: str,
+        monkeypatch: pytest.MonkeyPatch,
+        real_sdk: RealSdk,
     ) -> None:
+        monkeypatch.delenv("DISCOGS_TOKEN")
         for name, value in env.items():
-            monkeypatch.setenv(name, value)
+            monkeypatch.setenv(name, f"secret-{value}-example")
         result = CliRunner().invoke(cli, ["status"])
         assert result.exit_code == 0
         assert f"Auth: {auth}" in result.stdout.splitlines()
+        assert "secret-" not in result.stdout
+        assert result.stderr == ""
+        assert not real_sdk.clients
+        assert not real_sdk.sends
+        assert not (real_sdk.cache_home / "agent-discogs").exists()
 
     def test_never_touches_the_cache(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -502,7 +513,10 @@ class TestStatusCommand:
         monkeypatch.setenv("XDG_CACHE_HOME", str(not_a_dir))
         result = CliRunner().invoke(cli, ["status"])
         assert result.exit_code == 0, result.output
-        assert "Auth: token (authenticated)" in result.stdout.splitlines()
+        assert (
+            "Auth: token configured (environment, not checked)"
+            in result.stdout.splitlines()
+        )
 
         absent = tmp_path / "absent"
         monkeypatch.setenv("XDG_CACHE_HOME", str(absent))
@@ -511,15 +525,24 @@ class TestStatusCommand:
         assert not absent.exists()
 
     def test_reports_a_token_stored_in_the_keychain(
-        self, fake_keychain: FakeKeychain
+        self,
+        fake_keychain: FakeKeychain,
+        real_sdk: RealSdk,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        fake_keychain.stored = "stored"
+        monkeypatch.delenv("DISCOGS_TOKEN")
+        fake_keychain.stored = "stored-secret"
         result = CliRunner().invoke(cli, ["status"])
         assert result.exit_code == 0, result.output
         assert (
-            "Auth: token (authenticated, stored in the macOS Keychain)"
+            "Auth: token configured (macOS Keychain, not checked)"
             in result.stdout.splitlines()
         )
+        assert "stored-secret" not in result.stdout
+        assert result.stderr == ""
+        assert not real_sdk.clients
+        assert not real_sdk.sends
+        assert not (real_sdk.cache_home / "agent-discogs").exists()
 
     def test_environment_credentials_win_without_reading_the_keychain(
         self, fake_keychain: FakeKeychain, monkeypatch: pytest.MonkeyPatch
@@ -528,17 +551,28 @@ class TestStatusCommand:
         monkeypatch.setenv("DISCOGS_TOKEN", "t")
         result = CliRunner().invoke(cli, ["status"])
         assert result.exit_code == 0, result.output
-        assert "Auth: token (authenticated)" in result.stdout.splitlines()
+        assert (
+            "Auth: token configured (environment, not checked)"
+            in result.stdout.splitlines()
+        )
         assert fake_keychain.calls == []
 
     def test_a_keychain_that_cannot_be_read_exits_1(
-        self, fake_keychain: FakeKeychain
+        self,
+        fake_keychain: FakeKeychain,
+        real_sdk: RealSdk,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        monkeypatch.delenv("DISCOGS_TOKEN")
         fake_keychain.fail(
             "security: SecKeychainSearchCopyNext: User interaction is not allowed."
         )
         result = CliRunner().invoke(cli, ["status"])
         assert result.exit_code == 1
+        assert result.stdout == ""
+        assert not real_sdk.clients
+        assert not real_sdk.sends
+        assert not (real_sdk.cache_home / "agent-discogs").exists()
         assert result.stderr.splitlines() == [
             (
                 "✗ macOS Keychain error: could not read the stored token: security: "

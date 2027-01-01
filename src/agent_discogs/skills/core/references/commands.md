@@ -187,11 +187,11 @@ Any flag a noun does not take fails with `invalid_argument` before any request, 
 
 **`auth whoami`** (read-only, any system: run it yourself) names the account behind the credentials in use: `User: vinyl_fan`, then `Auth: token (from the environment)`, or `oauth`, or `(from the macOS Keychain)`. `--json`: `{"username":"vinyl_fan","auth_mode":"token","source":"environment"}`, or `source` `keychain`. The answer is cached 6h per credentials: after a token was revoked or the user renamed, `agent-discogs --fresh auth whoami` asks Discogs again. Rejected credentials fail with `auth_required`; no other account is tried.
 
-**`auth login`** and **`auth logout`** are for the user, in their own terminal, on macOS only: never run them yourself. `auth login` asks for a personal access token, checks it with 1 uncached request and stores it in the login Keychain only if Discogs accepts it. `auth logout` removes it, without revoking it at Discogs. Elsewhere, both fail with `invalid_argument` and `DISCOGS_TOKEN` is the only way.
+**`auth login`** and **`auth logout`** are for the user at a macOS terminal: never run them yourself. Login checks the token with 1 uncached request before storing it in the login Keychain. Logout removes it without revoking it. Elsewhere both fail with `invalid_argument`; use `DISCOGS_TOKEN` for a personal token.
 
 ## status
 
-Show version, auth mode, and cache location. No API call; the cache is never opened. `Auth:` starts with `token`, `oauth`, `consumer` (an app, not a user: no price suggestions) or `none` (Discogs rejects every request): the credentials picked from `DISCOGS_TOKEN`, then all four OAuth variables (`DISCOGS_CONSUMER_KEY`, `DISCOGS_CONSUMER_SECRET`, `DISCOGS_ACCESS_TOKEN`, `DISCOGS_ACCESS_TOKEN_SECRET`), then the consumer key and secret alone, then the token `auth login` stored (`Auth:` says so). A Keychain that cannot be read fails with `keychain_error` (exit 1).
+Show version, local configuration and cache location. No request or cache access. `Auth:` names the first configured mode, not checked: `token` from `DISCOGS_TOKEN`, `oauth` from all four variables (`DISCOGS_CONSUMER_KEY`, `DISCOGS_CONSUMER_SECRET`, `DISCOGS_ACCESS_TOKEN`, `DISCOGS_ACCESS_TOKEN_SECRET`), `consumer` from key and secret alone (app only), then `token` from the macOS Keychain. An unreadable Keychain gives `keychain_error` (exit 1), not `none`. Verify a user with `agent-discogs --fresh auth whoami` in the terminal; a desktop server may use another account.
 
 ## cache
 
